@@ -515,3 +515,219 @@ msg.velocity[1] = static_cast<float>(-vy);    // left     → −east
 - `src/control/px4_bridge/src/px4_bridge_node.cpp`
 
 ---
+
+## ERR-013 — ARM не принимается без OffboardControlMode heartbeat
+
+**Дата:** 2026-03-16
+**Фаза:** B.3
+**Критичность:** HIGH → **RESOLVED**
+
+**Симптом:**
+`offboard_takeoff_via_twist_mux.py` получал OFFBOARD mode, но ARM отклонялся в течение 20с таймаута.
+
+**Причина:**
+Скрипт не публиковал `OffboardControlMode` сообщения. PX4 требует непрерывный поток
+`OffboardControlMode` + `TrajectorySetpoint` на частоте ~2Hz+ **до** принятия ARM в OFFBOARD.
+
+**Решение:**
+В `offboard_takeoff_via_twist_mux.py` добавлен метод `publish_offboard_heartbeat()`,
+публикующий `OffboardControlMode` (velocity mode) + `TrajectorySetpoint` (hover/climb).
+Heartbeat стартует за 2с до запроса OFFBOARD и поддерживается непрерывно.
+
+**Файлы:**
+- `scripts/offboard_takeoff_via_twist_mux.py`
+
+**Урок:**
+PX4 OFFBOARD = 3 условия: (1) OffboardControlMode stream 2+ Hz, (2) SetMode OFFBOARD, (3) ARM.
+Без (1) нельзя ни (2) ни (3).
+
+---
+
+## ERR-014 — Дрон падает после завершения takeoff-скрипта (потеря heartbeat)
+
+**Дата:** 2026-03-16
+**Фаза:** B.3
+**Критичность:** CRITICAL → **RESOLVED**
+
+**Симптом:**
+Взлёт на 1.59м проходит успешно. Затем скрипт завершается, запускается `loop2.launch.py`
+(включая `px4_bridge`). Но при проверке PX4 odometry показывает z≈0 — дрон на земле.
+
+**Причина:**
+Между завершением takeoff-скрипта и стартом px4_bridge (~10с) PX4 не получает
+`OffboardControlMode` сообщений. PX4 выходит из OFFBOARD через ~0.5с без heartbeat,
+включает failsafe (LAND), дрон садится.
+
+**Решение:**
+Изменена последовательность запуска:
+1. Сначала `ros2 launch drone_bringup loop2.launch.py` (px4_bridge публикует
+   OffboardControlMode 50Hz с первой секунды, даже до арминга)
+2. Затем `offboard_takeoff_via_twist_mux.py --use-bridge` (только VehicleCommand
+   для OFFBOARD+ARM, climb через `/drone/safety/cmd_vel` → twist_mux → px4_bridge → PX4)
+3. После взлёта скрипт завершается — px4_bridge бесшовно продолжает heartbeat.
+
+Флаг `--use-bridge`: скрипт НЕ публикует OffboardControlMode/TrajectorySetpoint напрямую,
+полагаясь на px4_bridge. Climb идёт через twist_mux safety channel (приоритет 100).
+
+**Файлы:**
+- `scripts/offboard_takeoff_via_twist_mux.py` (добавлен `--use-bridge`)
+
+**Урок:**
+Offboard heartbeat должен быть непрерывным от первого запроса OFFBOARD до конца миссии.
+Никаких разрывов при смене скриптов. Порядок: Loop2 FIRST → ARM script → fly.
+
+---
+
+## ERR-015 — Ложные ближние точки в LiDAR: wall_distance=0.03м вместо 0.8м
+
+**Дата:** 2026-03-16
+**Фаза:** B.3 (PD tuning)
+**Критичность:** HIGH
+
+**Симптом:**
+rack_follower показывает wall_distance 0.03–0.10м, тогда как реальное расстояние до стеллажа ~0.8м.
+PD-контроллер осциллирует (wall_distance прыгает 0.1↔1.3м при Kp=0.5) или зависает у стены.
+Дрон не движется вперёд (error > max_error → vx=0).
+
+**Причина:**
+`extract_wall_distance()` брал МИНИМАЛЬНОЕ Y>0 из отфильтрованного облака.
+В облаке присутствуют точки с Y=0.02–0.10м (рёбра полок, стойки стеллажей,
+артефакты LiDAR) при X до 6м. Минимум всегда попадал на эти шумовые точки.
+
+**Решение:**
+1. Добавлена фильтрация по минимальному латеральному расстоянию: `kMinLateralDist=0.15м`
+   (точки с Y<0.15 отбрасываются как шум/рёбра/артефакты)
+2. Вместо `min()` используется **10-й перцентиль** отсортированного массива Y-координат —
+   это отсекает до 10% крайних значений, давая робастную оценку расстояния до стены.
+3. Добавлен parameter callback (`add_on_set_parameters_callback`) для тюнинга Kp/Kd/base_speed
+   через `ros2 param set` без перезапуска ноды.
+
+**Файлы:**
+- `src/control/rack_follower/src/rack_follower_node.cpp` (extract_wall_distance, on_param_change)
+- `src/control/rack_follower/include/rack_follower/rack_follower_node.hpp` (param_cb_handle_)
+- `src/control/rack_follower/config/rack_follower_params.yaml` (Kp 0.5→0.3, Kd 0.1→0.15, max_error 0.4→0.5)
+
+**Урок:**
+Для LiDAR wall-following НИКОГДА не использовать `min()` на сырых координатах.
+Перцентили или медиана устойчивы к шумовым точкам от рёбер, стоек, ground return.
+
+---
+
+## ERR-016 — PX4 SITL battery failsafe срабатывает при длительном полёте
+
+**Дата:** 2026-03-16
+**Фаза:** B.3 (PD tuning)
+**Критичность:** MEDIUM
+
+**Симптом:**
+После нескольких минут полёта PX4 выдаёт "battery warning (fast)" → Failsafe → RTL → Landing.
+Дрон автоматически возвращается на точку взлёта, сбивая тюнинг.
+
+**Причина:**
+PX4 SITL симулирует расход батареи. Параметр `COM_LOW_BAT_ACT` по умолчанию = 2 (Return).
+При длительных сессиях тюнинга батарея "садится".
+
+**Решение:**
+Добавлены параметры в airframe `4030_gz_x500_warehouse`:
+- `param set-default COM_LOW_BAT_ACT 0` — отключить действие при низком заряде
+- `param set-default COM_DISARM_PRFLT 60` — увеличить таймаут дизарма
+В `launch_sim.sh` добавлено удаление `parameters.bson` перед стартом PX4
+(чтобы `param set-default` применялись чисто).
+
+**Файлы:**
+- `PX4-Autopilot/ROMFS/px4fmu_common/init.d-posix/airframes/4030_gz_x500_warehouse`
+- `scripts/launch_sim.sh` (добавлено `rm -f parameters.bson`)
+
+**Урок:**
+Для SITL-тюнинга всегда отключать battery failsafe. `param set-default` не перезаписывает
+сохранённые параметры — нужно удалять `parameters.bson` при каждом clean restart.
+
+---
+
+## ERR-017 — Wall-distance spike вызывает violent lateral jerk (vy ≈ 2.67 m/s)
+
+**Дата:** 2026-03-17
+**Фаза:** B.3 (PD tuning)
+**Критичность:** HIGH → **RESOLVED**
+
+**Симптом:**
+При 30-секундном пролёте вдоль стеллажа дрон стабильно следовал до точки Y≈7м, после чего
+`wall_distance` скачком менялся с ~0.86м на ~2.16м. PD-контроллер генерировал vy≈2.67 м/с,
+дрон уходил на 1.3м в сторону, RMS вырастал до 0.33м (FAIL).
+
+**Причина:**
+В точке Y≈7м левый стеллаж имеет геометрический разрыв (конец секции). LiDAR начинает видеть
+дальнюю структуру (противоположную стену или следующую секцию) на расстоянии ~2.16м.
+Это валидное измерение (не infinity), поэтому wall-loss hold не срабатывал.
+
+PD-контроллер получал error = 0.8 - 2.16 = -1.36м. С Kd=0.15 и dt≈0.1с производная
+достигала ~13. Суммарная коррекция: kp*error + kd*derror_dt ≈ 2.4 м/с — без какого-либо
+ограничения на выход.
+
+**Решение:**
+Два защитных механизма:
+
+1. **Spike detection (`wall_jump_threshold: 0.5`):**
+   Если |wall_distance_new - wall_distance_prev| > 0.5м за один тик, измерение отклоняется
+   и заменяется на infinity. Это активирует существующую wall-loss hold логику (удержание
+   последнего валидного error, tapering speed, DEGRADED status).
+
+2. **Lateral velocity clamp (`max_lateral_vel: 0.30`):**
+   Жёсткий лимит на |vy| в `publish_cmd_vel()`. Даже если spike detection не сработает,
+   дрон не может сделать боковой рывок больше 0.30 м/с.
+
+Оба параметра добавлены в YAML и в `on_param_change` callback для on-the-fly tuning.
+
+**Верификация:**
+```
+45-second run:  RMS = 0.0368m  PASS  (was 0.3263m FAIL)
+Rosbag analysis: RMS = 0.0326m  Max = 0.0663m  PASS
+At Y≈7m: spike detected, error held at 0.024m, vy = 0.01 m/s (clamped)
+```
+
+**Файлы:**
+- `src/control/rack_follower/src/rack_follower_node.cpp` (spike detection + clamp)
+- `src/control/rack_follower/include/rack_follower/rack_follower_node.hpp` (new params + state)
+- `src/control/rack_follower/config/rack_follower_params.yaml` (max_lateral_vel, wall_jump_threshold)
+
+**Урок:**
+PD-контроллеры для wall-following ОБЯЗАТЕЛЬНО нуждаются в:
+1. Rate limiter на входе (spike detection на wall_distance)
+2. Clamp на выходе (max_lateral_vel)
+Одного PD-тюнинга недостаточно — геометрия реального мира создаёт скачки измерений,
+которые линейный контроллер не может обработать без ограничителей.
+
+---
+
+## ERR-018 — Дрон останавливается за ~5 секций до конца прохода
+
+**Дата:** 2026-03-17
+**Фаза:** B.3 (PD tuning)
+**Критичность:** MEDIUM (известное ограничение)
+
+**Симптом:**
+rack_follower стабильно ведёт дрон вдоль стеллажа с RMS < 0.10м, но дрон останавливается,
+когда до конца 18-метрового прохода остаётся примерно 5 секций (~7–8 м). Дрон зависает
+на месте (zero velocity), статус FAILED.
+
+**Причина:**
+В зоне перед концом прохода геометрия стеллажей меняется — LiDAR перестаёт видеть
+валидные точки стены с обеих сторон. `min_lateral_dist=0.40` отсекает оставшиеся точки,
+primary wall теряется, fallback (противоположная стена) тоже не видна. После истечения
+`wall_loss_hold_sec` статус переходит в FAILED, публикуется zero velocity.
+
+**Решение (Phase 1):**
+- Вариант A: dead-reckoning — при потере стены продолжать движение вперёд с `base_speed` на N секунд
+- Вариант B: forward-only mode — параметр `forward_on_wall_loss_sec`, ограниченный vy=0
+- Вариант C: доработка SDF — продлить геометрию стеллажей до конца прохода
+
+**Файлы:**
+- `src/control/rack_follower/` (логика wall loss)
+- `simulation/worlds/warehouse_phase0.sdf` (геометрия)
+
+**Урок:**
+Wall-follower без fallback на одометрию/ dead-reckoning не может пройти зоны, где стена
+физически отсутствует. Для MVP Phase 0 ограничение задокументировано; для полного 18м
+пролёта требуется доработка.
+
+---

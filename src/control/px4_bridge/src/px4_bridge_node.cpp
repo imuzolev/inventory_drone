@@ -132,14 +132,11 @@ void Px4Bridge::on_vehicle_odometry(
 
 void Px4Bridge::on_control_timer()
 {
-  // Always publish offboard mode so PX4 can engage offboard
+  // PX4 requires continuous OffboardControlMode + TrajectorySetpoint streams
+  // (both at ≥2 Hz) BEFORE it will accept OFFBOARD + ARM.
   publish_offboard_mode();
 
-  // SAFETY: never publish velocity commands if not armed
-  if (arming_state_.load() != kArmingStateArmed) {
-    current_status_ = cmd_vel_received_ ? Status::DEGRADED : Status::FAILED;
-    return;
-  }
+  const bool armed = arming_state_.load() == kArmingStateArmed;
 
   // Watchdog (safety_rules.mdc RULE 2): no cmd_vel for >200ms → hover
   const auto elapsed = now() - last_cmd_vel_time_;
@@ -148,19 +145,19 @@ void Px4Bridge::on_control_timer()
       elapsed.to_chrono<std::chrono::nanoseconds>()).count();
 
   if (!cmd_vel_received_ || elapsed_ms > watchdog_timeout_ms_) {
-    if (cmd_vel_received_) {
+    if (cmd_vel_received_ && armed) {
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 1000,
         "Watchdog: no cmd_vel for %ldms — publishing hover setpoint",
         elapsed_ms);
     }
     publish_hover_setpoint();
-    current_status_ = Status::DEGRADED;
+    current_status_ = armed ? Status::DEGRADED : Status::FAILED;
     return;
   }
 
   publish_setpoints();
-  current_status_ = Status::OK;
+  current_status_ = armed ? Status::OK : Status::DEGRADED;
 }
 
 void Px4Bridge::on_status_timer()

@@ -5,12 +5,15 @@
 #define RACK_FOLLOWER__RACK_FOLLOWER_NODE_HPP_
 
 #include <rclcpp/rclcpp.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <std_msgs/msg/float32.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_msgs/msg/bool.hpp>
 
+#include <limits>
+#include <optional>
 #include <string>
 
 namespace rack_follower
@@ -22,6 +25,13 @@ public:
   explicit RackFollower(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
 private:
+  struct WallMeasurement
+  {
+    double distance{0.0};
+    bool follow_left{true};
+    bool used_fallback{false};
+  };
+
   // Callbacks — dispatch only, no business logic (project rule)
   void on_lidar(sensor_msgs::msg::PointCloud2::ConstSharedPtr msg);
   void on_distance_adjust(std_msgs::msg::Float32::ConstSharedPtr msg);
@@ -29,9 +39,16 @@ private:
   void on_watchdog();
   void on_status_timer();
 
+  // Parameter callback for on-the-fly tuning
+  rcl_interfaces::msg::SetParametersResult on_param_change(
+    const std::vector<rclcpp::Parameter> & params);
+
   // Core logic
   void compute_control(const sensor_msgs::msg::PointCloud2 & cloud);
-  double extract_wall_distance(const sensor_msgs::msg::PointCloud2 & cloud);
+  std::optional<WallMeasurement> extract_wall_measurement(
+    const sensor_msgs::msg::PointCloud2 & cloud);
+  double compute_forward_speed(double abs_error) const;
+  double compute_lateral_velocity(double error, double derror_dt, bool follow_left) const;
 
   // Helpers
   void publish_cmd_vel(double vx, double vy);
@@ -67,12 +84,24 @@ private:
   double filter_z_min_;
   double filter_z_max_;
   double filter_x_range_;
+  double min_lateral_dist_;
+  double wall_loss_hold_sec_;
+  bool allow_side_fallback_;
+  double fallback_speed_scale_;
+  double max_lateral_vel_;
+  double wall_jump_threshold_;
   std::string output_frame_id_;
+
+  // Parameter callback handle
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
 
   // --- Runtime state ---
   double prev_error_{0.0};
+  double prev_wall_distance_{std::numeric_limits<double>::quiet_NaN()};
   rclcpp::Time prev_compute_time_;
+  rclcpp::Time last_valid_wall_time_;
   bool   has_prev_error_{false};
+  bool   has_valid_wall_{false};
   bool   lidar_alive_{false};
 
   enum class Status : uint8_t { OK, DEGRADED, FAILED };

@@ -107,7 +107,21 @@ void LidarPreprocessor::on_cloud(
   }
 
   auto filtered = filter_cloud(cloud_for_filter);
-  filtered_pub_->publish(filtered);
+
+  // Transform filtered cloud back to base_link for downstream consumers
+  // (rack_follower needs body-relative coordinates: x=forward, y=left).
+  if (use_tf_transform_ && filtered.header.frame_id == target_frame_) {
+    try {
+      sensor_msgs::msg::PointCloud2 cloud_body;
+      tf_buffer_->transform(filtered, cloud_body, "base_link",
+        tf2::durationFromSec(0.05));
+      filtered_pub_->publish(cloud_body);
+    } catch (const tf2::TransformException &) {
+      filtered_pub_->publish(filtered);
+    }
+  } else {
+    filtered_pub_->publish(filtered);
+  }
   ++messages_out_;
 }
 

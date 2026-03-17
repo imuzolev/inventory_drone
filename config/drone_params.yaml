@@ -9,8 +9,9 @@ rack_follower:
     base_speed: 0.3             # m/s forward speed during scanning
     max_error: 0.4              # lateral error at which speed = 0
     watchdog_timeout_ms: 200    # no cmd_vel → auto-hover
-    filter_z_min: -2.0
-    filter_z_max: 2.0
+    filter_z_min: -2.0          # base_link frame (metres) — keep rack faces below drone
+    filter_z_max: 2.0           # base_link frame (metres) — keep rack faces above drone
+    filter_x_range: 2.0         # metres — only points within ±2 m forward
 
 px4_bridge:
   ros__parameters:

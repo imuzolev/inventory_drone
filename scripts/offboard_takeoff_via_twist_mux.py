@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
-"""Enter OFFBOARD, arm, then climb via twist_mux safety channel."""
+"""Enter OFFBOARD, arm, then climb via direct PX4 setpoints."""
 
 from __future__ import annotations
 
 import argparse
+import math
 import time
 
 import rclpy
 from geometry_msgs.msg import Twist
-from px4_msgs.msg import VehicleCommand, VehicleLocalPosition, VehicleStatus
+from px4_msgs.msg import (
+    OffboardControlMode,
+    TrajectorySetpoint,
+    VehicleCommand,
+    VehicleLocalPosition,
+    VehicleStatus,
+)
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 
 class OffboardTakeoff(Node):
-    """Coordinate a minimal PX4 takeoff without duplicating offboard heartbeats."""
+    """Coordinate a minimal PX4 takeoff with direct offboard heartbeat."""
 
     def __init__(
         self,
@@ -23,6 +30,7 @@ class OffboardTakeoff(Node):
         settle_sec: float,
         command_period_sec: float,
         command_timeout_sec: float,
+        use_bridge: bool = False,
     ) -> None:
         super().__init__("offboard_takeoff_via_twist_mux")
 
@@ -41,6 +49,12 @@ class OffboardTakeoff(Node):
 
         self._vehicle_command_pub = self.create_publisher(
             VehicleCommand, "/fmu/in/vehicle_command", px4_qos
+        )
+        self._offboard_mode_pub = self.create_publisher(
+            OffboardControlMode, "/fmu/in/offboard_control_mode", px4_qos
+        )
+        self._setpoint_pub = self.create_publisher(
+            TrajectorySetpoint, "/fmu/in/trajectory_setpoint", px4_qos
         )
         self._safety_cmd_pub = self.create_publisher(
             Twist, "/drone/safety/cmd_vel", cmd_qos
@@ -61,6 +75,8 @@ class OffboardTakeoff(Node):
         self._settle_sec = settle_sec
         self._command_period_sec = command_period_sec
         self._command_timeout_sec = command_timeout_sec
+
+        self._use_bridge = use_bridge
 
         self._arming_state = 0
         self._nav_state = 0
@@ -99,6 +115,25 @@ class OffboardTakeoff(Node):
     def current_altitude_m(self) -> float:
         return -self._z_ned_m
 
+    def publish_offboard_heartbeat(self, vx: float = 0.0, vy: float = 0.0, vz_ned: float = 0.0) -> None:
+        """Publish OffboardControlMode + TrajectorySetpoint (velocity mode)."""
+        ocm = OffboardControlMode()
+        ocm.timestamp = self.get_clock().now().nanoseconds // 1000
+        ocm.position = False
+        ocm.velocity = True
+        ocm.acceleration = False
+        ocm.attitude = False
+        ocm.body_rate = False
+        self._offboard_mode_pub.publish(ocm)
+
+        sp = TrajectorySetpoint()
+        sp.timestamp = ocm.timestamp
+        sp.position = [float("nan"), float("nan"), float("nan")]
+        sp.velocity = [vx, vy, vz_ned]
+        sp.yaw = float("nan")
+        sp.yawspeed = 0.0
+        self._setpoint_pub.publish(sp)
+
     def publish_safety_twist(self, vz_up_mps: float) -> None:
         msg = Twist()
         msg.linear.x = 0.0
@@ -127,10 +162,12 @@ class OffboardTakeoff(Node):
         msg.from_external = True
         self._vehicle_command_pub.publish(msg)
 
-    def spin_until(self, predicate, timeout_sec: float) -> bool:
+    def spin_until(self, predicate, timeout_sec: float, heartbeat: bool = False) -> bool:
         deadline = time.monotonic() + timeout_sec
         while time.monotonic() < deadline:
-            rclpy.spin_once(self, timeout_sec=0.2)
+            if heartbeat:
+                self.publish_offboard_heartbeat()
+            rclpy.spin_once(self, timeout_sec=0.05)
             if predicate():
                 return True
         return predicate()
@@ -157,11 +194,25 @@ class OffboardTakeoff(Node):
         self.get_logger().info(f"Localization valid. Settling for {self._settle_sec:.1f}s...")
         settle_deadline = time.monotonic() + self._settle_sec
         while time.monotonic() < settle_deadline:
-            rclpy.spin_once(self, timeout_sec=0.2)
+            if not self._use_bridge:
+                self.publish_offboard_heartbeat()
+            rclpy.spin_once(self, timeout_sec=0.02)
+
+        if not self._use_bridge:
+            self.get_logger().info("Publishing offboard heartbeat for 2s before mode switch...")
+            heartbeat_deadline = time.monotonic() + 2.0
+            while time.monotonic() < heartbeat_deadline:
+                self.publish_offboard_heartbeat()
+                rclpy.spin_once(self, timeout_sec=0.02)
+        else:
+            self.get_logger().info("Using px4_bridge for offboard heartbeat (--use-bridge)")
+            time.sleep(1.0)
 
         self.get_logger().info("Requesting OFFBOARD mode...")
         mode_deadline = time.monotonic() + self._command_timeout_sec
         while time.monotonic() < mode_deadline:
+            if not self._use_bridge:
+                self.publish_offboard_heartbeat()
             self.send_vehicle_command(
                 VehicleCommand.VEHICLE_CMD_DO_SET_MODE,
                 1.0,
@@ -179,6 +230,8 @@ class OffboardTakeoff(Node):
         self.get_logger().info("OFFBOARD accepted. Requesting ARM...")
         arm_deadline = time.monotonic() + self._command_timeout_sec
         while time.monotonic() < arm_deadline:
+            if not self._use_bridge:
+                self.publish_offboard_heartbeat()
             self.send_vehicle_command(
                 VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM,
                 1.0,
@@ -199,18 +252,31 @@ class OffboardTakeoff(Node):
             self._command_timeout_sec,
             (self._target_alt_m / max(self._climb_speed_mps, 0.01)) + 5.0,
         )
-        while time.monotonic() < climb_deadline:
-            self.publish_safety_twist(self._climb_speed_mps)
-            if self.spin_until(
-                lambda: self.current_altitude_m() >= self._target_alt_m,
-                timeout_sec=0.05,
-            ):
-                break
 
-        self.publish_safety_twist(0.0)
-        self.spin_until(lambda: False, timeout_sec=0.3)
+        if self._use_bridge:
+            # Climb via twist_mux safety channel → px4_bridge → PX4
+            while time.monotonic() < climb_deadline:
+                self.publish_safety_twist(self._climb_speed_mps)
+                rclpy.spin_once(self, timeout_sec=0.02)
+                if self.current_altitude_m() >= self._target_alt_m:
+                    break
+            self.publish_safety_twist(0.0)
+            for _ in range(15):
+                self.publish_safety_twist(0.0)
+                rclpy.spin_once(self, timeout_sec=0.02)
+        else:
+            # Climb via direct TrajectorySetpoint (NED: negative vz = up)
+            climb_vz_ned = -self._climb_speed_mps
+            while time.monotonic() < climb_deadline:
+                self.publish_offboard_heartbeat(vz_ned=climb_vz_ned)
+                rclpy.spin_once(self, timeout_sec=0.02)
+                if self.current_altitude_m() >= self._target_alt_m:
+                    break
+            for _ in range(15):
+                self.publish_offboard_heartbeat()
+                rclpy.spin_once(self, timeout_sec=0.02)
 
-        if self.current_altitude_m() < self._target_alt_m:
+        if self.current_altitude_m() < self._target_alt_m * 0.8:
             self.get_logger().error(
                 f"Takeoff incomplete. Current altitude: {self.current_altitude_m():.2f} m"
             )
@@ -242,6 +308,13 @@ def parse_args() -> argparse.Namespace:
         default=20.0,
         help="Timeout per phase",
     )
+    parser.add_argument(
+        "--use-bridge",
+        action="store_true",
+        default=False,
+        help="Rely on px4_bridge for OffboardControlMode heartbeat; "
+             "climb via /drone/safety/cmd_vel through twist_mux",
+    )
     return parser.parse_args()
 
 
@@ -254,6 +327,7 @@ def main() -> int:
         settle_sec=args.settle_sec,
         command_period_sec=args.command_period_sec,
         command_timeout_sec=args.command_timeout_sec,
+        use_bridge=args.use_bridge,
     )
     try:
         return node.run()

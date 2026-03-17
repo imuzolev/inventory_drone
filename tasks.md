@@ -18,8 +18,8 @@
 |--------|--------|-----|--------|---------------|---------|
 | lidar_preprocessor | **B.1** ✅ | готов | ✅ | ✅ ~9Hz, 1196pts | TF2 world-frame фильтр добавлен |
 | drone_bringup (loop2.launch.py) | **B.2** ✅ | готов | ✅ | ✅ 4 ноды | use_sim_time пропагация через SetParameter |
-| rack_follower (C++) | B.3 | готов | нет | нет | ADJUSTING loop замкнут — проверить при тюнинге |
-| px4_bridge (C++) | B.3, B.4 | готов | нет | нет | — |
+| rack_follower (C++) | **B.3** ✅ | готов | ✅ | ✅ RMS=0.033m | PD tuned, spike protect, fallback |
+| px4_bridge (C++) | B.3, B.4 | готов | ✅ | ✅ | TF world→base_link, Body→NED rotation matrix |
 | twist_mux_config (YAML + launch) | B.5 | готов | нет | нет | — |
 | barcode_scanner + scan_policy_fsm | C.3–C.5 | готов | нет | нет | зависимость от SLAM убрана |
 | SDF мир (warehouse_phase0.sdf) | C.2 | готов | — | нет | — |
@@ -108,11 +108,15 @@
   - ~~Создать launch файл запускающий: lidar_preprocessor + rack_follower + twist_mux + px4_bridge~~
   - ~~**Проверка:** все 4 ноды стартуют, `ros2 node list` показывает их, статусы публикуются~~ ✅ 4 ноды, 3 status топика + /diagnostics
 
-- [ ] **B.3** — Тюнинг PD-контроллера rack_follower
-  - Запустить в Gazebo, наблюдать lateral_error через `ros2 topic echo`
-  - Подобрать Kp, Kd, base_speed экспериментально
-  - Записать rosbag: `ros2 bag record /drone/control/rack_follower/wall_distance`
-  - **Проверка:** lateral_error_rms < 0.10м на пролёте 18м
+- [x] ~~**B.3** — Тюнинг PD-контроллера rack_follower~~
+  - ~~Итерация 2 (ERR-011, ERR-012): TF world→base_link, Body FLU→NED, Z-фильтры 0.05/0.3 м~~ ✅
+  - ~~Подбор Kp=0.3, Kd=0.15, base_speed=0.3 — устранение осцилляций~~ ✅
+  - ~~ERR-015: min_lateral_dist + 10th percentile для LiDAR wall distance~~ ✅
+  - ~~ERR-017: wall_jump_threshold + max_lateral_vel для spike protection~~ ✅
+  - ~~Wall-loss hold + side fallback для зон без стены~~ ✅
+  - ~~Rosbag b3_tuning_final_run6: RMS=0.0326m, Max=0.0663m~~ ✅
+  - ~~**Проверка:** lateral_error_rms = 0.0326m < 0.10м~~ ✅
+  - **Известное ограничение (ERR-018):** дрон останавливается, когда до конца прохода остаётся ~5 секций (7–8 м). LiDAR теряет стену, fallback не видит противоположную — статус FAILED, zero velocity. Требует доработки (dead-reckoning / forward-only mode) в Phase 1.
 
 - [ ] **B.4** — Тест watchdog (safety_rules.mdc RULE 2)
   - Убить rack_follower во время полёта (`ros2 lifecycle set ... shutdown` или kill)

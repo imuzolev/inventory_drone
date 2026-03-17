@@ -33,6 +33,10 @@ pkill -9 -f "ruby.*gz" 2>/dev/null || true
 pkill -9 -f MicroXRCEAgent 2>/dev/null || true
 pkill -9 -f parameter_bridge 2>/dev/null || true
 rm -f /tmp/px4_sitl* /tmp/px4-* 2>/dev/null || true
+
+echo "Resetting PX4 saved parameters (so airframe defaults apply)..."
+rm -f "${PX4_DIR}/build/px4_sitl_default/rootfs/parameters.bson" 2>/dev/null || true
+rm -f "${PX4_DIR}/build/px4_sitl_default/rootfs/parameters_backup.bson" 2>/dev/null || true
 sleep 3
 
 PIDS=()
