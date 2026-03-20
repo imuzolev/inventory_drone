@@ -16,17 +16,43 @@ find_package(geometry_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(OpenCV REQUIRED)
 
-# ZXing-C++ — optional; build decodes only when present
-find_package(ZXing QUIET)
+# ZXing-C++ — system install preferred; else FetchContent (github.com/zxing-cpp/zxing-cpp)
+set(ZXING_LIB "")
+find_package(ZXing QUIET CONFIG)
 if(ZXing_FOUND)
   if(TARGET ZXing::ZXing)
     set(ZXING_LIB ZXing::ZXing)
   elseif(TARGET ZXing::Core)
     set(ZXING_LIB ZXing::Core)
   endif()
-  message(STATUS "ZXing found — barcode decoding ENABLED")
+endif()
+
+if(NOT ZXING_LIB)
+  include(FetchContent)
+  message(STATUS "ZXing not found via find_package — fetching zxing-cpp v2.3.0 (FetchContent)")
+  set(ZXING_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(ZXING_BLACKBOX_TESTS OFF CACHE BOOL "" FORCE)
+  set(ZXING_UNIT_TESTS OFF CACHE BOOL "" FORCE)
+  set(ZXING_WRITERS OFF CACHE BOOL "" FORCE)
+  set(ZXING_READERS ON CACHE BOOL "" FORCE)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    zxing_cpp
+    GIT_REPOSITORY https://github.com/zxing-cpp/zxing-cpp.git
+    GIT_TAG v2.3.0
+  )
+  FetchContent_MakeAvailable(zxing_cpp)
+  if(TARGET ZXing::ZXing)
+    set(ZXING_LIB ZXing::ZXing)
+  elseif(TARGET ZXing::Core)
+    set(ZXING_LIB ZXing::Core)
+  endif()
+endif()
+
+if(ZXING_LIB)
+  message(STATUS "ZXing linked (${ZXING_LIB}) — barcode decoding ENABLED")
 else()
-  message(STATUS "ZXing NOT found — barcode decoding DISABLED (stub mode)")
+  message(STATUS "ZXing NOT available — barcode decoding DISABLED (stub mode)")
 endif()
 
 # ---------- C++ barcode_scanner_node ----------
@@ -49,7 +75,7 @@ ament_target_dependencies(barcode_scanner_node
   OpenCV
 )
 
-if(ZXing_FOUND AND ZXING_LIB)
+if(ZXING_LIB)
   target_compile_definitions(barcode_scanner_node PRIVATE HAS_ZXING)
   target_link_libraries(barcode_scanner_node ${ZXING_LIB})
 endif()

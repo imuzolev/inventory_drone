@@ -737,7 +737,33 @@ Wall-follower без fallback на одометрию/ dead-reckoning не мо�
   (не от `last_valid_wall_time_`, который накапливался во время fallback-режима)
 - Runtime: дрон прошёл 21.76м > 18м в прогоне b3_full_pass_run2
 
-**Остаточная проблема (Phase 1):** после выхода из коридора дрон врезается в торцевую стену
-(нет exit-детектора по одометрии). Добавить отдельный ERR если потребуется.
+**Остаточная проблема (Phase 1):** см. ERR-019 — закрыто LiDAR exit-детектором.
+
+---
+
+## ERR-019 — Врезание в торцевую стену после выхода из коридора (нет exit-детектора)
+
+**Дата:** 2026-03-20
+**Фаза:** B.3 / Phase 1
+**Критичность:** HIGH (краш при dead-reckoning к торцу)
+
+**Симптом:**
+После `forward_on_wall_loss` дрон едет вперёд без боковых стен и врезается в торцевую стену — нет остановки по препятствию впереди.
+
+**Причина:**
+Dead-reckoning только по `vx` не проверяет LiDAR в секторе +X (`base_link`).
+
+**Решение:**
+- В `rack_follower_node`: `min_forward_obstacle_range()` — минимальная дистанция в узком переднем секторе (+X, `|y| ≤ exit_front_sector_half_width`, Z-фильтры как у стен).
+- Если `range < exit_front_stop_distance` → `publish_zero_velocity()`, статус `DEGRADED`, throttle log.
+- Параметры: `exit_detector_enabled`, `exit_front_stop_distance`, `exit_front_sector_half_width`, `exit_front_x_min`, `exit_front_x_max` в `rack_follower_params.yaml`.
+
+**Файлы:**
+- `src/control/rack_follower/src/rack_follower_node.cpp`
+- `src/control/rack_follower/include/rack_follower/rack_follower_node.hpp`
+- `src/control/rack_follower/config/rack_follower_params.yaml`
+
+**Урок:**
+Wall-follow + forward-only dead-reckoning обязан иметь независимую проверку «препятствие впереди» (LiDAR или одометрия/карта).
 
 ---

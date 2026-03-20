@@ -417,8 +417,105 @@ wall_distance spike (0.83 → 2.16), PD генерировал vy≈2.67 m/s, д
 - Позиция по TF: T+120с → x=21.76м > 18м — **коридор пройден полностью**
 - FAILED сработал только после x=21.76м >> 17м (критерий выполнен)
 
-**Известное ограничение (Phase 1):** после выхода из коридора дрон врезается в торцевую стену (нет exit-детектора по одометрии).
+**ERR-019 (2026-03-20):** LiDAR exit-детектор — `min_forward_obstacle_range()` (+X сектор в `base_link`), параметры `exit_*` в `rack_follower_params.yaml`; остановка перед торцевой стеной при dead-reckoning.
 
 ### Вердикт (финальный)
 
-**PASS — B.3 завершена (переподтверждена 2026-03-20).** Дрон проходит весь 18м коридор: TF x=21.76m > 18m. FAILED только после Y>17м. lateral_error_rms=0.033m (run6). Следующая задача: B.4 (тест watchdog).
+**PASS — B.3 завершена (переподтверждена 2026-03-20).** Дрон проходит весь 18м коридор: TF x=21.76m > 18m. FAILED только после Y>17м. lateral_error_rms=0.033m (run6). Exit-стоп по LiDAR — ERR-019.
+
+---
+
+## B.4 — Тест watchdog (RULE 2) (2026-03-20)
+
+**Задача:** Подтвердить safety_rules.mdc RULE 2 — при пропадании cmd_vel px4_bridge должен перейти в ховер (нулевые скорости) в течение watchdog_timeout=200ms.
+
+**Методология:**
+- Запущен `px4_bridge_node` изолированно (без полного loop2, `use_sim_time=false`)
+- Тест `scripts/test_watchdog_b4.py` публиковал non-zero Twist на `/cmd_vel_out` (vx=0.3, vy=0.05) в течение 3.0с @ 10Hz
+- После остановки — мониторинг `/fmu/in/trajectory_setpoint` в течение 0.8с
+
+**Runtime evidence:**
+| Метрика | Значение |
+|---------|----------|
+| Non-zero setpoints во время cmd_vel | ✓ True |
+| Zero velocity после остановки | 101 ms |
+| Watchdog timeout параметр | 200 ms |
+| Grace margin (watchdog + grace) | 550 ms |
+| Итог | PASS |
+
+**Файлы теста:**
+- `scripts/test_watchdog_b4.py` — Python тест (publisher + subscriber + verdict)
+- `scripts/run_b4_watchdog_test.sh` — runner с cleanup всех loop2 нод
+
+**Диагностическое замечание:** Первый запуск теста дал FAIL — loop2.launch.py со всеми нодами был запущен в фоне (rack_follower продолжал публиковать cmd_vel через twist_mux). После очистки всех loop2 нод тест прошёл с первого раза.
+
+### Вердикт
+
+**PASS — B.4 завершена (2026-03-20).** RULE 2 ПОДТВЕРЖДЕНО: px4_bridge отправляет нулевые скорости (hover setpoint) за **101 ms** после потери cmd_vel (watchdog_timeout=200ms). Дрон не «летит на инерции». Следующая задача: B.5 (тест twist_mux приоритетов).
+
+---
+
+## B.5 — Тест twist_mux приоритетов (2026-03-20)
+
+**Задача:** Доказать, что safety (pri 100) перебивает rack_follower (pri 30) при конфликте; при таймауте safety команды возвращаются к rack_follower.
+
+**Конфигурация twist_mux:**
+| Канал | Топик | Приоритет | Таймаут |
+|-------|-------|-----------|---------|
+| safety | /drone/safety/cmd_vel | 100 | 0.5 s |
+| barcode_hover | /drone/perception/barcode/cmd_vel | 50 | 0.5 s |
+| rack_follower | /drone/control/rack_follower/cmd_vel | 30 | 0.5 s |
+| navigation | /drone/navigation/nav2/cmd_vel | 10 | 0.5 s |
+
+**Методология (3 фазы):**
+- Phase 1 (3 s): только rack_follower публикует `Twist.linear.x = 0.10` → /cmd_vel_out должен показывать 0.10
+- Phase 2 (3 s): rack_follower (vx=0.10) + safety (vx=1.00) оба публикуют → /cmd_vel_out должен показывать 1.00
+- Phase 3 (3+ s): safety замолкает; rack_follower продолжает → после 0.5 s таймаута /cmd_vel_out возвращается к 0.10
+
+**Runtime evidence:**
+| Фаза | Ожидание | Samples | Результат |
+|------|----------|---------|-----------|
+| Phase 1 — rack only | vx=0.10 | 20/20 match | **PASS** |
+| Phase 2 — safety wins | vx=1.00 | 20/20 safety, 0/20 rack | **PASS** |
+| Phase 3 — fallback to rack | vx=0.10 | 20/20 match | **PASS** |
+
+**Файлы теста:**
+- `scripts/test_twist_mux_b5.py` — Python тест (2 publisher + 1 subscriber + 3-phase verdict)
+- `scripts/run_b5_twist_mux_test.sh` — runner (kill stale mux → launch → test → cleanup)
+
+**Замеченные проблемы при разработке:**
+- `pkill -f "twist_mux"` убивала сам bash-скрипт (его cmdline содержит "twist_mux") → исправлено на `pkill -x "twist_mux"` (exact process name match)
+- `set -eo pipefail` + многострочный bash через PowerShell → убрали, следуем стилю B.4 без pipefail
+
+### Вердикт
+
+**PASS — B.5 завершена (2026-03-20).** twist_mux корректно реализует приоритетное управление: safety (pri 100) немедленно перебивает rack_follower (pri 30) при совместной публикации, и правильно падает обратно на rack_follower после 0.5 s тайм-аута. Фаза B (Контур 2) **полностью завершена** — все 5 задач (B.1–B.5) пройдены. Следующая задача: **C.1 — Генерация PNG штрихкодов**.
+
+---
+
+## 2026-03-20 — C.3 ZXing-C++ в barcode_scanner
+
+| Проверка | Результат |
+|----------|-----------|
+| `colcon build --packages-select barcode_scanner` | OK (ZXing через FetchContent v2.3.0, если нет системного `find_package(ZXing)`) |
+| `ros2 run barcode_scanner barcode_scanner_node` | Лог: `BarcodeScannerNode started — ZXing ENABLED, topic=/drone/camera/image_raw` |
+| Декодирование | `ZXing::ReadBarcodes` + `HAS_ZXING`; заголовки: `__has_include` для `<ZXing/ReadBarcode.h>` (install) и `<ReadBarcode.h>` (FetchContent) |
+
+**Файлы:** `src/perception/barcode_scanner/CMakeLists.txt`, `src/perception/barcode_scanner/src/barcode_scanner_node.cpp`.
+
+**Вердикт:** **PASS — C.3 выполнена.**
+
+---
+
+## 2026-03-20 — C.4 Pipeline камера → ZXing → detections
+
+| Проверка | Результат |
+|----------|-----------|
+| `bash scripts/run_c4_barcode_pipeline_test.sh` (WSL, после `colcon build`) | **PASS** — непустой `barcode_value` в JSON на `/drone/perception/barcode/detections` |
+| Пример декодирования | `God is good! \| barcode_L_01_1`, `format`: QRCode |
+
+**Метод:** публикация кадров `bgr8` с текстуры `simulation/models/barcodes/textures/barcode_L_01_1.png` на `/drone/camera/image_raw` (аналог потока камеры); `barcode_scanner_node` с ZXing публикует JSON в `std_msgs/String`. Ручное «зависание» дрона в Gazebo напротив кода остаётся полевой проверкой; автотест воспроизводит приёмку **без симулятора**.
+
+**Файлы:** `scripts/test_barcode_pipeline_c4.py`, `scripts/run_c4_barcode_pipeline_test.sh`.
+
+**Вердикт:** **PASS — C.4 выполнена.** Следующая задача: **C.5 — интеграция scan_policy_fsm с полётом**.

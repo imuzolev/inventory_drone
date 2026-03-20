@@ -29,11 +29,10 @@ rack_follower_node:
 
 `rosbags/b3_tuning_final_run6/b3_tuning_final_run6_0.db3`
 
-## Известное ограничение (ERR-018)
+## ERR-018 / ERR-019
 
-Дрон **не долетает до конца** — останавливается за ~5 секций (~7–8 м) до конца прохода.
-LiDAR теряет обе стены, fallback не срабатывает → FAILED, zero velocity.
-См. errors.md ERR-018. Решение — Phase 1 (dead-reckoning / forward-only mode).
+- **ERR-018:** forward-only dead-reckoning (`forward_on_wall_loss_sec`) — закрыто.
+- **ERR-019:** торцевая стена после выхода из коридора — **LiDAR exit-детектор** (`exit_*` в `rack_follower_params.yaml`), см. `errors.md`.
 
 ---
 

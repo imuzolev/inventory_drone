@@ -38,6 +38,12 @@ RackFollower::RackFollower(const rclcpp::NodeOptions & options)
   max_lateral_vel_     = declare_parameter("max_lateral_vel", 0.30);
   wall_jump_threshold_ = declare_parameter("wall_jump_threshold", 0.5);
   output_frame_id_     = declare_parameter("output_frame_id", std::string("base_link"));
+  exit_detector_enabled_ = declare_parameter("exit_detector_enabled", true);
+  exit_front_stop_distance_ = declare_parameter("exit_front_stop_distance", 1.5);
+  exit_front_sector_half_width_ =
+    declare_parameter("exit_front_sector_half_width", 0.65);
+  exit_front_x_min_ = declare_parameter("exit_front_x_min", 0.12);
+  exit_front_x_max_ = declare_parameter("exit_front_x_max", 25.0);
 
   // --- QoS profiles (from ros2_conventions.mdc) ---
   auto sensor_qos = rclcpp::QoS(rclcpp::KeepLast(5))
@@ -108,12 +114,14 @@ RackFollower::RackFollower(const rclcpp::NodeOptions & options)
     "RackFollower started — target=%.2fm  Kp=%.2f  Kd=%.2f  "
     "base_speed=%.2fm/s  follow_left=%s  watchdog=%dms  wall_loss_hold=%.2fs  "
     "forward_on_wall_loss=%.2fs  side_fallback=%s  fallback_speed_scale=%.2f  "
-    "max_lat_vel=%.2f  wall_jump=%.2f",
+    "max_lat_vel=%.2f  wall_jump=%.2f  exit_det=%s stop@%.2fm sector|y|<%.2f",
     target_distance_, kp_, kd_, base_speed_,
     follow_left_ ? "true" : "false", watchdog_timeout_ms_, wall_loss_hold_sec_,
     forward_on_wall_loss_sec_,
     allow_side_fallback_ ? "true" : "false", fallback_speed_scale_,
-    max_lateral_vel_, wall_jump_threshold_);
+    max_lateral_vel_, wall_jump_threshold_,
+    exit_detector_enabled_ ? "on" : "off", exit_front_stop_distance_,
+    exit_front_sector_half_width_);
 }
 
 // ============================================================
@@ -159,6 +167,16 @@ rcl_interfaces::msg::SetParametersResult RackFollower::on_param_change(
       max_lateral_vel_ = std::max(0.01, p.as_double());
     } else if (name == "wall_jump_threshold") {
       wall_jump_threshold_ = std::max(0.05, p.as_double());
+    } else if (name == "exit_detector_enabled") {
+      exit_detector_enabled_ = p.as_bool();
+    } else if (name == "exit_front_stop_distance") {
+      exit_front_stop_distance_ = std::max(0.1, p.as_double());
+    } else if (name == "exit_front_sector_half_width") {
+      exit_front_sector_half_width_ = std::max(0.05, p.as_double());
+    } else if (name == "exit_front_x_min") {
+      exit_front_x_min_ = std::max(0.0, p.as_double());
+    } else if (name == "exit_front_x_max") {
+      exit_front_x_max_ = std::max(0.1, p.as_double());
     }
   }
 
@@ -238,6 +256,29 @@ void RackFollower::compute_control(
   const sensor_msgs::msg::PointCloud2 & cloud)
 {
   const auto current_time = now();
+
+  // End-of-corridor / exit: stop before end wall when forward-only dead-reckoning
+  // would otherwise drive into the frontal obstacle (LiDAR +X sector, base_link).
+  if (exit_detector_enabled_) {
+    const double fwd_clear = min_forward_obstacle_range(cloud);
+    if (std::isfinite(fwd_clear) && fwd_clear < exit_front_stop_distance_) {
+      RCLCPP_WARN_THROTTLE(
+        get_logger(), *get_clock(), 1000,
+        "Exit detector: forward obstacle at %.2f m (< %.2f m) — holding position",
+        fwd_clear, exit_front_stop_distance_);
+      auto dist_msg = std_msgs::msg::Float32();
+      dist_msg.data = std::numeric_limits<float>::infinity();
+      wall_dist_pub_->publish(dist_msg);
+      auto error_msg = std_msgs::msg::Float32();
+      error_msg.data = std::numeric_limits<float>::quiet_NaN();
+      lateral_error_pub_->publish(error_msg);
+      prev_compute_time_ = current_time;
+      current_status_ = Status::DEGRADED;
+      publish_zero_velocity();
+      return;
+    }
+  }
+
   const auto measurement = extract_wall_measurement(cloud);
   double measured = measurement ? measurement->distance :
     std::numeric_limits<double>::infinity();
@@ -387,6 +428,69 @@ void RackFollower::compute_control(
   } else {
     current_status_ = Status::DEGRADED;
   }
+}
+
+// ============================================================
+//  Forward sector — minimum range ahead (+X), for exit / end-wall stop
+// ============================================================
+
+double RackFollower::min_forward_obstacle_range(
+  const sensor_msgs::msg::PointCloud2 & cloud) const
+{
+  const size_t num_points = cloud.width * cloud.height;
+  if (num_points == 0) {
+    return std::numeric_limits<double>::infinity();
+  }
+
+  if (!cloud_has_field(cloud, "x") ||
+      !cloud_has_field(cloud, "y") ||
+      !cloud_has_field(cloud, "z"))
+  {
+    return std::numeric_limits<double>::infinity();
+  }
+
+  int x_off = -1, y_off = -1, z_off = -1;
+  for (const auto & f : cloud.fields) {
+    if (f.name == "x") { x_off = static_cast<int>(f.offset); }
+    if (f.name == "y") { y_off = static_cast<int>(f.offset); }
+    if (f.name == "z") { z_off = static_cast<int>(f.offset); }
+  }
+
+  double min_r2 = std::numeric_limits<double>::infinity();
+  const uint32_t step = cloud.point_step;
+
+  for (size_t i = 0; i < num_points; ++i) {
+    const uint8_t * ptr = &cloud.data[i * step];
+    float x, y, z;
+    std::memcpy(&x, ptr + x_off, sizeof(float));
+    std::memcpy(&y, ptr + y_off, sizeof(float));
+    std::memcpy(&z, ptr + z_off, sizeof(float));
+
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+      continue;
+    }
+
+    if (z < filter_z_min_ || z > filter_z_max_) { continue; }
+    if (x < static_cast<float>(exit_front_x_min_) ||
+        x > static_cast<float>(exit_front_x_max_))
+    {
+      continue;
+    }
+    if (std::abs(static_cast<double>(y)) > exit_front_sector_half_width_) {
+      continue;
+    }
+
+    const double r2 = static_cast<double>(x) * static_cast<double>(x) +
+      static_cast<double>(y) * static_cast<double>(y);
+    if (r2 < min_r2) {
+      min_r2 = r2;
+    }
+  }
+
+  if (!std::isfinite(min_r2)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return std::sqrt(min_r2);
 }
 
 // ============================================================

@@ -7,7 +7,14 @@
 #include <opencv2/imgproc.hpp>
 
 #ifdef HAS_ZXING
+// System install: include/ZXing/ReadBarcode.h — FetchContent build: flat core/src/ReadBarcode.h
+#if __has_include(<ZXing/ReadBarcode.h>)
 #include <ZXing/ReadBarcode.h>
+#elif __has_include(<ReadBarcode.h>)
+#include <ReadBarcode.h>
+#else
+#error "ZXing: install libzxing / zxing-cpp or enable FetchContent in CMakeLists.txt"
+#endif
 #endif
 
 #include <sstream>

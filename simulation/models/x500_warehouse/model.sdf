@@ -59,8 +59,9 @@
 
     <!-- ============ RGB Camera (barcode scanning, left-facing) ============ -->
     <link name="camera_link">
-      <!-- mounted below, facing left (Y+) toward rack -->
-      <pose relative_to="base_link">0.05 0.05 -0.03 0 0 1.5708</pose>
+      <!-- mounted below, facing left (Y+) toward rack; pitch -0.38 rad ~ look down so
+           QR on wall (~z=0.8 m) stays inside FOV when hovering ~1.0 m (was too high at 1.5 m). -->
+      <pose relative_to="base_link">0.05 0.05 -0.03 0 -0.38 1.5708</pose>
       <inertial>
         <mass>0.050</mass>
         <inertia>

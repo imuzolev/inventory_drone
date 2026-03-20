@@ -47,6 +47,8 @@ private:
   void compute_control(const sensor_msgs::msg::PointCloud2 & cloud);
   std::optional<WallMeasurement> extract_wall_measurement(
     const sensor_msgs::msg::PointCloud2 & cloud);
+  /** Minimum range in the forward (+X) sector; infinity if no points (base_link). */
+  double min_forward_obstacle_range(const sensor_msgs::msg::PointCloud2 & cloud) const;
   double compute_forward_speed(double abs_error) const;
   double compute_lateral_velocity(double error, double derror_dt, bool follow_left) const;
 
@@ -92,6 +94,11 @@ private:
   double max_lateral_vel_;
   double wall_jump_threshold_;
   std::string output_frame_id_;
+  bool exit_detector_enabled_{true};  // defaults; YAML overrides
+  double exit_front_stop_distance_{1.5};
+  double exit_front_sector_half_width_{0.65};
+  double exit_front_x_min_{0.12};
+  double exit_front_x_max_{25.0};
 
   // Parameter callback handle
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;

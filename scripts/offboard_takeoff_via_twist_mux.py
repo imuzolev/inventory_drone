@@ -14,6 +14,7 @@ from px4_msgs.msg import (
     TrajectorySetpoint,
     VehicleCommand,
     VehicleLocalPosition,
+    VehicleOdometry,
     VehicleStatus,
 )
 from rclpy.node import Node
@@ -31,8 +32,19 @@ class OffboardTakeoff(Node):
         command_period_sec: float,
         command_timeout_sec: float,
         use_bridge: bool = False,
+        cruise_forward_sec: float = 0.0,
+        cruise_speed_mps: float = 0.22,
+        use_sim_time: bool = False,
     ) -> None:
-        super().__init__("offboard_takeoff_via_twist_mux")
+        from rclpy.parameter import Parameter
+
+        overrides = []
+        if use_sim_time:
+            overrides.append(Parameter("use_sim_time", value=True))
+        super().__init__(
+            "offboard_takeoff_via_twist_mux",
+            parameter_overrides=overrides,
+        )
 
         px4_qos = QoSProfile(
             depth=5,
@@ -69,6 +81,12 @@ class OffboardTakeoff(Node):
             self._on_local_position,
             px4_qos,
         )
+        self.create_subscription(
+            VehicleOdometry,
+            "/fmu/out/vehicle_odometry",
+            self._on_odometry,
+            px4_qos,
+        )
 
         self._target_alt_m = target_alt_m
         self._climb_speed_mps = climb_speed_mps
@@ -77,6 +95,8 @@ class OffboardTakeoff(Node):
         self._command_timeout_sec = command_timeout_sec
 
         self._use_bridge = use_bridge
+        self._cruise_forward_sec = cruise_forward_sec
+        self._cruise_speed_mps = cruise_speed_mps
 
         self._arming_state = 0
         self._nav_state = 0
@@ -88,11 +108,21 @@ class OffboardTakeoff(Node):
         self._z_ned_m = 0.0
         self._status_seen = False
         self._local_position_seen = False
+        self._yaw_ned = 0.0
+        self._odometry_seen = False
 
     def _on_vehicle_status(self, msg: VehicleStatus) -> None:
         self._status_seen = True
         self._arming_state = int(msg.arming_state)
         self._nav_state = int(msg.nav_state)
+
+    def _on_odometry(self, msg: VehicleOdometry) -> None:
+        self._odometry_seen = True
+        q = msg.q
+        self._yaw_ned = math.atan2(
+            2.0 * (q[0] * q[3] + q[1] * q[2]),
+            1.0 - 2.0 * (q[2] * q[2] + q[3] * q[3]),
+        )
 
     def _on_local_position(self, msg: VehicleLocalPosition) -> None:
         self._local_position_seen = True
@@ -283,9 +313,34 @@ class OffboardTakeoff(Node):
             return 1
 
         self.get_logger().info(
-            f"Takeoff complete. Current altitude: {self.current_altitude_m():.2f} m. "
-            "Releasing control to lower-priority sources."
+            f"Takeoff complete. Current altitude: {self.current_altitude_m():.2f} m."
         )
+
+        if self._cruise_forward_sec > 0.0 and not self._use_bridge:
+            if not self._odometry_seen:
+                self.get_logger().warn(
+                    "No odometry yet — cruise uses yaw=0 (may not match aisle heading)."
+                )
+            self.get_logger().info(
+                f"Cruise: {self._cruise_speed_mps:.2f} m/s NED horizontal for "
+                f"{self._cruise_forward_sec:.1f} s (along current yaw)…"
+            )
+            t_end = time.monotonic() + self._cruise_forward_sec
+            while time.monotonic() < t_end:
+                psi = self._yaw_ned
+                vn = self._cruise_speed_mps * math.cos(psi)
+                ve = self._cruise_speed_mps * math.sin(psi)
+                self.publish_offboard_heartbeat(vx=vn, vy=ve, vz_ned=0.0)
+                rclpy.spin_once(self, timeout_sec=0.05)
+            self.get_logger().info("Cruise finished — hovering (offboard). Ctrl+C to exit.")
+
+        self.get_logger().info(
+            "Releasing script output; holding hover until interrupted."
+        )
+        while rclpy.ok():
+            if not self._use_bridge:
+                self.publish_offboard_heartbeat()
+            rclpy.spin_once(self, timeout_sec=0.05)
         return 0
 
 
@@ -315,6 +370,25 @@ def parse_args() -> argparse.Namespace:
         help="Rely on px4_bridge for OffboardControlMode heartbeat; "
              "climb via /drone/safety/cmd_vel through twist_mux",
     )
+    parser.add_argument(
+        "--cruise-forward-sec",
+        type=float,
+        default=0.0,
+        help="After takeoff, fly forward in horizontal plane at --cruise-speed for this many "
+             "seconds (direct TrajectorySetpoint only; ignored with --use-bridge).",
+    )
+    parser.add_argument(
+        "--cruise-speed",
+        type=float,
+        default=0.22,
+        help="Horizontal speed in m/s (NED) during cruise segment.",
+    )
+    parser.add_argument(
+        "--use-sim-time",
+        action="store_true",
+        default=False,
+        help="Set use_sim_time=true (Gazebo + /clock).",
+    )
     return parser.parse_args()
 
 
@@ -328,6 +402,9 @@ def main() -> int:
         command_period_sec=args.command_period_sec,
         command_timeout_sec=args.command_timeout_sec,
         use_bridge=args.use_bridge,
+        cruise_forward_sec=args.cruise_forward_sec,
+        cruise_speed_mps=args.cruise_speed,
+        use_sim_time=args.use_sim_time,
     )
     try:
         return node.run()

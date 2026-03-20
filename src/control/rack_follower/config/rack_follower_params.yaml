@@ -20,6 +20,13 @@ rack_follower_node:
     max_lateral_vel: 0.30     # m/s hard cap on vy — prevents violent jerks on wall-distance spikes
     wall_jump_threshold: 0.5  # m — max allowed wall_distance delta per tick; larger → treated as wall loss
 
+    # --- Exit / end-wall (B.3 Phase 1): LiDAR +X sector — stop before frontal collision ---
+    exit_detector_enabled: true
+    exit_front_stop_distance: 1.5      # m — min range ahead to trigger hold (standoff from end wall)
+    exit_front_sector_half_width: 0.65 # m — |y| in base_link; narrow cone avoids side racks
+    exit_front_x_min: 0.12             # m — ignore body self-hits
+    exit_front_x_max: 25.0             # m — max forward search
+
     # --- Point cloud filter (base_link frame) ---
     filter_z_min: -2.0        # metres below drone — keep rack faces below
     filter_z_max: 2.0         # metres above drone — keep rack faces above
