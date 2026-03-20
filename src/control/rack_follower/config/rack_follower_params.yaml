@@ -14,6 +14,7 @@ rack_follower_node:
     follow_left: true         # true = follow left rack (Y > 0)
     min_lateral_dist: 0.40    # reject self-return points from x500 body/legs
     wall_loss_hold_sec: 1.2   # short recovery window before zero-velocity fallback
+    forward_on_wall_loss_sec: 45.0  # timer starts only when ALL walls gone: drive straight for up to 45s (covers ~9.5m at 0.21 m/s)
     allow_side_fallback: true # B.3 experiment: use opposite rack if primary side disappears
     fallback_speed_scale: 0.70 # in fallback mode keep moving, but slower than nominal base_speed
     max_lateral_vel: 0.30     # m/s hard cap on vy — prevents violent jerks on wall-distance spikes

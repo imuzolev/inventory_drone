@@ -86,6 +86,7 @@ private:
   double filter_x_range_;
   double min_lateral_dist_;
   double wall_loss_hold_sec_;
+  double forward_on_wall_loss_sec_;
   bool allow_side_fallback_;
   double fallback_speed_scale_;
   double max_lateral_vel_;
@@ -100,8 +101,10 @@ private:
   double prev_wall_distance_{std::numeric_limits<double>::quiet_NaN()};
   rclcpp::Time prev_compute_time_;
   rclcpp::Time last_valid_wall_time_;
+  rclcpp::Time both_walls_lost_time_;
   bool   has_prev_error_{false};
   bool   has_valid_wall_{false};
+  bool   both_walls_lost_{false};
   bool   lidar_alive_{false};
 
   enum class Status : uint8_t { OK, DEGRADED, FAILED };

@@ -114,9 +114,10 @@
   - ~~ERR-015: min_lateral_dist + 10th percentile для LiDAR wall distance~~ ✅
   - ~~ERR-017: wall_jump_threshold + max_lateral_vel для spike protection~~ ✅
   - ~~Wall-loss hold + side fallback для зон без стены~~ ✅
+  - ~~ERR-018: forward_on_wall_loss_sec + both_walls_lost_time_ — dead-reckoning до конца прохода~~ ✅
   - ~~Rosbag b3_tuning_final_run6: RMS=0.0326m, Max=0.0663m~~ ✅
-  - ~~**Проверка:** lateral_error_rms = 0.0326m < 0.10м~~ ✅
-  - **Известное ограничение (ERR-018):** дрон останавливается, когда до конца прохода остаётся ~5 секций (7–8 м). LiDAR теряет стену, fallback не видит противоположную — статус FAILED, zero velocity. Требует доработки (dead-reckoning / forward-only mode) в Phase 1.
+  - ~~**Проверка:** дрон проходит весь 18м коридор; TF x=21.76m > 18m; FAILED только после Y>17м~~ ✅
+  - **Новое ограничение (Phase 1):** после выхода из коридора дрон врезается в торцевую стену — нет exit-детектора. Phase 1.
 
 - [ ] **B.4** — Тест watchdog (safety_rules.mdc RULE 2)
   - Убить rack_follower во время полёта (`ros2 lifecycle set ... shutdown` или kill)

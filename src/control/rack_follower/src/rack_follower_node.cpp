@@ -31,8 +31,9 @@ RackFollower::RackFollower(const rclcpp::NodeOptions & options)
   filter_z_max_        = declare_parameter("filter_z_max", 3.5);
   filter_x_range_      = declare_parameter("filter_x_range", 2.0);
   min_lateral_dist_    = declare_parameter("min_lateral_dist", 0.40);
-  wall_loss_hold_sec_  = declare_parameter("wall_loss_hold_sec", 1.0);
-  allow_side_fallback_ = declare_parameter("allow_side_fallback", false);
+  wall_loss_hold_sec_        = declare_parameter("wall_loss_hold_sec", 1.0);
+  forward_on_wall_loss_sec_  = declare_parameter("forward_on_wall_loss_sec", 0.0);
+  allow_side_fallback_       = declare_parameter("allow_side_fallback", false);
   fallback_speed_scale_ = declare_parameter("fallback_speed_scale", 0.7);
   max_lateral_vel_     = declare_parameter("max_lateral_vel", 0.30);
   wall_jump_threshold_ = declare_parameter("wall_jump_threshold", 0.5);
@@ -100,14 +101,17 @@ RackFollower::RackFollower(const rclcpp::NodeOptions & options)
   // Start in FAILED until first LiDAR message arrives
   prev_compute_time_ = now();
   last_valid_wall_time_ = prev_compute_time_;
+  both_walls_lost_time_ = prev_compute_time_;
 
   RCLCPP_INFO(
     get_logger(),
     "RackFollower started — target=%.2fm  Kp=%.2f  Kd=%.2f  "
     "base_speed=%.2fm/s  follow_left=%s  watchdog=%dms  wall_loss_hold=%.2fs  "
-    "side_fallback=%s  fallback_speed_scale=%.2f  max_lat_vel=%.2f  wall_jump=%.2f",
+    "forward_on_wall_loss=%.2fs  side_fallback=%s  fallback_speed_scale=%.2f  "
+    "max_lat_vel=%.2f  wall_jump=%.2f",
     target_distance_, kp_, kd_, base_speed_,
     follow_left_ ? "true" : "false", watchdog_timeout_ms_, wall_loss_hold_sec_,
+    forward_on_wall_loss_sec_,
     allow_side_fallback_ ? "true" : "false", fallback_speed_scale_,
     max_lateral_vel_, wall_jump_threshold_);
 }
@@ -145,6 +149,8 @@ rcl_interfaces::msg::SetParametersResult RackFollower::on_param_change(
       min_lateral_dist_ = p.as_double();
     } else if (name == "wall_loss_hold_sec") {
       wall_loss_hold_sec_ = std::max(0.0, p.as_double());
+    } else if (name == "forward_on_wall_loss_sec") {
+      forward_on_wall_loss_sec_ = std::max(0.0, p.as_double());
     } else if (name == "allow_side_fallback") {
       allow_side_fallback_ = p.as_bool();
     } else if (name == "fallback_speed_scale") {
@@ -262,12 +268,14 @@ void RackFollower::compute_control(
 
   if (!std::isfinite(measured)) {
     auto error_msg = std_msgs::msg::Float32();
-    const bool can_hold = has_valid_wall_ && wall_loss_hold_sec_ > 0.0;
-    const double wall_loss_dt =
-      can_hold ? (current_time - last_valid_wall_time_).seconds() :
+    const double wall_loss_dt = has_valid_wall_ ?
+      (current_time - last_valid_wall_time_).seconds() :
       std::numeric_limits<double>::infinity();
 
-    if (can_hold && wall_loss_dt < wall_loss_hold_sec_) {
+    // Phase 1: hold — taper speed while preserving last lateral correction.
+    if (has_valid_wall_ && wall_loss_hold_sec_ > 0.0 &&
+        wall_loss_dt < wall_loss_hold_sec_)
+    {
       const double hold_ratio = std::clamp(
         1.0 - wall_loss_dt / wall_loss_hold_sec_, 0.0, 1.0);
       const double held_error = prev_error_;
@@ -278,17 +286,42 @@ void RackFollower::compute_control(
       error_msg.data = static_cast<float>(held_error);
       lateral_error_pub_->publish(error_msg);
 
-      // Keep PD state coherent so recovery does not inject a derivative spike.
       prev_compute_time_ = current_time;
       has_prev_error_ = true;
       current_status_ = Status::DEGRADED;
 
       RCLCPP_WARN_THROTTLE(
         get_logger(), *get_clock(), 1000,
-        "Wall lost for %.2fs — holding last error and tapering vx to %.2f m/s",
+        "Wall lost for %.2fs (hold phase) — tapering vx=%.2f m/s",
         wall_loss_dt, vx);
       publish_cmd_vel(vx, vy);
       return;
+    }
+
+    // Phase 2: forward-only dead-reckoning — drive straight until wall reappears
+    // or forward_on_wall_loss_sec expires. Timer starts ONLY when all walls are
+    // fully gone (not during fallback mode). vy=0 to avoid drifting into rack.
+    if (has_valid_wall_ && forward_on_wall_loss_sec_ > 0.0) {
+      if (!both_walls_lost_) {
+        both_walls_lost_ = true;
+        both_walls_lost_time_ = current_time;
+      }
+      const double dead_reckoning_dt = (current_time - both_walls_lost_time_).seconds();
+      if (dead_reckoning_dt < forward_on_wall_loss_sec_) {
+        const double vx = base_speed_ * fallback_speed_scale_;
+        error_msg.data = std::numeric_limits<float>::quiet_NaN();
+        lateral_error_pub_->publish(error_msg);
+
+        prev_compute_time_ = current_time;
+        current_status_ = Status::DEGRADED;
+
+        RCLCPP_WARN_THROTTLE(
+          get_logger(), *get_clock(), 2000,
+          "All walls lost for %.2fs (forward-only phase) — vx=%.2f m/s, vy=0",
+          dead_reckoning_dt, vx);
+        publish_cmd_vel(vx, 0.0);
+        return;
+      }
     }
 
     error_msg.data = std::numeric_limits<float>::quiet_NaN();
@@ -338,6 +371,7 @@ void RackFollower::compute_control(
     last_valid_wall_time_ = current_time;
   }
   has_valid_wall_ = true;
+  both_walls_lost_ = false;
 
   publish_cmd_vel(vx, vy);
 
