@@ -27,6 +27,9 @@ BarcodeScannerNode::BarcodeScannerNode(const rclcpp::NodeOptions & options)
 : Node("barcode_scanner_node", options)
 {
   skip_frames_ = declare_parameter("skip_frames", 0);
+  decode_scale_ = declare_parameter("decode_scale", 1.8);
+  clahe_enable_ = declare_parameter("clahe_enable", true);
+  clahe_clip_ = declare_parameter("clahe_clip_limit", 2.0);
   auto camera_topic = declare_parameter(
     "camera_topic", std::string("/drone/camera/image_raw"));
 
@@ -102,11 +105,11 @@ void BarcodeScannerNode::on_status_timer()
 void BarcodeScannerNode::decode_and_publish(
   const sensor_msgs::msg::Image & img)
 {
-  // Convert to grayscale via cv_bridge
+  // Convert to OpenCV mat first (keep original encoding)
   cv_bridge::CvImageConstPtr cv_ptr;
   try {
     cv_ptr = cv_bridge::toCvShare(
-      std::make_shared<sensor_msgs::msg::Image>(img), "mono8");
+      std::make_shared<sensor_msgs::msg::Image>(img));
   } catch (const cv_bridge::Exception & e) {
     RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
       "cv_bridge failed: %s", e.what());
@@ -115,7 +118,31 @@ void BarcodeScannerNode::decode_and_publish(
   }
 
 #ifdef HAS_ZXING
-  const auto & gray = cv_ptr->image;
+  // Convert to grayscale using OpenCV
+  cv::Mat gray;
+  if (cv_ptr->image.channels() == 3) {
+    cv::cvtColor(cv_ptr->image, gray, cv::COLOR_BGR2GRAY);
+  } else if (cv_ptr->image.channels() == 4) {
+    cv::cvtColor(cv_ptr->image, gray, cv::COLOR_BGRA2GRAY);
+  } else {
+    gray = cv_ptr->image;  // Already grayscale
+  }
+  if (decode_scale_ > 1.01) {
+    cv::Mat scaled;
+    cv::resize(
+      gray, scaled, cv::Size(), decode_scale_, decode_scale_, cv::INTER_CUBIC);
+    gray = scaled;
+  }
+  if (clahe_enable_) {
+    cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(clahe_clip_, cv::Size(8, 8));
+    cv::Mat eq;
+    clahe->apply(gray, eq);
+    gray = eq;
+  }
+
+  ZXing::ReaderOptions opts;
+  opts.setFormats(ZXing::BarcodeFormat::QRCode);
+  opts.setTryHarder(true);
 
   ZXing::ImageView view(
     gray.data,
@@ -124,7 +151,7 @@ void BarcodeScannerNode::decode_and_publish(
     ZXing::ImageFormat::Lum,
     static_cast<int>(gray.step));
 
-  auto results = ZXing::ReadBarcodes(view);
+  auto results = ZXing::ReadBarcodes(view, opts);
 
   if (results.empty()) {
     publish_detection("", "", 0.0);

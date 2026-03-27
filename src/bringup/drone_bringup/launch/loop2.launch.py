@@ -30,11 +30,18 @@ def generate_launch_description():
     )
     use_sim_time = LaunchConfiguration("use_sim_time")
 
+    rack_dir = get_package_share_directory("rack_follower")
+    default_rack_cfg = os.path.join(rack_dir, "config", "rack_follower_params.yaml")
+    rack_follower_config_arg = DeclareLaunchArgument(
+        "rack_follower_config",
+        default_value=default_rack_cfg,
+        description="YAML for rack_follower_node (optional C6: rack_follower_params_c6.yaml)",
+    )
+
     set_sim_time = SetParameter(name="use_sim_time", value=use_sim_time)
 
-    lidar_dir  = get_package_share_directory("lidar_preprocessor")
-    rack_dir   = get_package_share_directory("rack_follower")
-    mux_dir    = get_package_share_directory("twist_mux_config")
+    lidar_dir = get_package_share_directory("lidar_preprocessor")
+    mux_dir = get_package_share_directory("twist_mux_config")
     bridge_dir = get_package_share_directory("px4_bridge")
 
     lidar_launch = IncludeLaunchDescription(
@@ -47,6 +54,9 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(rack_dir, "launch", "rack_follower.launch.py")
         ),
+        launch_arguments={
+            "config_file": LaunchConfiguration("rack_follower_config"),
+        }.items(),
     )
 
     mux_launch = IncludeLaunchDescription(
@@ -63,6 +73,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         use_sim_time_arg,
+        rack_follower_config_arg,
         set_sim_time,
         LogInfo(msg="[Loop2] Starting Rack Follower pipeline (4 nodes)..."),
         lidar_launch,

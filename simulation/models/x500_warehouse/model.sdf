@@ -59,9 +59,9 @@
 
     <!-- ============ RGB Camera (barcode scanning, left-facing) ============ -->
     <link name="camera_link">
-      <!-- mounted below, facing left (Y+) toward rack; pitch -0.38 rad ~ look down so
-           QR on wall (~z=0.8 m) stays inside FOV when hovering ~1.0 m (was too high at 1.5 m). -->
-      <pose relative_to="base_link">0.05 0.05 -0.03 0 -0.38 1.5708</pose>
+      <!-- mounted below, facing left (Y+) toward rack; pitch down so L-rack QR (~z≈0.8/1.6 m)
+           fills more of the frame at ~1.05 m hover (C.6 read-rate tuning). -->
+      <pose relative_to="base_link">0.05 0.05 -0.03 0 -0.52 1.5708</pose>
       <inertial>
         <mass>0.050</mass>
         <inertia>
@@ -76,7 +76,8 @@
         <gz_frame_id>camera_link</gz_frame_id>
         <topic>/drone/camera/image_raw</topic>
         <camera>
-          <horizontal_fov>1.047</horizontal_fov>
+          <!-- Narrower FOV ≈ tele — larger QR footprint in 1280×720 for ZXing in sim -->
+          <horizontal_fov>0.75</horizontal_fov>
           <image>
             <width>1280</width>
             <height>720</height>
@@ -88,7 +89,7 @@
           </clip>
         </camera>
         <always_on>1</always_on>
-        <update_rate>15</update_rate>
+        <update_rate>20</update_rate>
         <visualize>false</visualize>
       </sensor>
     </link>

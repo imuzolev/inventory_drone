@@ -6,7 +6,8 @@ alwaysApply: true
 # ROS 2 Conventions
 
 ## Топики
-/drone/control/rack_follower/cmd_vel      # TwistStamped
+/drone/control/rack_follower/cmd_vel      # Twist
+/drone/perception/barcode/cmd_vel       # Twist (HOVER_SCAN zero-vel; pri 50 in twist_mux)
 /drone/control/rack_follower/status       # String: OK/DEGRADED/FAILED
 /drone/perception/barcode/detections      # BarcodeDetection.msg
 /drone/perception/barcode/scan_quality    # Float32 (0.0–1.0)

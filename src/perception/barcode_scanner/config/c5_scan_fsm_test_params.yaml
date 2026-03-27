@@ -1,0 +1,16 @@
+# Short aisle + fast timers — only for scripts/test_c5_scan_fsm_integration.py (C.5)
+scan_policy_fsm_node:
+  ros__parameters:
+    scan_quality_threshold: 0.6
+    max_attempts: 12
+    hover_attempts_before_adjust: 3
+    hover_duration_sec: 0.4
+    adjust_step_m: 0.05
+    min_slot_dwell_sec: 0.25
+    aisle_length_m: 2.5
+    section_step_m: 0.5
+    scan_side: "L"
+    aisle_id: "aisle_c5_test"
+    stable_duration_sec: 0.35
+    fsm_rate_hz: 20.0
+    kpi_output_dir: "/tmp/Drone_new_method/kpi_c5_test"

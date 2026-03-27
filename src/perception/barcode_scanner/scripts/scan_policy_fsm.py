@@ -20,7 +20,7 @@ from enum import Enum, auto
 from typing import Optional
 
 import rclpy
-from geometry_msgs.msg import TwistStamped
+from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.qos import (
     DurabilityPolicy,
@@ -94,8 +94,9 @@ class ScanPolicyFSM(Node):
         # ── publishers ──────────────────────────────────────────────────
         self._pub_quality = self.create_publisher(
             Float32, "/drone/perception/barcode/scan_quality", cmd_qos)
+        # Twist (not TwistStamped) — same as rack_follower, twist_mux, px4_bridge (ERR-010)
         self._pub_hover_vel = self.create_publisher(
-            TwistStamped, "/drone/perception/barcode/cmd_vel", cmd_qos)
+            Twist, "/drone/perception/barcode/cmd_vel", cmd_qos)
         self._pub_status = self.create_publisher(
             String, "/drone/perception/barcode/status", status_qos)
         self._pub_adjust = self.create_publisher(
@@ -104,9 +105,10 @@ class ScanPolicyFSM(Node):
             Bool, "/drone/control/rack_follower/reset_distance", cmd_qos)
 
         # ── subscribers (callbacks = dispatch only) ─────────────────────
+        # RELIABLE — matches barcode_scanner_node det_pub (cmd_qos)
         self.create_subscription(
             String, "/drone/perception/barcode/detections",
-            self._on_detection, sensor_qos)
+            self._on_detection, cmd_qos)
         self.create_subscription(
             String, "/drone/control/rack_follower/status",
             self._on_rack_status, sensor_qos)
@@ -114,7 +116,7 @@ class ScanPolicyFSM(Node):
             Float32, "/drone/control/rack_follower/wall_distance",
             self._on_wall_dist, sensor_qos)
         self.create_subscription(
-            TwistStamped, "/drone/control/rack_follower/cmd_vel",
+            Twist, "/drone/control/rack_follower/cmd_vel",
             self._on_cmd_vel, sensor_qos)
 
         # ── timers ──────────────────────────────────────────────────────
@@ -150,6 +152,14 @@ class ScanPolicyFSM(Node):
             f"ScanPolicyFSM started — quality_thr={self._p_quality_thr} "
             f"max_attempts={self._p_max_attempts} aisle={self._p_aisle_id} "
             f"KPI → {self._kpi.filepath}")
+        self._publish_status()
+
+    def _set_state(self, new: State) -> None:
+        """Update FSM state and publish /drone/perception/barcode/status immediately."""
+        if self._state == new:
+            return
+        self._state = new
+        self._publish_status()
 
     # ====================================================================
     #  Callbacks — dispatch only (project rule)
@@ -173,7 +183,7 @@ class ScanPolicyFSM(Node):
     def _on_wall_dist(self, msg: Float32) -> None:
         self._wall_dist = msg.data
 
-    def _on_cmd_vel(self, msg: TwistStamped) -> None:
+    def _on_cmd_vel(self, msg: Twist) -> None:
         if self._state == State.APPROACH:
             self._accumulated_distance_m = 0.0
             self._last_cmd_vel_t = self._now_sec()
@@ -184,7 +194,7 @@ class ScanPolicyFSM(Node):
             dt = now_t - self._last_cmd_vel_t
             if 0.0 < dt < 1.0:
                 # integrate x velocity to track distance along aisle
-                self._accumulated_distance_m += abs(msg.twist.linear.x) * dt
+                self._accumulated_distance_m += abs(msg.linear.x) * dt
         self._last_cmd_vel_t = now_t
 
     def _publish_status(self) -> None:
@@ -220,7 +230,7 @@ class ScanPolicyFSM(Node):
             return
         if self._now_sec() - self._rack_stable_since >= self._p_stable_dur:
             self.get_logger().info("Rack follower stable → SCANNING")
-            self._state = State.SCANNING
+            self._set_state(State.SCANNING)
             self._enter_slot(self._pos_to_slot())
 
     # ── SCANNING ────────────────────────────────────────────────────────
@@ -255,7 +265,7 @@ class ScanPolicyFSM(Node):
             self.get_logger().info(
                 f"Slot {self._slot_idx}: quality {quality:.2f} "
                 f"< {self._p_quality_thr} → HOVER_SCAN")
-            self._state = State.HOVER_SCAN
+            self._set_state(State.HOVER_SCAN)
             self._hover_start_t = self._now_sec()
             self._slot_hover_attempts = 0
 
@@ -270,7 +280,7 @@ class ScanPolicyFSM(Node):
         if quality >= self._p_quality_thr:
             self.get_logger().info("Good read during hover → SCANNING")
             self._slot_resolved = True
-            self._state = State.SCANNING
+            self._set_state(State.SCANNING)
             return
 
         elapsed = self._now_sec() - self._hover_start_t
@@ -286,12 +296,12 @@ class ScanPolicyFSM(Node):
                 f"attempts exhausted → MANUAL_REVIEW")
             self._finalize_slot("MANUAL_REVIEW")
             self._slot_resolved = True
-            self._state = State.SCANNING
+            self._set_state(State.SCANNING)
             return
 
         if self._slot_hover_attempts >= self._p_hover_attempts:
             self.get_logger().info("Hover attempts spent → ADJUSTING")
-            self._state = State.ADJUSTING
+            self._set_state(State.ADJUSTING)
             self._adjust_sign *= -1
             return
 
@@ -308,7 +318,7 @@ class ScanPolicyFSM(Node):
 
         self.get_logger().info(
             f"Distance adjust {adj.data:+.2f}m → back to HOVER_SCAN")
-        self._state = State.HOVER_SCAN
+        self._set_state(State.HOVER_SCAN)
         self._hover_start_t = self._now_sec()
         self._slot_hover_attempts = 0
 
@@ -354,7 +364,7 @@ class ScanPolicyFSM(Node):
             f"attempts={kpi.attempt_count}  t={kpi.time_spent_sec:.1f}s")
 
     def _go_done(self) -> None:
-        self._state = State.DONE
+        self._set_state(State.DONE)
         msg = Bool()
         msg.data = True
         self._pub_reset_dist.publish(msg)
@@ -390,10 +400,7 @@ class ScanPolicyFSM(Node):
         self._pub_quality.publish(msg)
 
     def _pub_hover_zero(self) -> None:
-        msg = TwistStamped()
-        msg.header.stamp = self.get_clock().now().to_msg()
-        msg.header.frame_id = "base_link"
-        self._pub_hover_vel.publish(msg)
+        self._pub_hover_vel.publish(Twist())
 
     def destroy_node(self) -> None:
         self._kpi.close()

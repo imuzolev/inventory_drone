@@ -43,6 +43,9 @@ private:
 
   // Parameters
   int skip_frames_;
+  double decode_scale_{1.0};
+  bool clahe_enable_{false};
+  double clahe_clip_{2.0};
 
   // State
   int frame_counter_{0};

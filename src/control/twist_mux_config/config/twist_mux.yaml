@@ -1,6 +1,6 @@
 # twist_mux velocity arbitration — priority-based command multiplexer
 # Higher priority topics override lower ones when actively publishing.
-# All inputs/output: geometry_msgs/msg/TwistStamped
+# All inputs/output: geometry_msgs/msg/Twist (ERR-010; px4_bridge / twist_mux)
 
 twist_mux:
   ros__parameters:

@@ -35,6 +35,9 @@ class OffboardTakeoff(Node):
         cruise_forward_sec: float = 0.0,
         cruise_speed_mps: float = 0.22,
         use_sim_time: bool = False,
+        exit_after_hover_sec: float = 0.0,
+        cruise_ned_vn: float | None = None,
+        cruise_ned_ve: float | None = None,
     ) -> None:
         from rclpy.parameter import Parameter
 
@@ -97,6 +100,9 @@ class OffboardTakeoff(Node):
         self._use_bridge = use_bridge
         self._cruise_forward_sec = cruise_forward_sec
         self._cruise_speed_mps = cruise_speed_mps
+        self._exit_after_hover_sec = exit_after_hover_sec
+        self._cruise_ned_vn = cruise_ned_vn
+        self._cruise_ned_ve = cruise_ned_ve
 
         self._arming_state = 0
         self._nav_state = 0
@@ -321,18 +327,44 @@ class OffboardTakeoff(Node):
                 self.get_logger().warn(
                     "No odometry yet — cruise uses yaw=0 (may not match aisle heading)."
                 )
-            self.get_logger().info(
-                f"Cruise: {self._cruise_speed_mps:.2f} m/s NED horizontal for "
-                f"{self._cruise_forward_sec:.1f} s (along current yaw)…"
-            )
+            if self._cruise_ned_vn is not None or self._cruise_ned_ve is not None:
+                vn = 0.0 if self._cruise_ned_vn is None else self._cruise_ned_vn
+                ve = 0.0 if self._cruise_ned_ve is None else self._cruise_ned_ve
+                self.get_logger().info(
+                    f"Cruise: fixed NED vn={vn:.3f} ve={ve:.3f} m/s for "
+                    f"{self._cruise_forward_sec:.1f} s (warehouse aisle / C.6)…"
+                )
+            else:
+                self.get_logger().info(
+                    f"Cruise: {self._cruise_speed_mps:.2f} m/s NED horizontal for "
+                    f"{self._cruise_forward_sec:.1f} s (along current yaw)…"
+                )
             t_end = time.monotonic() + self._cruise_forward_sec
             while time.monotonic() < t_end:
-                psi = self._yaw_ned
-                vn = self._cruise_speed_mps * math.cos(psi)
-                ve = self._cruise_speed_mps * math.sin(psi)
+                if self._cruise_ned_vn is not None or self._cruise_ned_ve is not None:
+                    vn = 0.0 if self._cruise_ned_vn is None else self._cruise_ned_vn
+                    ve = 0.0 if self._cruise_ned_ve is None else self._cruise_ned_ve
+                else:
+                    psi = self._yaw_ned
+                    vn = self._cruise_speed_mps * math.cos(psi)
+                    ve = self._cruise_speed_mps * math.sin(psi)
                 self.publish_offboard_heartbeat(vx=vn, vy=ve, vz_ned=0.0)
                 rclpy.spin_once(self, timeout_sec=0.05)
             self.get_logger().info("Cruise finished — hovering (offboard). Ctrl+C to exit.")
+
+        if self._exit_after_hover_sec > 0.0:
+            self.get_logger().info(
+                f"Exit-after-hover: holding {self._exit_after_hover_sec:.1f}s then exiting "
+                "(hand off to px4_bridge / rack_follower)."
+            )
+            t_end = time.monotonic() + self._exit_after_hover_sec
+            while time.monotonic() < t_end and rclpy.ok():
+                if self._use_bridge:
+                    self.publish_safety_twist(0.0)
+                else:
+                    self.publish_offboard_heartbeat()
+                rclpy.spin_once(self, timeout_sec=0.05)
+            return 0
 
         self.get_logger().info(
             "Releasing script output; holding hover until interrupted."
@@ -389,6 +421,29 @@ def parse_args() -> argparse.Namespace:
         default=False,
         help="Set use_sim_time=true (Gazebo + /clock).",
     )
+    parser.add_argument(
+        "--exit-after-hover-sec",
+        type=float,
+        default=0.0,
+        metavar="SEC",
+        help="After takeoff (+ optional cruise), hold hover SEC seconds then exit cleanly. "
+             "Use with --use-bridge so px4_bridge can take over (loop2_barcode + rack_follower).",
+    )
+    parser.add_argument(
+        "--cruise-ned-vn",
+        type=float,
+        default=None,
+        metavar="MPS",
+        help="If set with --cruise-forward-sec, use this NED north velocity (inertial) "
+             "instead of projecting --cruise-speed along yaw. C.6 / warehouse: try 0.12–0.16.",
+    )
+    parser.add_argument(
+        "--cruise-ned-ve",
+        type=float,
+        default=None,
+        metavar="MPS",
+        help="If set, use this NED east velocity during cruise (see --cruise-ned-vn).",
+    )
     return parser.parse_args()
 
 
@@ -405,6 +460,9 @@ def main() -> int:
         cruise_forward_sec=args.cruise_forward_sec,
         cruise_speed_mps=args.cruise_speed,
         use_sim_time=args.use_sim_time,
+        exit_after_hover_sec=args.exit_after_hover_sec,
+        cruise_ned_vn=args.cruise_ned_vn,
+        cruise_ned_ve=args.cruise_ned_ve,
     )
     try:
         return node.run()

@@ -767,3 +767,74 @@ Dead-reckoning только по `vx` не проверяет LiDAR в сект�
 Wall-follow + forward-only dead-reckoning обязан иметь независимую проверку «препятствие впереди» (LiDAR или одометрия/карта).
 
 ---
+
+## ERR-020 — scan_policy_fsm: TwistStamped vs Twist, QoS detections, пропуск SCANNING в статусе
+
+**Дата:** 2026-03-20
+**Фаза:** C.5
+**Критичность:** HIGH (интеграция FSM с rack_follower / barcode_scanner не работала как задумано)
+
+**Симптом:**
+1. FSM не интегрировал пройденное расстояние по `/drone/control/rack_follower/cmd_vel` (подписка на `TwistStamped` при публикации `Twist`).
+2. Предупреждение DDS о несовместимом QoS на `/drone/perception/barcode/detections` (FSM: BEST_EFFORT, `barcode_scanner_node`: RELIABLE).
+3. В `/drone/perception/barcode/status` не появлялось состояние `SCANNING` при быстром переходе в `HOVER_SCAN` (публикация статуса только раз в 0.5 с).
+
+**Причина:**
+Несогласованность с ERR-010 (единый тип `Twist` на cmd_vel-цепочке); подписка FSM на detections не совпадала с издателем C++; статус FSM не обновлялся при смене состояния.
+
+**Решение:**
+- В `scan_policy_fsm.py`: `Twist` для подписки на rack `cmd_vel` и для публикации barcode hover; подписка на detections с тем же RELIABLE-профилем, что и у `barcode_scanner_node`.
+- Метод `_set_state()` + немедленный `_publish_status()` при каждой смене состояния (таймер 0.5 с оставлен как heartbeat).
+
+**Файлы:**
+- `src/perception/barcode_scanner/scripts/scan_policy_fsm.py`
+
+**Урок:**
+Любой новый подписчик на существующий топик — сверять тип сообщения и QoS с фактическим publisher’ом; для диагностики FSM публиковать состояние при переходе, а не только по таймеру.
+
+---
+
+## ERR-021 — C.6: фиксированный NED cruise (vn/ve) без проверки осей → дрон за пределами карты
+
+**Дата:** 2026-03-20
+**Фаза:** C.6
+**Критичность:** HIGH (потеря контроля в симе, вылет из мира)
+
+**Симптом:** После включения `--cruise-ned-vn` / `--cruise-ned-ve` в `offboard_takeoff_via_twist_mux.py` дрон уходит с прохода и улетает за границы `warehouse_phase0`.
+
+**Причина:** `TrajectorySetpoint.velocity` в локальном NED не обязан совпадать с осью прохода в Gazebo; фиксированные vn/ve задают инерциальную скорость по северу/востоку PX4, а не «вдоль полки», если ориентация локального NED ≠ геометрии мира.
+
+**Решение:** По умолчанию в `scripts/run_c6_gazebo_full.sh` крейс снова **по текущему yaw** (`--cruise-speed` + проекция по psi), как в `demo_barcode_in_gazebo.sh`. Фиксированный NED — только при `C6_USE_FIXED_NED=1` и осознанной калибровке осей. Остановка стека: `scripts/stop_drone_sim.sh`.
+
+**Файлы:** `scripts/run_c6_gazebo_full.sh`, `scripts/offboard_takeoff_via_twist_mux.py`, `scripts/stop_drone_sim.sh`
+
+**Урок:** Не подставлять «север = +X склада» без проверки; для приёмки C.6 предпочтительнее `loop2_barcode` + rack_follower или крейс вдоль heading после выравнивания рыскания.
+
+---
+
+## ERR-022 — C.6 Gazebo: 0 декодов при PASS на C4 (PNG); exit-детектор и копия модели PX4
+
+**Дата:** 2026-03-20
+**Фаза:** C.6
+**Критичность:** HIGH (приёмка read-rate не выполняется)
+
+**Симптом:** `test_c6_read_rate.py` показывает `unique_reads: 0 / 24` при полном прогоне Gazebo+PX4; `scan_policy_fsm` везде `conf=0.00`. Тот же `barcode_scanner_node` с `scripts/run_c4_barcode_pipeline_test.sh` декодирует PNG с диска (C4 PASS).
+
+**Причина (несколько факторов):**
+1. **LiDAR exit-детектор** в узком проходе видит близкие точки (противоположный стеллаж / шум) как «препятствие впереди &lt; 1.5 m» → `rack_follower` удерживает нулевую скорость, нет стабильного проезда вдоль стены.
+2. **Две копии** `x500_warehouse/model.sdf`: в репозитории и в `~/PX4-Autopilot/Tools/simulation/gz/models/`. Сим мог подхватывать **не** обновлённую камеру, если не синхронизировать файлы после правок.
+3. **`run_c6_gazebo_full.sh`** раньше запускал `barcode_scanner_node` **без** `--params-file` → не применялись `decode_scale` / CLAHE из YAML.
+4. Даже при исправлениях **кадр Gazebo** может не содержать читаемого QR (масштаб в 1280×720, освещение PBR, угол камеры) — требуется визуальная проверка сохранённого кадра.
+
+**Решение:**
+- В `rack_follower_params_c6.yaml`: `exit_detector_enabled: false` для прохода C.6 (узкий коридор; торцевой стоп — в основном профиле B.3 / Phase 1 с привязкой к позе).
+- После правок камеры: `cp simulation/models/x500_warehouse/model.sdf` (и `model.config`) в `~/PX4-Autopilot/Tools/simulation/gz/models/x500_warehouse/`.
+- В `scripts/run_c6_gazebo_full.sh`: запуск с `--params-file $(ros2 pkg prefix barcode_scanner)/share/barcode_scanner/config/barcode_scanner_params.yaml`.
+- В `barcode_scanner_node`: CLAHE + `decode_scale`, `ReaderOptions` QR-only; параметры в `barcode_scanner_params.yaml`.
+- Отладка: `python3 scripts/save_drone_camera_frame.py -o /tmp/c6_cam.png --use-sim-time` при работающем симе — убедиться, что в PNG виден QR (не чёрный кадр / не небо).
+
+**Файлы:** `rack_follower_params_c6.yaml`, `barcode_scanner_node.cpp`, `barcode_scanner_params.yaml`, `model.sdf`, `run_c6_gazebo_full.sh`, `scripts/save_drone_camera_frame.py`
+
+**Урок:** Симулятор ≠ синтетический publisher: сверять копии моделей в PX4, не полагаться на exit-LiDAR «вперёд» в узком зале без карты; для read-rate проверять **реальный** кадр камеры.
+
+---

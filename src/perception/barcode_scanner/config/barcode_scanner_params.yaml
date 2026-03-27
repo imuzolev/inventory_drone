@@ -3,6 +3,9 @@ barcode_scanner_node:
   ros__parameters:
     camera_topic: "/drone/camera/image_raw"
     skip_frames: 0                # 0 = decode every frame; 2 = every 3rd frame
+    decode_scale: 3.5             # upscale before ZXing (Gazebo: QR is small in 1280×720 FOV)
+    clahe_enable: true              # local contrast — helps warehouse lighting
+    clahe_clip_limit: 2.0
 
 # ── scan_policy_fsm_node (Python) ───────────────────────────────────────────
 scan_policy_fsm_node:
@@ -13,7 +16,7 @@ scan_policy_fsm_node:
     hover_attempts_before_adjust: 3
     hover_duration_sec: 2.0       # seconds to hover per attempt
     adjust_step_m: 0.1            # ±distance change in ADJUSTING state
-    min_slot_dwell_sec: 1.0       # wait before judging scan quality
+    min_slot_dwell_sec: 1.2       # C.6: slightly more dwell for decoder before HOVER_SCAN
 
     # --- aisle geometry ---
     aisle_length_m: 18.0

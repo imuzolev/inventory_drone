@@ -239,7 +239,7 @@ DO NOT suggest: UWB docking, GTSAM factor graph, aisle graph extraction,
 # ROS 2 Naming Conventions
 
 ## Topic names
-/drone/control/rack_follower/cmd_vel       # TwistStamped
+/drone/control/rack_follower/cmd_vel       # Twist (ERR-010; twist_mux → /cmd_vel_out)
 /drone/control/rack_follower/status        # String (OK/DEGRADED/FAILED)
 /drone/control/rack_follower/wall_distance # Float32 (meters to rack)
 /drone/perception/barcode/detections       # custom BarcodeDetection.msg
@@ -332,6 +332,8 @@ RULE 6: On ANY unhandled exception in mission logic → hover and alert
 | `kpi_recorder_node` | `src/telemetry/kpi_recorder/` | метрики миссии |
 | BehaviorTree leaf nodes | `src/navigation/mission_manager/` | actions и conditions |
 
+**C.6 (read-rate, левая сторона):** приёмка ≥10 из 24 уникальных L-пейлоадов за один пролёт — `scripts/run_c6_loop2_barcode_full.sh` (WSL, Gazebo+PX4+`loop2_barcode.launch.py`); счётчик `scripts/test_c6_read_rate.py` (`--wait-done`, `--timeout`); без сима — `scripts/run_c6_full_integration.sh`. Детали: `tasks.md` (C.6), `result.md`.
+
 ---
 
 ## 5. КЛЮЧЕВЫЕ МОДУЛИ — КОД И ЛОГИКА
@@ -342,7 +344,7 @@ RULE 6: On ANY unhandled exception in mission logic → hover and alert
 // src/control/rack_follower/rack_follower_node.cpp
 // Логика: держать дистанцию target_distance до стеллажа через LiDAR
 // Вход:  /drone/perception/lidar/filtered (PointCloud2)
-// Выход: /drone/control/rack_follower/cmd_vel (TwistStamped)
+// Выход: /drone/control/rack_follower/cmd_vel (Twist)
 
 // Алгоритм:
 // 1. Из облака точек взять минимальное расстояние по оси Y (боковое)

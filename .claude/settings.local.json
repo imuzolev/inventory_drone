@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//mnt/c/CORTEXIS/Drone_new_method/src/**)",
+      "Read(//mnt/c/CORTEXIS/Drone_new_method/**)",
+      "Bash(mkdir -p \"C:/cortexis/drone_new_method/src/slam/fast_lio2_wrapper/fast_lio2_wrapper\")",
+      "Bash(mkdir -p \"C:/cortexis/drone_new_method/src/slam/fast_lio2_wrapper/config\")",
+      "Bash(mkdir -p \"C:/cortexis/drone_new_method/src/slam/fast_lio2_wrapper/launch\")",
+      "Bash(python3 -c \":*)",
+      "Bash(wsl python3 -c \":*)",
+      "Bash(wsl bash:*)"
+    ]
+  }
+}

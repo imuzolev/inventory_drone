@@ -49,8 +49,20 @@
       <attenuation><range>16</range><constant>0.3</constant><linear>0.02</linear><quadratic>0.005</quadratic></attenuation>
     </light>
     <light name="ambient_fill" type="directional">
-      <pose>0 0 10 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.35</intensity>
+      <pose>0 0 10 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.42</intensity>
       <direction>0 0 -1</direction><diffuse>0.55 0.55 0.55 1</diffuse><specular>0.05 0.05 0.05 1</specular>
+    </light>
+
+    <!-- C.6: extra fill near left rack barcode faces (Y≈1.43, Z 0.8/1.6) -->
+    <light name="lamp_left_aisle_w" type="point">
+      <pose>-4.5 0.75 1.35 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.5</intensity>
+      <diffuse>0.95 0.95 0.92 1</diffuse><specular>0.25 0.25 0.25 1</specular>
+      <attenuation><range>12</range><constant>0.35</constant><linear>0.04</linear><quadratic>0.008</quadratic></attenuation>
+    </light>
+    <light name="lamp_left_aisle_e" type="point">
+      <pose>4.5 0.75 1.35 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.5</intensity>
+      <diffuse>0.95 0.95 0.92 1</diffuse><specular>0.25 0.25 0.25 1</specular>
+      <attenuation><range>12</range><constant>0.35</constant><linear>0.04</linear><quadratic>0.008</quadratic></attenuation>
     </light>
 
     <!-- ПОЛ 25x12м -->

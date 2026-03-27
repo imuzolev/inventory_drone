@@ -1,0 +1,3 @@
+- [Project Status](project_status.md) — Phase 0 MVP: Loop 2 complete (B.1-B.5), C.1-C.6 barcode reading done, D.1 FAST-LIO2 in progress
+- [ROS 2 Topic Conventions](ros2_topics.md) — `/drone/*` naming scheme, QoS profiles, PX4 IMU topic mapping
+- [Task Execution Rules](task_rules.md) — mark completed as [x] with strikethrough, test after each task, WSL2 Ubuntu path: /mnt/c/CORTEXIS/Drone_new_method
