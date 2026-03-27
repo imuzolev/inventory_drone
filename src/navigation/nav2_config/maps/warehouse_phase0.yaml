@@ -1,16 +1,31 @@
-# Nav2 map metadata — transit corridor
-# World X: -15.0 to -1.0 m  (14 m, dock → aisle entry)
-# World Y:  -3.0 to +3.0 m  ( 6 m wide clear lane)
+# Nav2 map metadata — warehouse transit corridor
 #
-# origin: bottom-left corner of the map in world (map) frame [x, y, theta]
-# The PGM is 140 × 60 pixels at 0.1 m/px.
-# Row 0 of PGM = Y_MAX (+3.0), last row = Y_MIN (-3.0)  (top-left is Y_MAX).
-# origin.x = WORLD_X_MIN = -15.0
-# origin.y = WORLD_Y_MIN = -3.0   (nav2_map_server flips Y when loading)
+# World frame coordinates covered by this map:
+#   X: -15.0 m  to  -1.0 m   (14 m — dock side → aisle entry)
+#   Y:  -3.0 m  to  +3.0 m   ( 6 m — clear transit lane)
+#
+# PGM size: 140 × 60 pixels @ 0.1 m/px
+#   col 0   → X = -15.0 m  (left edge, dock side)
+#   col 139 → X =  -1.0 m  (right edge, aisle entry)
+#   row 0   → Y = +3.0 m   (top, PGM row 0 = Y_MAX)
+#   row 59  → Y = -3.0 m   (bottom)
+#
+# Pixel encoding (negate: 0 → white = free):
+#   254 = free space (interior corridor)
+#     0 = occupied / wall (1-pixel border)
+#
+# Nav2 map_server interpretation:
+#   occupancy p = (255 - pixel) / 255.0
+#   free_thresh  0.196 → p < 0.196 → free   (pixel 204..254)
+#   occupied_thresh 0.65 → p > 0.65 → occupied (pixel 0..90)
+#
+# Key waypoints in map frame:
+#   dock    : (-9.5,  0.0) — drone start position
+#   aisle entry: (-1.0, 0.0) — transit goal
 
 image: warehouse_phase0.pgm
-resolution: 0.1         # metres per pixel
-origin: [-15.0, -3.0, 0.0]   # [x_m, y_m, theta_rad] of bottom-left pixel centre
-negate: 0               # 0 = white is free, black is occupied
-occupied_thresh: 0.65   # pixel value > 0.65 → occupied  (gray=0 → p=1.0)
-free_thresh: 0.196      # pixel value < 0.196 → free      (gray=254 → p=0.004)
+resolution: 0.1             # metres per pixel
+origin: [-15.0, -3.0, 0.0]  # [x_m, y_m, theta_rad] — bottom-left pixel centre
+negate: 0                   # 0 = white (255) is free, black (0) is occupied
+occupied_thresh: 0.65       # probability threshold → occupied
+free_thresh: 0.196          # probability threshold → free

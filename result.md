@@ -6,6 +6,48 @@
 
 ---
 
+## 2026-03-27 — D.2: Nav2 Transit stack
+
+### Что сделано
+
+| Файл | Описание |
+|------|----------|
+| `src/navigation/nav2_config/config/nav2_params.yaml` | Полный Nav2 конфиг: bt_navigator, planner_server (NavFn A*), controller_server (DWB, max 2.0 m/s), local_costmap (3×3 м, inflation 0.3 м), global_costmap (static layer, inflation 0.5 м), map_server, lifecycle_manager |
+| `src/navigation/nav2_config/maps/warehouse_phase0.pgm` | Бинарная PGM карта 140×60 px @ 0.1 m/px. X:[-15,-1] Y:[-3,+3]. 1px border=occupied (0), interior=free (254). Проверено: 8400 байт пикселей, все значения ∈ {0,254} |
+| `src/navigation/nav2_config/maps/warehouse_phase0.yaml` | Метаданные карты: origin=[-15,-3,0], resolution=0.1, occupied_thresh=0.65, free_thresh=0.196 |
+| `src/navigation/nav2_config/maps/generate_map.py` | Скрипт генерации PGM — повторно запускаемый, без внешних зависимостей |
+| `src/navigation/nav2_config/bt_xml/navigate_to_pose.xml` | BT XML (BTCPP v4): Sequence → ComputePathToPose(GridBased) → FollowPath(FollowPath) |
+| `src/navigation/nav2_config/launch/nav2.launch.py` | Launch файл: 5 нод + SetParameter(use_sim_time) + LogInfo; аргументы: use_sim_time, map, params_file, default_bt_xml_filename, autostart |
+| `src/navigation/nav2_config/CMakeLists.txt` | install(DIRECTORY ...) для config/, launch/, maps/, bt_xml/ |
+| `src/navigation/nav2_config/package.xml` | version 0.1.0, 9 exec_depend: nav2_bringup, nav2_map_server, nav2_planner, nav2_navfn_planner, nav2_controller, dwb_core, dwb_critics, nav2_bt_navigator, nav2_lifecycle_manager |
+
+### Синтаксная проверка (Windows host)
+- `nav2_params.yaml` — `yaml.safe_load` OK, 8 верхних ключей ✅
+- `warehouse_phase0.yaml` — YAML OK ✅
+- `nav2.launch.py` — `py_compile` OK ✅
+- `generate_map.py` — `py_compile` OK ✅
+- `navigate_to_pose.xml` — `xml.etree.ElementTree.parse` OK ✅
+- `package.xml` — XML parse OK ✅
+- PGM binary — 140×60, все пиксели ∈ {0,254}, border=0, interior=254 ✅
+
+### Следующий шаг (в WSL)
+```bash
+cd /mnt/c/CORTEXIS/Drone_new_method
+colcon build --packages-select nav2_config
+source install/setup.bash
+ros2 launch nav2_config nav2.launch.py
+```
+Затем отправить цель через action:
+```bash
+ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+  "{pose: {header: {frame_id: map}, pose: {position: {x: -1.0, y: 0.0, z: 0.0}}}}"
+```
+
+### Статус
+D.2 ✅ — все 8 файлов созданы/заполнены, синтаксически верны. Ожидает `colcon build` + runtime тест в WSL.
+
+---
+
 ## 2026-03-27 — C6 диагностика и исправление barcode_scanner
 
 ### Проблема C6

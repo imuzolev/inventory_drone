@@ -8,7 +8,13 @@
       "Bash(mkdir -p \"C:/cortexis/drone_new_method/src/slam/fast_lio2_wrapper/launch\")",
       "Bash(python3 -c \":*)",
       "Bash(wsl python3 -c \":*)",
-      "Bash(wsl bash:*)"
+      "Bash(wsl bash:*)",
+      "Bash(python3 /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)",
+      "Bash(py -3 /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)",
+      "Bash(python /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)",
+      "Bash(py -3 -c \":*)",
+      "Bash(py -3 -m py_compile /c/cortexis/drone_new_method/src/navigation/nav2_config/launch/nav2.launch.py)",
+      "Bash(py -3 -m py_compile /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)"
     ]
   }
 }

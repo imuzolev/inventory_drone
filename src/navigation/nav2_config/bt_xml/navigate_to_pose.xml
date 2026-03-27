@@ -1,0 +1,37 @@
+<!--
+  Behavior Tree: navigate_to_pose
+  Minimal single-sequence BT for transit from dock to aisle entry.
+
+  Flow:
+    1. ComputePathToPose  — global plan via NavFn A*
+    2. FollowPath         — local control via DWB
+  On success → NavigateToGoal succeeds.
+  On path/controller failure → the entire sequence fails (no recovery for MVP).
+
+  nav2_bt_navigator auto-wraps this tree in NavigateRecovery when
+  recovery_plugins are defined; here we leave that empty for MVP.
+-->
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+
+  <BehaviorTree ID="MainTree">
+    <Sequence name="Navigate">
+
+      <!-- Compute a global plan to the goal pose -->
+      <ComputePathToPose
+        goal="{goal}"
+        path="{path}"
+        planner_id="GridBased"
+        error_code_id="{compute_path_error_code}"
+      />
+
+      <!-- Follow the computed path with DWB controller -->
+      <FollowPath
+        path="{path}"
+        controller_id="FollowPath"
+        error_code_id="{follow_path_error_code}"
+      />
+
+    </Sequence>
+  </BehaviorTree>
+
+</root>

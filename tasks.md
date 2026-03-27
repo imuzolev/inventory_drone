@@ -36,7 +36,7 @@
 | PNG штрихкоды в SDF               | C.1–C.2 ✅ | готов  | —      | ✅                     | 48 PNG + SDF привязка                                                       |
 | Модель дрона x500_warehouse       | A.8 ✅     | готов  | —      | ✅                     | LiDAR+cam топики активны                                                    |
 | fast_lio2_wrapper                 | D.1       | скелет | нет    | нет                   | —                                                                           |
-| nav2_config                       | D.2       | скелет | нет    | нет                   | —                                                                           |
+| nav2_config                       | **D.2** ✅ | готов  | нет    | нет                   | NavFn A* + DWB + static PGM map; build + runtime test в WSL                |
 | kpi_recorder                      | D.4       | скелет | нет    | нет                   | —                                                                           |
 | apriltag_detector                 | D.1+      | скелет | нет    | нет                   | —                                                                           |
 | mission_manager                   | E.1       | скелет | нет    | нет                   | —                                                                           |
@@ -183,11 +183,11 @@
   - ~~Подключить IMU топик из PX4~~ ✅
   - **Проверка:** `ros2 topic echo /drone/slam/pose` — позиция обновляется при движении дрона
   - **Результат:** Рабочая **оценка позы** в мире для Nav2 и проверок (Loop 3) — IMU адаптер (FRD→FLU конверсия), SLAM pose bridge (`/Odometry`→`/drone/slam/pose`), launch файл, CMakeLists/package.xml обновлены. `scripts/install_fast_lio2.sh` готов. Ожидает `colcon build` в WSL.
-- **D.2** — Настроить Nav2 для Transit
-  - Заполнить `src/navigation/nav2_config/`: параметры costmap, planner, controller
-  - Создать статическую карту или использовать SLAM-карту
+- [x] ~~**D.2** — Настроить Nav2 для Transit~~
+  - ~~Заполнить `src/navigation/nav2_config/`: параметры costmap, planner, controller~~ ✅
+  - ~~Создать статическую карту или использовать SLAM-карту~~ ✅ PGM 140×60px + YAML метаданные
   - **Проверка:** дрон по Nav2 долетает от дока (X=-9.5) до точки входа в проход
-  - **Результат (ожидается):** **Глобальный транзит** по карте/costmap до зоны входа в проход — здесь появляется «лететь по складу» в широком смысле (не внутри узкого прохода).
+  - **Результат:** Полный **Nav2 transit stack** — статическая карта `warehouse_phase0.pgm` (corridor -15→-1 м), `nav2_params.yaml` (NavFn A* + DWB controller, max 2.0 m/s), `nav2.launch.py` (5 нод: map_server, planner, controller, bt_navigator, lifecycle_manager), `navigate_to_pose.xml` (BT: ComputePathToPose → FollowPath), `CMakeLists.txt` + `package.xml` (9 exec_depends). Ожидает `colcon build --packages-select nav2_config` в WSL.
 - **D.3** — Handover Nav2 → RackFollower
   - Реализовать aisle_entry_controller (в rack_follower или mission_manager)
   - Логика: отменить Nav2 action → снизить скорость → активировать RackFollower → ждать stable
