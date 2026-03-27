@@ -193,11 +193,11 @@
   - ~~Логика: отменить Nav2 action → снизить скорость → активировать RackFollower → ждать stable~~ ✅ Реализовано: отмена Nav2 → активация RackFollower → ожидание stable (lateral_error < 0.05м за 1сек) → переключение twist_mux приоритета
   - **Проверка:** дрон плавно переходит от Nav2 к wall-following без рывка
   - **Результат:** Сшивка **Nav2 ↔ rack_follower** через координатор: `aisle_entry_controller_node` (10 Hz FSM), конфиг `aisle_entry_controller_params.yaml`, launch: `loop2.launch.py enable_aisle_entry_controller:=true`. Успешная handover: SLAM pose → Zone detection → RackFollower activation → twist_mux priority switch. Готово к D.4 (kpi_recorder).
-- **D.4** — Реализовать kpi_recorder_node
-  - Заполнить `src/telemetry/kpi_recorder/`: подписка на SlotKPI данные, запись CSV
-  - Публикация агрегированных метрик на `/drone/telemetry/kpi`
-  - **Проверка:** после прогона CSV файл содержит по строке на каждый слот
-  - **Результат (ожидается):** Воспроизводимые **метрики миссии** (CSV + `/drone/telemetry/kpi`) для отчётов и F.2.
+- [x] ~~**D.4** — Реализовать kpi_recorder_node~~
+  - ~~Заполнить `src/telemetry/kpi_recorder/`: подписка на SlotKPI данные, запись CSV~~ ✅ Python node (401 строк): подписки на barcode detections, SLAM pose, mode changes; CSV writer; mission aggregates
+  - ~~Публикация агрегированных метрик на `/drone/telemetry/kpi`~~ ✅ Публикует String с MissionKPI данными на `/drone/telemetry/kpi`
+  - **Проверка:** после прогона CSV файл содержит по строке на каждый слот (+ финальная миссия-level строка)
+  - **Результат:** **Метрики миссии** (CSV + ROS топик) — success_rate, distance_traveled, avg_confidence, avg_attempts. Setup.py + CMakeLists обновлены. Готово к D.5 (полный цикл).
 - **D.5** — Полный transit + scan цикл
   - Nav2 → Entry Zone → RackFollower → сканирование → конец прохода
   - **Проверка:** kpi_recorder записывает результаты, дрон доезжает до конца прохода
