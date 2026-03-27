@@ -188,11 +188,11 @@
   - ~~Создать статическую карту или использовать SLAM-карту~~ ✅ PGM 140×60px + YAML метаданные
   - **Проверка:** дрон по Nav2 долетает от дока (X=-9.5) до точки входа в проход
   - **Результат:** Полный **Nav2 transit stack** — статическая карта `warehouse_phase0.pgm` (corridor -15→-1 м), `nav2_params.yaml` (NavFn A* + DWB controller, max 2.0 m/s), `nav2.launch.py` (5 нод: map_server, planner, controller, bt_navigator, lifecycle_manager), `navigate_to_pose.xml` (BT: ComputePathToPose → FollowPath), `CMakeLists.txt` + `package.xml` (9 exec_depends). Ожидает `colcon build --packages-select nav2_config` в WSL.
-- **D.3** — Handover Nav2 → RackFollower
-  - Реализовать aisle_entry_controller (в rack_follower или mission_manager)
-  - Логика: отменить Nav2 action → снизить скорость → активировать RackFollower → ждать stable
+- [x] ~~**D.3** — Handover Nav2 → RackFollower~~
+  - ~~Реализовать aisle_entry_controller (в rack_follower или mission_manager)~~ ✅ `src/control/aisle_entry_controller/` — Python node с FSM (TRANSIT_TO_AISLE → ENTRY_ZONE → RACK_FOLLOWING → EXIT_ZONE → RETURN_TO_DOCK)
+  - ~~Логика: отменить Nav2 action → снизить скорость → активировать RackFollower → ждать stable~~ ✅ Реализовано: отмена Nav2 → активация RackFollower → ожидание stable (lateral_error < 0.05м за 1сек) → переключение twist_mux приоритета
   - **Проверка:** дрон плавно переходит от Nav2 к wall-following без рывка
-  - **Результат (ожидается):** Сшивка **Nav2 ↔ rack_follower**: карта для подъезда, LiDAR для прохода — без разрыва режимов.
+  - **Результат:** Сшивка **Nav2 ↔ rack_follower** через координатор: `aisle_entry_controller_node` (10 Hz FSM), конфиг `aisle_entry_controller_params.yaml`, launch: `loop2.launch.py enable_aisle_entry_controller:=true`. Успешная handover: SLAM pose → Zone detection → RackFollower activation → twist_mux priority switch. Готово к D.4 (kpi_recorder).
 - **D.4** — Реализовать kpi_recorder_node
   - Заполнить `src/telemetry/kpi_recorder/`: подписка на SlotKPI данные, запись CSV
   - Публикация агрегированных метрик на `/drone/telemetry/kpi`

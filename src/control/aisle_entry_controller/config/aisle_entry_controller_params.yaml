@@ -1,0 +1,46 @@
+# Aisle Entry Controller Parameters (D.3)
+# Coordinates handover between Nav2 (global transit) and RackFollower (aisle traversal)
+
+aisle_entry_controller_node:
+  ros__parameters:
+    # ===== Geometry =====
+    # Aisle entry zone (buffer before actual corridor start)
+    aisle_entry_x: -1.0              # X position at aisle entry (where entry zone ends)
+    entry_zone_depth: 1.5            # Depth of entry zone (buffer before entry_x)
+    aisle_exit_x: 9.0                # X position at aisle exit (end of traversal)
+
+    # ===== Pose tolerance (for handover readiness) =====
+    lateral_error_threshold: 0.05    # meters — max lateral error for stable entry
+    stable_duration_sec: 1.0         # seconds — time error must be below threshold
+    rack_detection_required: true    # wait for rack_detected signal before proceeding
+
+    # ===== Speed limits during transition =====
+    entry_speed_limit: 0.2           # m/s — reduce speed when entering zone
+    nav2_cancel_timeout_sec: 5.0     # timeout for cancelling Nav2 action
+
+    # ===== Twist mux priorities =====
+    # (coordinated with src/control/twist_mux_config/config/twist_mux_params.yaml)
+    nav2_priority: 10                # lower = lower priority
+    rack_follower_priority: 50       # higher = higher priority (overrides nav2)
+    scan_policy_priority: 60         # highest (overrides all)
+
+    # ===== Timeout/watchdog =====
+    # If stuck in entry zone for too long → abort
+    entry_zone_timeout_sec: 30.0     # max time in entry zone before giving up
+
+    # ===== Frame IDs =====
+    map_frame: "map"
+    base_link_frame: "base_link"
+
+    # ===== Topic/Service names =====
+    slam_pose_topic: "/drone/slam/pose"
+    rack_follower_status_topic: "/drone/control/rack_follower/status"
+    lateral_error_topic: "/drone/control/rack_follower/lateral_error"
+    rack_detected_topic: "/drone/control/rack_follower/rack_detected"  # (if available)
+
+    scan_policy_state_topic: "/drone/perception/barcode/status"
+
+    nav2_action_name: "navigate_to_pose"
+
+    # ===== Verbosity =====
+    debug_enabled: false
