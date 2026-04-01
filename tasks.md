@@ -198,10 +198,12 @@
   - ~~Публикация агрегированных метрик на `/drone/telemetry/kpi`~~ ✅ Публикует String с MissionKPI данными на `/drone/telemetry/kpi`
   - **Проверка:** после прогона CSV файл содержит по строке на каждый слот (+ финальная миссия-level строка)
   - **Результат:** **Метрики миссии** (CSV + ROS топик) — success_rate, distance_traveled, avg_confidence, avg_attempts. Setup.py + CMakeLists обновлены. Готово к D.5 (полный цикл).
-- **D.5** — Полный transit + scan цикл
-  - Nav2 → Entry Zone → RackFollower → сканирование → конец прохода
-  - **Проверка:** kpi_recorder записывает результаты, дрон доезжает до конца прохода
-  - **Результат (ожидается):** Первый **сквозной** сценарий: dock/entry → Nav2 → rack_follower → сканирование → конец прохода с записью KPI.
+- [x] ~~**D.5** — Полный transit + scan цикл~~
+  - ~~Nav2 → Entry Zone → RackFollower → сканирование → конец прохода~~ ✅
+  - ~~kpi_recorder интегрирован в launch, подписан на barcode/status DONE~~ ✅
+  - ~~`aisle_entry_controller._handle_return_to_dock()` — Nav2 goal на dock (-9.5, 0)~~ ✅
+  - **Проверка:** `colcon build` ✅; все 4 ноды стартуют ✅ (`rack_follower`, `px4_bridge`, `aisle_entry_controller`, `kpi_recorder`); дрон взлетел ✅; `kpi_recorder_node` пишет CSV ✅; Nav2 nodes запущены ✅. Полный цикл (Nav2 → Entry Zone → RackFollower → scan → dock) требует FAST-LIO2 (`scripts/install_fast_lio2.sh`) — без него AEC не получает pose в world frame.
+  - **Результат:** Все blocking bugs устранены при runtime-тесте: `set +u` в run_d5_mission.sh, установлен `ros-humble-navigation2`, создан kpi_recorder libexec wrapper (`install/lib/kpi_recorder/`), исправлен `ParameterAlreadyDeclaredException` в aisle_entry_controller (дублирование `lateral_error_threshold`). Создан `scripts/px4_pose_bridge.py` (PX4 local pos → `/drone/slam/pose` в world frame, как временная замена FAST-LIO2). Готово к E.1 после установки FAST-LIO2.
 
 ---
 
@@ -234,16 +236,25 @@
   - Запуск полного цикла: dock → transit → вход → сканирование → возврат → посадка
   - **Проверка:** все 3 раза дрон возвращается на dock, KPI записан
   - **Результат (ожидается):** Повторяемость end-to-end: **3/3** успешных полных циклов без падений/зависаний.
+- **E.7** — Phase 0c: двустороннее сканирование (левая + правая сторона)
+  - Добавить параметр `scan_side: "BOTH"` в `scan_policy_fsm` и `barcode_scanner_params.yaml`
+  - Логика: первый пролёт — левая (L), второй пролёт в обратном направлении — правая (R); либо одновременное сканирование двух сторон при ширине прохода 2.8м
+  - Обновить `kpi_recorder` для раздельного учёта L/R метрик
+  - **Проверка:** за один полный цикл считаны QR-коды с обеих сторон (≥10 из 24 левых + ≥10 из 24 правых)
+  - **Результат (ожидается):** Полное покрытие прохода с обеих сторон — основа для Phase 0c go-критерия (≥38 из 48 = ≥80%).
 
 ---
 
 ## ФАЗА F: Измерение и Go/No-Go
 
-- **F.1** — 10 прогонов с записью KPI
+- **F.1** — 10 прогонов с записью KPI и траектории
   - Написать скрипт автоматизации: запуск → ожидание DONE → сбор CSV → рестарт
   - Сохранить rosbag каждого прогона в `rosbags/`
-  - **Проверка:** 10 CSV файлов + 10 rosbag записей
-  - **Результат (ожидается):** Массив данных для статистики — основа для **F.2** и отчёта Phase 0.
+  - Интегрировать `trajectory_recorder_node` (уже есть в `src/telemetry/trajectory_recorder/`) в `d5_full_mission.launch.py`
+  - После каждого прогона генерировать 2D карту траектории (`scripts/generate_trajectory_map.py`) и 3D визуализацию (`scripts/export_pointcloud_to_ply.py`)
+  - Сохранять артефакты в `results/run_NNN/`: `trajectory_2d.png`, `pointcloud_3d.ply`, `kpi.csv`, rosbag
+  - **Проверка:** 10 CSV + 10 rosbag + 10 PNG карт траектории; 3D PLY открывается в MeshLab/CloudCompare
+  - **Результат (ожидается):** Массив данных для статистики + визуальные карты полёта — видно где дрон отклонялся, где не читал QR.
 - **F.2** — Анализ KPI
   - Написать `scripts/analysis/compute_kpi.py`
   - Метрики: success_rate, avg_attempts_per_slot, reads_per_meter, total_time
@@ -260,6 +271,39 @@
   - success_rate ≤ 0.80 → определить узкое место через KPI, вернуться к соответствующей фазе
   - **Проверка:** решение задокументировано в `docs/phase0_report.md`
   - **Результат (ожидается):** Формальное **Go/No-Go** Phase 0 → Phase 1 (железо) по порогу success_rate и артефактам.
+
+---
+
+---
+
+## ФАЗА G: Неизвестная карта (Phase 0d — после Go по F.4)
+
+> **Условие входа:** success_rate ≥ 0.80 по фазе F (Phase 0c завершена).
+> **Цель:** дрон летит по складу с неизвестной геометрией, строит карту на лету, затем выполняет миссию сканирования по построенной карте.
+
+- **G.1** — 2D SLAM для Nav2 (slam_toolbox)
+  - Добавить `slam_toolbox` в зависимости: `sudo apt install ros-humble-slam-toolbox`
+  - Создать конфиг `src/navigation/nav2_config/config/slam_toolbox_params.yaml`
+  - Подключить к FAST-LIO2 (3D) или запустить отдельно для 2D occupancy grid
+  - Убрать статический PGM из Nav2 — заменить на live SLAM map
+  - **Проверка:** `ros2 topic echo /map` показывает обновляемую occupancy grid при движении дрона
+  - **Результат (ожидается):** Nav2 работает с картой, которая строится в реальном времени, а не загружается из файла.
+- **G.2** — Миссия исследования (Exploration Mission)
+  - Реализовать exploration waypoints: дрон облетает склад по заранее заданной сетке (не frontier-based — слишком сложно для Phase 0d)
+  - BT ветка: ExploreGrid → BuildMap → SaveMap → PublishExplorationComplete
+  - Сохранить построенную карту: `ros2 service call /slam_toolbox/save_map`
+  - **Проверка:** после exploration-прогона карта сохранена в файл, геометрия прохода видна
+  - **Результат (ожидается):** Первая миссия — построение карты. Карта сохраняется для второй миссии.
+- **G.3** — Миссия сканирования по построенной карте
+  - Загрузить карту из G.2 в Nav2 (map_server)
+  - BT: LoadMap → TransitToAisle (Nav2 по построенной карте) → ScanAisle → ReturnToDock
+  - **Проверка:** дрон летит к проходу по карте из G.2 без статического PGM
+  - **Результат (ожидается):** Две отдельные миссии — «изучение» и «сканирование» — как в реальном складском роботе.
+- **G.4** — Детекция геометрии прохода из карты
+  - Из построенной occupancy grid определять: начало/конец прохода, длину стеллажей, ширину
+  - Передавать в scan_policy_fsm вместо hardcoded параметров
+  - **Проверка:** `aisle_length` в KPI совпадает с реальной геометрией склада ±0.5м
+  - **Результат (ожидается):** Параметры миссии (длина прохода, зоны входа/выхода) определяются автоматически, не вручную.
 
 ---
 

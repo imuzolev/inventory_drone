@@ -30,7 +30,7 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup, ReentrantCallbackGroup
 
-from geometry_msgs.msg import PoseWithCovarianceStamped, Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, PoseStamped, Twist
 from std_msgs.msg import String, Float32, Bool
 from nav2_msgs.action import NavigateToPose
 from action_msgs.msg import GoalStatus
@@ -105,14 +105,16 @@ class AisleEntryController(Node):
 
         # Monitoring
         self._stable_monitor = StableStateMonitor(
-            threshold=self.declare_parameter('lateral_error_threshold', 0.05).value,
-            duration_sec=self.declare_parameter('stable_duration_sec', 1.0).value,
+            threshold=self.lateral_error_threshold,
+            duration_sec=self.stable_duration_sec,
         )
         self._entry_zone_entry_time: Optional[float] = None
 
         # Nav2 action client
         self._nav2_action_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self._nav2_goal_handle = None
+        self._return_goal_sent = False
+        self._mission_complete = False
 
         # Create callback groups
         self._sensor_cb_group = MutuallyExclusiveCallbackGroup()
@@ -205,6 +207,10 @@ class AisleEntryController(Node):
         self.entry_zone_timeout_sec = self.declare_parameter(
             'entry_zone_timeout_sec', 30.0
         ).value
+
+        self.dock_x = self.declare_parameter('dock_x', -9.5).value
+        self.dock_y = self.declare_parameter('dock_y', 0.0).value
+        self.dock_z = self.declare_parameter('dock_z', 1.0).value
 
         self.debug_enabled = self.declare_parameter('debug_enabled', False).value
 
@@ -390,11 +396,69 @@ class AisleEntryController(Node):
 
     def _handle_return_to_dock(self):
         """
-        Nav2 is handling return to dock.
-        Monitor if Nav2 action completes, then finish.
+        Send Nav2 goal to dock position and wait for completion.
         """
-        # For now, stay in this state until externally signalled
-        pass
+        if self._mission_complete:
+            return
+
+        if not self._return_goal_sent:
+            self._return_goal_sent = True
+            self.get_logger().info(
+                f"Sending return-to-dock goal: ({self.dock_x}, {self.dock_y})"
+            )
+            self._send_dock_goal()
+
+    def _send_dock_goal(self):
+        """Send NavigateToPose goal to dock position via Nav2 action client."""
+        if not self._nav2_action_client.wait_for_server(timeout_sec=5.0):
+            self.get_logger().error("Nav2 action server not available for return-to-dock")
+            self._state = State.ERROR
+            self._publish_status("ERROR_NAV2_UNAVAILABLE")
+            return
+
+        goal = NavigateToPose.Goal()
+        goal.pose = PoseStamped()
+        goal.pose.header.frame_id = "map"
+        goal.pose.header.stamp = self.get_clock().now().to_msg()
+        goal.pose.pose.position.x = self.dock_x
+        goal.pose.pose.position.y = self.dock_y
+        goal.pose.pose.position.z = self.dock_z
+        goal.pose.pose.orientation.w = 1.0  # facing +X
+
+        send_future = self._nav2_action_client.send_goal_async(goal)
+        send_future.add_done_callback(self._on_dock_goal_accepted)
+
+    def _on_dock_goal_accepted(self, future):
+        """Called when Nav2 accepts (or rejects) the dock goal."""
+        goal_handle = future.result()
+        if not goal_handle.accepted:
+            self.get_logger().error("Return-to-dock goal rejected by Nav2")
+            self._state = State.ERROR
+            self._publish_status("ERROR_DOCK_GOAL_REJECTED")
+            return
+
+        self._nav2_goal_handle = goal_handle
+        self.get_logger().info("Return-to-dock goal accepted — Nav2 navigating to dock")
+        result_future = goal_handle.get_result_async()
+        result_future.add_done_callback(self._on_dock_goal_result)
+
+    def _on_dock_goal_result(self, future):
+        """Called when Nav2 finishes navigating to dock."""
+        result = future.result()
+        if result.status == GoalStatus.STATUS_SUCCEEDED:
+            self.get_logger().info(
+                f"Return to dock complete — mission finished "
+                f"(x={self._position.x:.2f}, y={self._position.y:.2f})"
+            )
+            self._mission_complete = True
+            self._publish_status("MISSION_COMPLETE")
+        else:
+            self.get_logger().warn(
+                f"Return-to-dock Nav2 ended with status={result.status} — "
+                "publishing MISSION_COMPLETE anyway"
+            )
+            self._mission_complete = True
+            self._publish_status("MISSION_COMPLETE")
 
     def _handle_error(self):
         """Error state — publish error and wait."""

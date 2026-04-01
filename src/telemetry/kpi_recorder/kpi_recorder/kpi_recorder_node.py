@@ -29,8 +29,9 @@ from pathlib import Path
 from typing import Optional
 
 import rclpy
+import rclpy.executors
 from rclpy.node import Node
-from rclpy.qos import QoSProfile
+from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 
 from std_msgs.msg import String, Float32
 from geometry_msgs.msg import PoseWithCovarianceStamped
@@ -96,47 +97,61 @@ class KPIRecorder(Node):
         self._rack_distance = 0.0
         self._current_mode = "IDLE"  # IDLE, TRANSIT_TO_AISLE, RACK_FOLLOWING, EXIT_ZONE
 
+        # Guard: only finalize on DONE after aisle traversal has started
+        self._rack_following_started = False
+
         # Setup subscriptions
         self.create_subscription(
             String,
             '/drone/perception/barcode/detections',
             self._on_barcode_detection,
-            qos_profile=QoSProfile(depth=10, reliability=1),
+            qos_profile=QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE),
         )
 
         self.create_subscription(
             Float32,
             '/drone/perception/barcode/scan_quality',
             self._on_scan_quality,
-            qos_profile=QoSProfile(depth=5, reliability=1),
+            qos_profile=QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE),
         )
 
         self.create_subscription(
             String,
             '/drone/control/aisle_entry_controller/status',
             self._on_aisle_entry_status,
-            qos_profile=QoSProfile(depth=5, reliability=1),
+            qos_profile=QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE),
         )
 
         self.create_subscription(
             PoseWithCovarianceStamped,
             '/drone/slam/pose',
             self._on_slam_pose,
-            qos_profile=QoSProfile(depth=5, reliability=0),
+            qos_profile=QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT),
+        )
+
+        self.create_subscription(
+            String,
+            '/drone/perception/barcode/status',
+            self._on_scan_policy_status,
+            qos_profile=QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE),
         )
 
         # Setup publishers
         self._kpi_pub = self.create_publisher(
             String,
             '/drone/telemetry/kpi',
-            qos_profile=QoSProfile(depth=1, reliability=1, transient_local=True),
+            qos_profile=QoSProfile(
+                depth=1,
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            ),
         )
 
         # Status publisher
         self._status_pub = self.create_publisher(
             String,
             '/drone/telemetry/kpi_recorder/status',
-            qos_profile=QoSProfile(depth=1, reliability=1),
+            qos_profile=QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE),
         )
 
         # Timer for periodic updates
@@ -189,6 +204,16 @@ class KPIRecorder(Node):
     def _on_aisle_entry_status(self, msg: String):
         """Track mode changes for distance calculation."""
         self._current_mode = msg.data
+        if msg.data == "RACK_FOLLOWING":
+            self._rack_following_started = True
+
+    def _on_scan_policy_status(self, msg: String):
+        """Finalize mission when scan policy reports DONE."""
+        if (msg.data == "DONE"
+                and self._mission_kpi.mission_status == "IN_PROGRESS"
+                and self._rack_following_started):
+            self.get_logger().info("Scan policy DONE received — finalizing mission KPI")
+            self.mission_complete()
 
     def _on_slam_pose(self, msg: PoseWithCovarianceStamped):
         """Track position for distance traveled."""
@@ -259,23 +284,25 @@ class KPIRecorder(Node):
         msg.data = status
         self._status_pub.publish(msg)
 
-    def mission_complete(self):
+    def mission_complete(self, publish: bool = True):
         """Call when mission ends to finalize metrics."""
         self._mission_kpi.end_time = datetime.now().isoformat()
         self._mission_kpi.mission_status = "SUCCESS"
 
-        # Write final row to CSV
+        # Write final row to CSV (always, even on shutdown)
         if self._csv_writer:
             self._csv_writer.writerow(asdict(self._mission_kpi))
             self._csv_file.flush()
             self._csv_file.close()
 
-        self._publish_status("MISSION_COMPLETE")
         self.get_logger().info(
             f"Mission complete — success_rate={self._mission_kpi.success_rate:.1%}, "
             f"distance={self._mission_kpi.total_distance_m:.1f}m, "
             f"csv={self._csv_path}"
         )
+
+        if publish:
+            self._publish_status("MISSION_COMPLETE")
 
 
 def main(args=None):
@@ -285,11 +312,15 @@ def main(args=None):
 
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
-        node.mission_complete()
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        if node._mission_kpi.mission_status == "IN_PROGRESS":
+            node.mission_complete(publish=False)
     finally:
         node.destroy_node()
-        rclpy.shutdown()
+        try:
+            rclpy.shutdown()
+        except Exception:
+            pass
 
 
 if __name__ == '__main__':

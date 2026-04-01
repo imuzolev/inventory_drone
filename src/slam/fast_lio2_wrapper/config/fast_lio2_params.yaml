@@ -5,52 +5,69 @@
 # We receive pre-filtered PointCloud2 so lidar_type=1 (generic PointCloud2).
 # Extrinsics set to identity: LiDAR is already expressed in base_link frame.
 
-common:
-    lid_topic:  "/drone/perception/lidar/filtered"
-    imu_topic:  "/drone/slam/imu"
-    time_sync_en: false         # true only when IMU and LiDAR have separate clocks
-
-preprocess:
-    lidar_type: 1               # 1 = AVIA (PointCloud2 generic), matches filtered cloud
-    scan_line: 16               # number of scan lines (adjust for your sensor)
-    timestamp_unit: 2           # 0=s, 1=ms, 2=us, 3=ns
-    blind: 0.5                  # minimum range [m] (matches lidar_preprocessor min_range)
-    point_filter_num: 1         # keep every N-th point; 1 = use all points
-
-mapping:
-    acc_cov: 0.1
-    gyr_cov: 0.1
-    b_acc_cov: 0.0001
-    b_gyr_cov: 0.0001
-    fov_degree: 180.0
-    det_range: 100.0
-    extrinsic_est_en: false     # false: use fixed extrinsics below
-
-    # Extrinsics: LiDAR-to-IMU transform (identity — both in base_link)
-    extrinsic_T: [0.0, 0.0, 0.0]
-    extrinsic_R: [1, 0, 0,
-                  0, 1, 0,
-                  0, 0, 1]
-
-publish:
-    path_en: true
-    scan_publish_en: true       # publish registered point cloud
-    dense_publish_en: false     # false to reduce bandwidth
-    scan_bodyframe_pub_en: false
-
-pcd_save:
-    pcd_save_en: false
-    interval: -1                # -1 = save on exit only
-
-# ── ROS node parameters for the wrapper Python nodes ──────────────────────
-
 imu_adapter_node:
   ros__parameters:
+    common:
+      lid_topic:  "/drone/perception/lidar/filtered"
+      imu_topic:  "/drone/slam/imu"
+      time_sync_en: false
+    preprocess:
+      lidar_type: 1
+      scan_line: 16
+      timestamp_unit: 2
+      blind: 0.5
+      point_filter_num: 1
+    mapping:
+      acc_cov: 0.1
+      gyr_cov: 0.1
+      b_acc_cov: 0.0001
+      b_gyr_cov: 0.0001
+      fov_degree: 180.0
+      det_range: 100.0
+      extrinsic_est_en: false
+      extrinsic_T: [0.0, 0.0, 0.0]
+      extrinsic_R: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    publish:
+      path_en: true
+      scan_publish_en: true
+      dense_publish_en: false
+      scan_bodyframe_pub_en: false
+    pcd_save:
+      pcd_save_en: false
+      interval: -1
     imu_frame_id: "base_link"
     health_timeout_sec: 1.0
 
 slam_pose_bridge_node:
   ros__parameters:
+    common:
+      lid_topic:  "/drone/perception/lidar/filtered"
+      imu_topic:  "/drone/slam/imu"
+      time_sync_en: false
+    preprocess:
+      lidar_type: 1
+      scan_line: 16
+      timestamp_unit: 2
+      blind: 0.5
+      point_filter_num: 1
+    mapping:
+      acc_cov: 0.1
+      gyr_cov: 0.1
+      b_acc_cov: 0.0001
+      b_gyr_cov: 0.0001
+      fov_degree: 180.0
+      det_range: 100.0
+      extrinsic_est_en: false
+      extrinsic_T: [0.0, 0.0, 0.0]
+      extrinsic_R: [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    publish:
+      path_en: true
+      scan_publish_en: true
+      dense_publish_en: false
+      scan_bodyframe_pub_en: false
+    pcd_save:
+      pcd_save_en: false
+      interval: -1
     odometry_topic: "/Odometry"
     cov_trace_threshold: 0.5
     health_timeout_sec: 1.0

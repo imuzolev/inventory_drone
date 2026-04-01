@@ -41,6 +41,13 @@ def generate_launch_description():
     )
     rack_follower_config = LaunchConfiguration("rack_follower_config")
 
+    aisle_entry_enabled_arg = DeclareLaunchArgument(
+        "enable_aisle_entry_controller",
+        default_value="true",
+        description="Enable aisle_entry_controller (D.3) for Nav2 ↔ RackFollower handover",
+    )
+    aisle_entry_enabled = LaunchConfiguration("enable_aisle_entry_controller")
+
     loop2_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(bringup_dir, "launch", "loop2.launch.py")
@@ -48,6 +55,7 @@ def generate_launch_description():
         launch_arguments={
             "use_sim_time": use_sim_time,
             "rack_follower_config": rack_follower_config,
+            "enable_aisle_entry_controller": aisle_entry_enabled,
         }.items(),
     )
 
@@ -60,6 +68,7 @@ def generate_launch_description():
     return LaunchDescription([
         use_sim_time_arg,
         rack_follower_config_arg,
+        aisle_entry_enabled_arg,
         set_sim_time,
         LogInfo(msg="[Loop2+Barcode] Rack follower + barcode_scanner + scan_policy_fsm…"),
         loop2_launch,

@@ -15,6 +15,9 @@ __pycache__/
 .eggs/
 *.egg
 
+# Claude local worktrees (duplicate checkouts; do not version)
+.claude/worktrees/
+
 # IDE / editor
 .idea/
 .vscode/

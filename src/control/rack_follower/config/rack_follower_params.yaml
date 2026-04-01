@@ -24,7 +24,7 @@ rack_follower_node:
     exit_detector_enabled: true
     exit_front_stop_distance: 1.5      # m — min range ahead to trigger hold (standoff from end wall)
     exit_front_sector_half_width: 0.65 # m — |y| in base_link; narrow cone avoids side racks
-    exit_front_x_min: 0.12             # m — ignore body self-hits
+    exit_front_x_min: 0.35             # m — ignore body self-hits (arms extend to ~0.25m)
     exit_front_x_max: 25.0             # m — max forward search
 
     # --- Point cloud filter (base_link frame) ---

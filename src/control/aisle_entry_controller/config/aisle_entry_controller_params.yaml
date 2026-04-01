@@ -42,5 +42,10 @@ aisle_entry_controller_node:
 
     nav2_action_name: "navigate_to_pose"
 
+    # ===== Dock position (return-to-dock goal for Nav2) =====
+    dock_x: -9.5
+    dock_y: 0.0
+    dock_z: 1.0
+
     # ===== Verbosity =====
     debug_enabled: false
