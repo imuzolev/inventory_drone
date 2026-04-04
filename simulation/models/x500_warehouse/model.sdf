@@ -22,16 +22,16 @@
         <gz_frame_id>lidar_link</gz_frame_id>
         <update_rate>10</update_rate>
         <topic>/drone/perception/lidar/raw</topic>
-        <ray>
+        <lidar>
           <scan>
             <horizontal>
-              <samples>360</samples>
+              <samples>720</samples>
               <resolution>1</resolution>
               <min_angle>-3.14159</min_angle>
               <max_angle>3.14159</max_angle>
             </horizontal>
             <vertical>
-              <samples>16</samples>
+              <samples>32</samples>
               <resolution>1</resolution>
               <min_angle>-0.2618</min_angle>
               <max_angle>0.2618</max_angle>
@@ -47,9 +47,9 @@
             <mean>0</mean>
             <stddev>0.01</stddev>
           </noise>
-        </ray>
+        </lidar>
         <always_on>1</always_on>
-        <visualize>false</visualize>
+        <visualize>true</visualize>
       </sensor>
     </link>
     <joint name="lidar_joint" type="fixed">
@@ -57,11 +57,12 @@
       <child>lidar_link</child>
     </joint>
 
-    <!-- ============ RGB Camera (barcode scanning, left-facing) ============ -->
-    <link name="camera_link">
-      <!-- mounted below, facing left (Y+) toward rack; pitch down so L-rack QR (~z≈0.8/1.6 m)
-           fills more of the frame at ~1.05 m hover (C.6 read-rate tuning). -->
-      <pose relative_to="base_link">0.05 0.05 -0.03 0 -0.52 1.5708</pose>
+    <!-- ============ SIDE Camera (barcode scanning, facing Y+ = left) ============ -->
+    <!-- Drone moves forward (+X), camera looks left at rack.
+         Forward pass → sees left rack. After 180° yaw → sees right rack.
+         Slight downward tilt (-0.1 rad ≈ -5.7°) to center on shelf QR codes. -->
+    <link name="camera_side_link">
+      <pose relative_to="base_link">0.0 0.06 -0.04 0 -0.1 1.5708</pose>
       <inertial>
         <mass>0.050</mass>
         <inertia>
@@ -72,30 +73,70 @@
         <geometry><box><size>0.02 0.04 0.04</size></box></geometry>
         <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
       </visual>
-      <sensor name="camera" type="camera">
-        <gz_frame_id>camera_link</gz_frame_id>
-        <topic>/drone/camera/image_raw</topic>
+      <sensor name="camera_side" type="camera">
+        <gz_frame_id>camera_side_link</gz_frame_id>
+        <topic>/drone/camera/side/image_raw</topic>
         <camera>
-          <!-- Narrower FOV ≈ tele — larger QR footprint in 1280×720 for ZXing in sim -->
-          <horizontal_fov>0.75</horizontal_fov>
+          <!-- Reduced for Phase 0 sim (free rendering budget for LiDAR); restore to 1920x1080 for real QR -->
+          <horizontal_fov>1.2</horizontal_fov>
           <image>
-            <width>1280</width>
-            <height>720</height>
+            <width>640</width>
+            <height>480</height>
             <format>R8G8B8</format>
           </image>
           <clip>
-            <near>0.1</near>
-            <far>10.0</far>
+            <near>0.05</near>
+            <far>5.0</far>
           </clip>
         </camera>
         <always_on>1</always_on>
-        <update_rate>20</update_rate>
+        <update_rate>2</update_rate>
         <visualize>false</visualize>
       </sensor>
     </link>
-    <joint name="camera_joint" type="fixed">
+    <joint name="camera_side_joint" type="fixed">
       <parent>base_link</parent>
-      <child>camera_link</child>
+      <child>camera_side_link</child>
+    </joint>
+
+    <!-- ============ DOWN Camera (ArUco dock landing) ============ -->
+    <!-- Faces straight down (-Z) for precision landing on ArUco marker at dock. -->
+    <link name="camera_down_link">
+      <pose relative_to="base_link">0.0 0.0 -0.05 0 1.5708 0</pose>
+      <inertial>
+        <mass>0.030</mass>
+        <inertia>
+          <ixx>0.00002</ixx><iyy>0.00002</iyy><izz>0.00002</izz>
+        </inertia>
+      </inertial>
+      <visual name="camera_housing">
+        <geometry><box><size>0.02 0.02 0.02</size></box></geometry>
+        <material><ambient>0.1 0.1 0.1 1</ambient><diffuse>0.15 0.15 0.15 1</diffuse></material>
+      </visual>
+      <sensor name="camera_down" type="camera">
+        <gz_frame_id>camera_down_link</gz_frame_id>
+        <topic>/drone/camera/down/image_raw</topic>
+        <camera>
+          <!-- Reduced for Phase 0 sim; restore to 640x480 for real ArUco -->
+          <horizontal_fov>1.4</horizontal_fov>
+          <image>
+            <width>320</width>
+            <height>240</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.05</near>
+            <far>8.0</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>2</update_rate>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="camera_down_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_down_link</child>
     </joint>
 
   </model>

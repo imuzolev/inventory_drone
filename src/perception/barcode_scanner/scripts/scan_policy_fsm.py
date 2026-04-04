@@ -103,6 +103,8 @@ class ScanPolicyFSM(Node):
             Float32, "/drone/perception/barcode/target_distance_adjust", cmd_qos)
         self._pub_reset_dist = self.create_publisher(
             Bool, "/drone/control/rack_follower/reset_distance", cmd_qos)
+        self._pub_slot_result = self.create_publisher(
+            String, "/drone/perception/barcode/slot_result", cmd_qos)
 
         # ── subscribers (callbacks = dispatch only) ─────────────────────
         # RELIABLE — matches barcode_scanner_node det_pub (cmd_qos)
@@ -341,27 +343,41 @@ class ScanPolicyFSM(Node):
         if self._slot_idx < 0:
             return
         time_spent = self._now_sec() - self._slot_start_t
-        slot_id = f"{self._p_scan_side}_{self._slot_idx + 1}"
 
         bc_val = self._best_det.get("barcode_value", "") if self._best_det else ""
         conf = self._best_det.get("confidence", 0.0) if self._best_det else 0.0
         success = conf >= self._p_quality_thr
 
-        kpi = SlotKPI(
-            slot_id=slot_id,
-            aisle_id=self._p_aisle_id,
-            attempt_count=max(self._slot_attempts, 1),
-            success=success,
-            scan_quality=conf,
-            time_spent_sec=round(time_spent, 2),
-            barcode_value=bc_val,
-            confidence=conf,
-            status=status,
-        )
-        self._kpi.write(kpi)
-        self.get_logger().info(
-            f"Slot {slot_id}: {status}  conf={conf:.2f}  "
-            f"attempts={kpi.attempt_count}  t={kpi.time_spent_sec:.1f}s")
+        # BOTH mode: write a KPI entry for each side (L and R) using the same detection
+        sides = ["L", "R"] if self._p_scan_side == "BOTH" else [self._p_scan_side]
+
+        for side in sides:
+            slot_id = f"{side}_{self._slot_idx + 1}"
+            kpi = SlotKPI(
+                slot_id=slot_id,
+                aisle_id=self._p_aisle_id,
+                attempt_count=max(self._slot_attempts, 1),
+                success=success,
+                scan_quality=conf,
+                time_spent_sec=round(time_spent, 2),
+                barcode_value=bc_val,
+                confidence=conf,
+                status=status,
+            )
+            self._kpi.write(kpi)
+            result_msg = String()
+            result_msg.data = json.dumps({
+                "slot_id": slot_id,
+                "success": success,
+                "confidence": conf,
+                "attempt_count": max(self._slot_attempts, 1),
+                "time_spent_sec": round(time_spent, 2),
+                "status": status,
+            })
+            self._pub_slot_result.publish(result_msg)
+            self.get_logger().info(
+                f"Slot {slot_id}: {status}  conf={conf:.2f}  "
+                f"attempts={kpi.attempt_count}  t={kpi.time_spent_sec:.1f}s")
 
     def _go_done(self) -> None:
         self._set_state(State.DONE)

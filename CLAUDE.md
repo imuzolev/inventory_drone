@@ -12,7 +12,7 @@ WSL2 Ubuntu 22.04. Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_ne
 
 ```bash
 wsl -d Ubuntu-22.04 -u imuzolev   # вход
-echo 1111 | sudo -S <команда>     # sudo без интерактивного ввода
+echo "$WSL_PASSWORD" | sudo -S <команда>   # пароль из переменной окружения, НИКОГДА не хардкодить
 ```
 
 ---

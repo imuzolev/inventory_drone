@@ -22,6 +22,7 @@ Data flow:
 """
 
 import csv
+import json
 import os
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -52,6 +53,8 @@ class MissionKPI:
 
     total_detections: int = 0
     unique_barcodes: int = 0
+    l_slots_success: int = 0
+    r_slots_success: int = 0
 
     avg_confidence: float = 0.0
     avg_attempts_per_slot: float = 0.0
@@ -71,6 +74,9 @@ class KPIRecorder(Node):
 
     def __init__(self):
         super().__init__('kpi_recorder_node')
+
+        # Parameters
+        self.declare_parameter('output_dir', '/tmp/Drone_new_method/kpi')
 
         # Mission tracking
         self._mission_id = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -136,6 +142,13 @@ class KPIRecorder(Node):
             qos_profile=QoSProfile(depth=5, reliability=ReliabilityPolicy.RELIABLE),
         )
 
+        self.create_subscription(
+            String,
+            '/drone/perception/barcode/slot_result',
+            self._on_slot_result,
+            qos_profile=QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE),
+        )
+
         # Setup publishers
         self._kpi_pub = self.create_publisher(
             String,
@@ -165,7 +178,7 @@ class KPIRecorder(Node):
 
     def _init_csv(self) -> str:
         """Initialize CSV writer for mission metrics."""
-        kpi_dir = Path("/tmp/Drone_new_method/kpi")
+        kpi_dir = Path(self.get_parameter('output_dir').get_parameter_value().string_value)
         kpi_dir.mkdir(parents=True, exist_ok=True)
 
         csv_path = kpi_dir / f"mission_{self._mission_id}.csv"
@@ -178,28 +191,21 @@ class KPIRecorder(Node):
         return str(csv_path)
 
     def _on_barcode_detection(self, msg: String):
-        """Process barcode detection (format: slot_id|barcode_value|confidence)."""
+        """Process raw barcode detection — only track unique barcodes and count."""
         try:
             parts = msg.data.split('|')
             if len(parts) >= 3:
                 barcode_value = parts[1]
-                confidence_str = parts[2]
-                confidence = float(confidence_str)
 
                 self._mission_kpi.total_detections += 1
-                self._slot_confidences.append(confidence)
                 self._detected_barcodes.add(barcode_value)
-
-                if confidence >= 0.8:  # Success threshold
-                    self._mission_kpi.total_slots_success += 1
 
         except (ValueError, IndexError) as e:
             self.get_logger().warn(f"Failed to parse detection: {msg.data} ({e})")
 
     def _on_scan_quality(self, msg: Float32):
-        """Track scan quality metric."""
-        if msg.data > 0:
-            self._slot_confidences.append(msg.data)
+        """Track scan quality metric (logged only, not mixed into slot-level avg)."""
+        pass  # Per-frame quality is noise; slot-level confidence comes from _on_slot_result
 
     def _on_aisle_entry_status(self, msg: String):
         """Track mode changes for distance calculation."""
@@ -214,6 +220,34 @@ class KPIRecorder(Node):
                 and self._rack_following_started):
             self.get_logger().info("Scan policy DONE received — finalizing mission KPI")
             self.mission_complete()
+
+    def _on_slot_result(self, msg: String):
+        """Track per-side slot success counts from scan_policy_fsm slot_result events.
+
+        This is the SOLE source of truth for slot-level KPIs (not raw detections).
+        """
+        try:
+            data = json.loads(msg.data)
+            slot_id: str = data.get("slot_id", "")
+            success: bool = bool(data.get("success", False))
+            confidence: float = float(data.get("confidence", 0.0))
+            attempt_count: int = int(data.get("attempt_count", 1))
+            time_spent_sec: float = float(data.get("time_spent_sec", 0.0))
+            side = slot_id.split("_")[0] if "_" in slot_id else ""
+
+            self._mission_kpi.total_slots_attempted += 1
+            self._slot_confidences.append(confidence)
+            self._slot_attempts.append(attempt_count)
+            self._slot_times.append(time_spent_sec)
+
+            if success:
+                self._mission_kpi.total_slots_success += 1
+                if side == "L":
+                    self._mission_kpi.l_slots_success += 1
+                elif side == "R":
+                    self._mission_kpi.r_slots_success += 1
+        except (json.JSONDecodeError, TypeError, IndexError) as e:
+            self.get_logger().warn(f"Failed to parse slot_result: {msg.data} ({e})")
 
     def _on_slam_pose(self, msg: PoseWithCovarianceStamped):
         """Track position for distance traveled."""
@@ -297,6 +331,8 @@ class KPIRecorder(Node):
 
         self.get_logger().info(
             f"Mission complete — success_rate={self._mission_kpi.success_rate:.1%}, "
+            f"L_success={self._mission_kpi.l_slots_success}, "
+            f"R_success={self._mission_kpi.r_slots_success}, "
             f"distance={self._mission_kpi.total_distance_m:.1f}m, "
             f"csv={self._csv_path}"
         )

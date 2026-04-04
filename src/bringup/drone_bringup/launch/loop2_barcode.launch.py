@@ -59,14 +59,26 @@ def generate_launch_description():
         }.items(),
     )
 
+    scan_side_arg = DeclareLaunchArgument(
+        "scan_side",
+        default_value="BOTH",
+        description="Scan side: L, R, or BOTH",
+    )
+    scan_side = LaunchConfiguration("scan_side")
+
     barcode_launch = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             os.path.join(barcode_dir, "launch", "barcode_scanner.launch.py")
         ),
+        launch_arguments={
+            "use_sim_time": use_sim_time,
+            "scan_side": scan_side,
+        }.items(),
     )
 
     return LaunchDescription([
         use_sim_time_arg,
+        scan_side_arg,
         rack_follower_config_arg,
         aisle_entry_enabled_arg,
         set_sim_time,

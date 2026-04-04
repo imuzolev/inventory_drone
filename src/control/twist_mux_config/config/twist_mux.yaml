@@ -15,6 +15,11 @@ twist_mux:
         timeout: 0.5
         priority: 50
 
+      mission:
+        topic: /drone/mission/cmd_vel
+        timeout: 0.5
+        priority: 40
+
       rack_follower:
         topic: /drone/control/rack_follower/cmd_vel
         timeout: 0.5

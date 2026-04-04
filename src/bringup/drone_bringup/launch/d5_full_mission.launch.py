@@ -50,18 +50,27 @@ def generate_launch_description():
     )
     scan_side_arg = DeclareLaunchArgument(
         "scan_side",
-        default_value="L",
-        description="Aisle side to scan: L (left) or R (right)",
+        default_value="BOTH",
+        description="Aisle side to scan: L, R, or BOTH",
     )
     kpi_output_dir_arg = DeclareLaunchArgument(
         "kpi_output_dir",
         default_value="/tmp/Drone_new_method/kpi",
         description="Directory for mission KPI CSV files",
     )
+    launch_fast_lio_arg = DeclareLaunchArgument(
+        "launch_fast_lio",
+        default_value="false",
+        description=(
+            "Set to 'true' to launch fastlio_mapping node "
+            "(requires FAST_LIO built via install_fast_lio2.sh)"
+        ),
+    )
 
     use_sim_time = LaunchConfiguration("use_sim_time")
     scan_side = LaunchConfiguration("scan_side")
     kpi_output_dir = LaunchConfiguration("kpi_output_dir")
+    launch_fast_lio = LaunchConfiguration("launch_fast_lio")
 
     # Propagate use_sim_time globally
     set_sim_time = SetParameter(name="use_sim_time", value=use_sim_time)
@@ -77,7 +86,10 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             os.path.join(slam_dir, "launch", "fast_lio2.launch.py")
         ),
-        launch_arguments={"use_sim_time": use_sim_time}.items(),
+        launch_arguments={
+            "use_sim_time": use_sim_time,
+            "launch_fast_lio": launch_fast_lio,
+        }.items(),
     )
 
     # ── 2. Nav2 transit stack ──────────────────────────────────────────────────
@@ -95,6 +107,7 @@ def generate_launch_description():
         ),
         launch_arguments={
             "use_sim_time": use_sim_time,
+            "scan_side": scan_side,
             "enable_aisle_entry_controller": "true",
         }.items(),
     )
@@ -119,6 +132,7 @@ def generate_launch_description():
         use_sim_time_arg,
         scan_side_arg,
         kpi_output_dir_arg,
+        launch_fast_lio_arg,
         set_sim_time,
 
         LogInfo(msg="[D.5] Starting full mission stack: SLAM + Nav2 + Loop2+Barcode + KPI"),

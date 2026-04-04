@@ -30,3 +30,13 @@ Thumbs.db
 
 # PX4 / generated
 **/msg/idl.cc
+
+# Secrets — never commit
+.env
+*.pem
+*.key
+credentials*.json
+
+# FAST-LIO2 + Livox (scripts/install_fast_lio2.sh — symlinks into src/)
+src/FAST_LIO
+src/livox_ros_driver2

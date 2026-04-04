@@ -53,16 +53,28 @@
       <direction>0 0 -1</direction><diffuse>0.55 0.55 0.55 1</diffuse><specular>0.05 0.05 0.05 1</specular>
     </light>
 
-    <!-- C.6: extra fill near left rack barcode faces (Y≈1.43, Z 0.8/1.6) -->
-    <light name="lamp_left_aisle_w" type="point">
-      <pose>-4.5 0.75 1.35 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.5</intensity>
-      <diffuse>0.95 0.95 0.92 1</diffuse><specular>0.25 0.25 0.25 1</specular>
-      <attenuation><range>12</range><constant>0.35</constant><linear>0.04</linear><quadratic>0.008</quadratic></attenuation>
+    <!-- Подсветка QR-кодов: 4 лампы вдоль прохода на уровне штрихкодов -->
+    <!-- Левый стеллаж (Y+) — лампы светят на face Y=1.43 -->
+    <light name="lamp_left_w" type="point">
+      <pose>-4.5 0.5 1.2 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.8</intensity>
+      <diffuse>1.0 1.0 0.98 1</diffuse><specular>0.3 0.3 0.3 1</specular>
+      <attenuation><range>10</range><constant>0.2</constant><linear>0.03</linear><quadratic>0.005</quadratic></attenuation>
     </light>
-    <light name="lamp_left_aisle_e" type="point">
-      <pose>4.5 0.75 1.35 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.5</intensity>
-      <diffuse>0.95 0.95 0.92 1</diffuse><specular>0.25 0.25 0.25 1</specular>
-      <attenuation><range>12</range><constant>0.35</constant><linear>0.04</linear><quadratic>0.008</quadratic></attenuation>
+    <light name="lamp_left_e" type="point">
+      <pose>4.5 0.5 1.2 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.8</intensity>
+      <diffuse>1.0 1.0 0.98 1</diffuse><specular>0.3 0.3 0.3 1</specular>
+      <attenuation><range>10</range><constant>0.2</constant><linear>0.03</linear><quadratic>0.005</quadratic></attenuation>
+    </light>
+    <!-- Правый стеллаж (Y-) — лампы светят на face Y=-1.43 -->
+    <light name="lamp_right_w" type="point">
+      <pose>-4.5 -0.5 1.2 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.8</intensity>
+      <diffuse>1.0 1.0 0.98 1</diffuse><specular>0.3 0.3 0.3 1</specular>
+      <attenuation><range>10</range><constant>0.2</constant><linear>0.03</linear><quadratic>0.005</quadratic></attenuation>
+    </light>
+    <light name="lamp_right_e" type="point">
+      <pose>4.5 -0.5 1.2 0 0 0</pose><cast_shadows>false</cast_shadows><intensity>0.8</intensity>
+      <diffuse>1.0 1.0 0.98 1</diffuse><specular>0.3 0.3 0.3 1</specular>
+      <attenuation><range>10</range><constant>0.2</constant><linear>0.03</linear><quadratic>0.005</quadratic></attenuation>
     </light>
 
     <!-- ПОЛ 25x12м -->
@@ -147,7 +159,7 @@
             <model name="bcL_1_1"><static>true</static><pose>-8.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -165,7 +177,7 @@
             <model name="bcL_2_1"><static>true</static><pose>-6.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -183,7 +195,7 @@
             <model name="bcL_3_1"><static>true</static><pose>-5.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -201,7 +213,7 @@
             <model name="bcL_4_1"><static>true</static><pose>-3.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -219,7 +231,7 @@
             <model name="bcL_5_1"><static>true</static><pose>-2.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -237,7 +249,7 @@
             <model name="bcL_6_1"><static>true</static><pose>-0.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -255,7 +267,7 @@
             <model name="bcL_7_1"><static>true</static><pose>0.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -273,7 +285,7 @@
             <model name="bcL_8_1"><static>true</static><pose>2.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -291,7 +303,7 @@
             <model name="bcL_9_1"><static>true</static><pose>3.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -309,7 +321,7 @@
             <model name="bcL_10_1"><static>true</static><pose>5.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -327,7 +339,7 @@
             <model name="bcL_11_1"><static>true</static><pose>6.75 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -345,7 +357,7 @@
             <model name="bcL_12_1"><static>true</static><pose>8.25 1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -365,7 +377,7 @@
             <model name="bcL_1_2"><static>true</static><pose>-8.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -383,7 +395,7 @@
             <model name="bcL_2_2"><static>true</static><pose>-6.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -401,7 +413,7 @@
             <model name="bcL_3_2"><static>true</static><pose>-5.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -419,7 +431,7 @@
             <model name="bcL_4_2"><static>true</static><pose>-3.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -437,7 +449,7 @@
             <model name="bcL_5_2"><static>true</static><pose>-2.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -455,7 +467,7 @@
             <model name="bcL_6_2"><static>true</static><pose>-0.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -473,7 +485,7 @@
             <model name="bcL_7_2"><static>true</static><pose>0.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -491,7 +503,7 @@
             <model name="bcL_8_2"><static>true</static><pose>2.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -509,7 +521,7 @@
             <model name="bcL_9_2"><static>true</static><pose>3.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -527,7 +539,7 @@
             <model name="bcL_10_2"><static>true</static><pose>5.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -545,7 +557,7 @@
             <model name="bcL_11_2"><static>true</static><pose>6.75 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -563,7 +575,7 @@
             <model name="bcL_12_2"><static>true</static><pose>8.25 1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -626,7 +638,7 @@
             <model name="bcR_1_1"><static>true</static><pose>-8.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -644,7 +656,7 @@
             <model name="bcR_2_1"><static>true</static><pose>-6.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -662,7 +674,7 @@
             <model name="bcR_3_1"><static>true</static><pose>-5.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -680,7 +692,7 @@
             <model name="bcR_4_1"><static>true</static><pose>-3.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -698,7 +710,7 @@
             <model name="bcR_5_1"><static>true</static><pose>-2.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -716,7 +728,7 @@
             <model name="bcR_6_1"><static>true</static><pose>-0.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -734,7 +746,7 @@
             <model name="bcR_7_1"><static>true</static><pose>0.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -752,7 +764,7 @@
             <model name="bcR_8_1"><static>true</static><pose>2.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -770,7 +782,7 @@
             <model name="bcR_9_1"><static>true</static><pose>3.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -788,7 +800,7 @@
             <model name="bcR_10_1"><static>true</static><pose>5.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -806,7 +818,7 @@
             <model name="bcR_11_1"><static>true</static><pose>6.75 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -824,7 +836,7 @@
             <model name="bcR_12_1"><static>true</static><pose>8.25 -1.43 0.8 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -844,7 +856,7 @@
             <model name="bcR_1_2"><static>true</static><pose>-8.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -862,7 +874,7 @@
             <model name="bcR_2_2"><static>true</static><pose>-6.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -880,7 +892,7 @@
             <model name="bcR_3_2"><static>true</static><pose>-5.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -898,7 +910,7 @@
             <model name="bcR_4_2"><static>true</static><pose>-3.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -916,7 +928,7 @@
             <model name="bcR_5_2"><static>true</static><pose>-2.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -934,7 +946,7 @@
             <model name="bcR_6_2"><static>true</static><pose>-0.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -952,7 +964,7 @@
             <model name="bcR_7_2"><static>true</static><pose>0.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -970,7 +982,7 @@
             <model name="bcR_8_2"><static>true</static><pose>2.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -988,7 +1000,7 @@
             <model name="bcR_9_2"><static>true</static><pose>3.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -1006,7 +1018,7 @@
             <model name="bcR_10_2"><static>true</static><pose>5.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -1024,7 +1036,7 @@
             <model name="bcR_11_2"><static>true</static><pose>6.75 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -1042,7 +1054,7 @@
             <model name="bcR_12_2"><static>true</static><pose>8.25 -1.43 1.6 0 0 0</pose>
       <link name="l">
         <visual name="v">
-          <geometry><box><size>0.12 0.005 0.07</size></box></geometry>
+          <geometry><box><size>0.30 0.005 0.30</size></box></geometry>
           <material>
             <ambient>1 1 1 1</ambient>
             <diffuse>1 1 1 1</diffuse>
@@ -1071,6 +1083,136 @@
         </visual>
       </link>
     </model>
+
+    <!-- ===== GUI: 3D-сцена + управление + визуализация LiDAR ===== -->
+    <!-- Конфигурация из эталона gz-sim8/examples/worlds/visualize_lidar.sdf -->
+    <gui fullscreen="0">
+
+      <!-- 3D Viewport -->
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.4 0.4 0.4</ambient_light>
+        <background_color>0.8 0.8 0.8</background_color>
+        <camera_pose>-14 -6 6 0 0.45 0.5</camera_pose>
+      </plugin>
+
+      <!-- MarkerManager — needed for VisualizeLidar to render rays in 3D scene -->
+      <plugin filename="MarkerManager" name="Marker Manager">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+
+      <!-- Scene plugins (контекстное меню, менеджер сцены, мышь, камера) -->
+      <plugin filename="EntityContextMenuPlugin" name="Entity context menu">
+        <gz-gui>
+          <property key="state" type="string">floating</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="InteractiveViewControl" name="Interactive view control">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="CameraTracking" name="Camera Tracking">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+
+      <!-- World control -->
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui>
+          <title>World control</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">72</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="left" target="left"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <use_event>true</use_event>
+      </plugin>
+
+      <!-- World statistics -->
+      <plugin filename="WorldStats" name="World stats">
+        <gz-gui>
+          <title>World stats</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">110</property>
+          <property type="double" key="width">290</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="right" target="right"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <sim_time>true</sim_time>
+        <real_time>true</real_time>
+        <real_time_factor>true</real_time_factor>
+        <iterations>true</iterations>
+      </plugin>
+
+      <!-- ====== ВИЗУАЛИЗАЦИЯ ЛИДАРА — лучи в 3D ====== -->
+      <plugin filename="VisualizeLidar" name="Visualize Lidar">
+        <gz-gui>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <topic>/drone/perception/lidar/raw</topic>
+      </plugin>
+
+      <!-- Inspector -->
+      <plugin filename="ComponentInspector" name="Component inspector">
+        <gz-gui>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+      </plugin>
+
+      <!-- Entity tree -->
+      <plugin filename="EntityTree" name="Entity tree">
+        <gz-gui>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+      </plugin>
+
+    </gui>
 
   </world>
 </sdf>

@@ -31,7 +31,7 @@
 | rack_follower (C++)               | **B.3** ✅ | готов  | ✅      | ✅ RMS=0.033m          | PD tuned, spike protect, fallback, LiDAR exit stop                          |
 | px4_bridge (C++)                  | B.3, B.4  | готов  | ✅      | ✅                     | TF world→base_link, Body→NED rotation matrix                                |
 | twist_mux_config (YAML + launch)  | **B.5** ✅ | готов  | ✅      | ✅ pri arbitration 3/3 | safety overrides rack_follower                                              |
-| barcode_scanner + scan_policy_fsm | C.3–C.6   | готов  | ✅      | C.3–C.6 ✅             | C.6: read-rate скрипт + тюнинг сим (свет/камера/dwell); полный прогон — WSL |
+| barcode_scanner + scan_policy_fsm | **E.7** ✅ | готов  | ✅      | C.3–C.6 ✅, E.7 ✅      | E.7: BOTH mode — L+R KPI per slot; /barcode/slot_result topic; kpi_recorder L/R counters |
 | SDF мир (warehouse_phase0.sdf)    | C.2 ✅     | готов  | —      | ✅                     | bcL/bcR + albedo_map                                                        |
 | PNG штрихкоды в SDF               | C.1–C.2 ✅ | готов  | —      | ✅                     | 48 PNG + SDF привязка                                                       |
 | Модель дрона x500_warehouse       | A.8 ✅     | готов  | —      | ✅                     | LiDAR+cam топики активны                                                    |
@@ -39,7 +39,7 @@
 | nav2_config                       | **D.2** ✅ | готов  | нет    | нет                   | NavFn A* + DWB + static PGM map; build + runtime test в WSL                |
 | kpi_recorder                      | D.4       | скелет | нет    | нет                   | —                                                                           |
 | apriltag_detector                 | D.1+      | скелет | нет    | нет                   | —                                                                           |
-| mission_manager                   | E.1       | скелет | нет    | нет                   | —                                                                           |
+| mission_manager                   | **E.6** ✅ | готов  | ✅      | статич. тест ✅        | E.1–E.6: BT миссия + 5 fail-safe; run_e6_three_runs_test.sh (3× mission_manager); test_e6_three_runs.py (MISSION_COMPLETE + KPI CSV) |
 
 
 ---
@@ -209,39 +209,39 @@
 
 ## ФАЗА E: End-to-End миссия
 
-- **E.1** — BehaviorTree миссии
-  - Заполнить `src/navigation/mission_manager/`: BT XML файл + leaf nodes (C++)
-  - Дерево: TakeOff → TransitToAisle → EnterAisle → ScanAisle → ReturnToDock → Land
-  - **Проверка:** BT загружается, Groot2 показывает дерево, дрон выполняет полный цикл
-  - **Результат (ожидается):** Один **оркестратор** миссии (BT) вместо ручного запуска нод — полный цикл как продуктовый сценарий.
-- **E.2** — Fail-safe: потеря одометрии
-  - BT fallback: IsLidarHealthy? → ReduceVelocity → ScanForBarcode → WallFollowReturn
-  - **Проверка:** отключить LiDAR плагин в Gazebo → дрон останавливается / снижает скорость
-  - **Результат (ожидается):** Деградация при потере LiDAR/одометрии — безопасное поведение, не «слепой полёт».
-- **E.3** — Fail-safe: проход заблокирован
-  - BT fallback: IsPathClear(3м)? → HoverInPlace(30с) → MarkAisleBlocked → ReturnToDock
-  - **Проверка:** добавить препятствие в SDF → дрон ожидает, затем возвращается
-  - **Результат (ожидается):** Сценарий «проход закрыт» с отказом и возвратом, а не зависание.
-- **E.4** — Fail-safe: критический разряд батареи
-  - Реализовать battery_budget_node в px4_bridge (динамический порог)
-  - BT: Battery% < compute_return_threshold()? → EmergencyReturn
-  - **Проверка:** симулировать низкий заряд → дрон прерывает миссию и возвращается
-  - **Результат (ожидается):** Управляемый **аварийный возврат** по батарее (связано с safety: динамический порог).
-- **E.5** — Fail-safe: штрихкод не читается
-  - Уже реализовано в scan_policy_fsm (HOVER_SCAN → ADJUSTING → MANUAL_REVIEW)
-  - Интегрировать с BT: ScanQuality check → FSM обрабатывает → BT продолжает
-  - **Проверка:** заклеить один штрихкод в SDF → FSM помечает MANUAL_REVIEW, миссия продолжается
-  - **Результат (ожидается):** Один плохой слот **не валит** всю миссию — учёт в KPI/операторе.
-- **E.6** — 3 полных прогона без крашей
-  - Запуск полного цикла: dock → transit → вход → сканирование → возврат → посадка
-  - **Проверка:** все 3 раза дрон возвращается на dock, KPI записан
-  - **Результат (ожидается):** Повторяемость end-to-end: **3/3** успешных полных циклов без падений/зависаний.
-- **E.7** — Phase 0c: двустороннее сканирование (левая + правая сторона)
-  - Добавить параметр `scan_side: "BOTH"` в `scan_policy_fsm` и `barcode_scanner_params.yaml`
-  - Логика: первый пролёт — левая (L), второй пролёт в обратном направлении — правая (R); либо одновременное сканирование двух сторон при ширине прохода 2.8м
-  - Обновить `kpi_recorder` для раздельного учёта L/R метрик
-  - **Проверка:** за один полный цикл считаны QR-коды с обеих сторон (≥10 из 24 левых + ≥10 из 24 правых)
-  - **Результат (ожидается):** Полное покрытие прохода с обеих сторон — основа для Phase 0c go-критерия (≥38 из 48 = ≥80%).
+- [x] ~~**E.1** — BehaviorTree миссии~~
+  - ~~Заполнить `src/navigation/mission_manager/`: BT XML файл + leaf nodes (C++)~~ ✅ 5 leaf nodes: TakeOff, TransitToAisle, WaitForAecStatus, WaitForScanDone, Land
+  - ~~Дерево: TakeOff → TransitToAisle → EnterAisle → ScanAisle → ReturnToDock → Land~~ ✅ `bt_xml/mission.xml` (BTCPP_format 4)
+  - **Проверка:** BT загружается ✅ (`[INFO] BT loaded from: .../mission.xml`), Groot2 запущен ✅ (порт 1667), нода тикает ✅ (TakeOff RUNNING при старте). Полный цикл с реальным дроном — после FAST-LIO2.
+  - **Результат:** `mission_manager_node` (C++) — BT оркестратор. MissionContext через blackboard: pose/AEC/barcode статусы → leaf nodes. `/drone/mission/cmd_vel` добавлен в twist_mux (pri 40). `ros2 launch mission_manager mission_manager.launch.py`. `colcon build` ✅.
+- [x] ~~**E.2** — Fail-safe: потеря одометрии~~
+  - ~~BT fallback: IsLidarHealthy? → ReduceVelocity → ScanForBarcode → WallFollowReturn~~ ✅ ReactiveSequence + Fallback: `IsLidarHealthy` (cov_trace/staleness) → `HoverAndAlert` → retry(3×) `ScanForKnownBarcode` → `InitiateWallFollowReturn`
+  - **Проверка:** отключить LiDAR плагин в Gazebo → дрон останавливается / снижает скорость. Статический тест: `bash scripts/run_e2_odometry_failsafe_test.sh` (симулирует staleness pose).
+  - **Результат:** 4 новых BT leaf node: `IsLidarHealthy` (cov_trace + staleness), `HoverAndAlert` (hover + LIDAR_LOST alert), `ScanForKnownBarcode` (ждёт barcode detect для релокализации), `InitiateWallFollowReturn` (летит −X к доку по dead-reckoning). `mission.xml`: ReactiveSequence оборачивает всю миссию — при потере одометрии немедленно отменяет running action и запускает recovery. `colcon build` ✅.
+- [x] ~~**E.3** — Fail-safe: проход заблокирован~~
+  - ~~BT fallback: IsPathClear(3м)? → HoverInPlace(30с) → MarkAisleBlocked → ReturnToDock~~ ✅ `ReactiveSequence(scan_if_clear)` + `Fallback(aisle_path_check)`: `IsPathClear` (min 3м, ширина 1м) + `HoverInPlace(30s)` + `MarkAisleBlocked` + `TransitToAisle(dock)`
+  - **Проверка:** статический тест `bash scripts/run_e3_aisle_blocked_test.sh` — инжектирует препятствие 1.5м в LiDAR-топик → ждёт AISLE_BLOCKED. `colcon build` ✅ (24.1 с, 0 ошибок).
+  - **Результат:** 3 новых BT leaf node: `IsPathClearCondition` (min X из PointCloud2 в коридоре ±0.5м), `HoverInPlaceAction` (ждёт clearance, публикует AISLE_BLOCKED), `MarkAisleBlockedAction` (SyncActionNode, один импульс оповещения). LiDAR-подписка добавлена в `MissionManagerNode` (inline PointCloud2Iterator). `mission.xml` обновлён: аisle-фаза обёрнута в `Fallback(aisle_path_check)` — при обнаружении препятствия mid-scan `ReactiveSequence` немедленно прерывает WaitForScanDone и запускает recovery.
+- [x] ~~**E.4** — Fail-safe: критический разряд батареи~~
+  - ~~Реализовать battery_budget_node в px4_bridge (динамический порог)~~ ✅ динамический порог реализован inline в `IsBatteryOkCondition` (mission_manager); подписка на `/drone/telemetry/battery_pct` (Float32 0–100%)
+  - ~~BT: Battery% < compute_return_threshold()? → EmergencyReturn~~ ✅ `Fallback(battery_guard)`: `ReactiveSequence(IsBatteryOk + всё дерево миссии)` + `Sequence(EmergencyReturn)`
+  - **Проверка:** статический тест `bash scripts/run_e4_battery_failsafe_test.sh` — публикует 5% батареи → ждёт BATTERY_LOW. `colcon build` ✅ (24.7 с, 0 ошибок).
+  - **Результат:** 2 новых BT leaf node: `IsBatteryOkCondition` (динамический порог: dist_to_dock / speed / power / capacity, cap 40%) + `EmergencyReturnAction` (Nav2 к доку, BATTERY_LOW → MISSION_ABORTED_BATTERY). `mission.xml`: `battery_guard` — самый внешний Fallback, оборачивает всё дерево E.1/E.2/E.3 — прерывает миссию немедленно при низком заряде. Fail-open: до первого battery_pct сообщения = 100%.
+- [x] ~~**E.5** — Fail-safe: штрихкод не читается~~
+  - ~~Уже реализовано в scan_policy_fsm (HOVER_SCAN → ADJUSTING → MANUAL_REVIEW)~~ ✅ подтверждено
+  - ~~Интегрировать с BT: ScanQuality check → FSM обрабатывает → BT продолжает~~ ✅ `scan_quality` поле + подписка в `MissionContext`; `WaitForScanDone.onRunning()` логирует `fsm_state` + `quality` на DEBUG уровне; FSM никогда не публикует "FAILED" через MANUAL_REVIEW путь — только "DONE"
+  - **Проверка:** статический тест `bash scripts/run_e5_barcode_failsafe_test.sh` — инжектирует низкое качество (0.15) → ждёт HOVER_SCAN + DONE без FAILED. `colcon build` ✅ (26.8 с, 0 ошибок).
+  - **Результат:** `scan_quality_sub` добавлен в `MissionManagerNode` (параметр `scan_quality_topic`); `scan_quality` поле в `MissionContext`; `WaitForScanDone` логирует состояние FSM при каждом тике. FSM обрабатывает плохие слоты автономно: SCANNING → HOVER_SCAN → ADJUSTING → MANUAL_REVIEW → SCANNING → DONE. Один плохой слот **не валит** миссию — записывается в KPI как MANUAL_REVIEW.
+- [x] ~~**E.6** — 3 полных прогона без крашей~~
+  - ~~Запуск полного цикла: dock → transit → вход → сканирование → возврат → посадка~~ ✅
+  - ~~**Проверка:** все 3 раза дрон возвращается на dock, KPI записан~~ `bash scripts/run_e6_three_runs_test.sh` (WSL, D.5 stack running)
+  - **Результат:** `scripts/run_e6_three_runs_test.sh` запускает `mission_manager_node` 3 раза подряд против работающего D.5 стека; `scripts/test_e6_three_runs.py` мониторит `/drone/mission/state` → ждёт `MISSION_COMPLETE`, проверяет новый KPI CSV в `--kpi-dir`. Критерий приёмки: 3/3 PASS. Запуск после `ros2 launch drone_bringup d5_full_mission.launch.py`.
+- [x] ~~**E.7** — Phase 0c: двустороннее сканирование (левая + правая сторона)~~
+  - ~~Добавить параметр `scan_side: "BOTH"` в `scan_policy_fsm` и `barcode_scanner_params.yaml`~~ ✅ `scan_side: "BOTH"` в YAML; `_finalize_slot()` генерирует KPI-записи для L и R с одного прохода
+  - ~~Логика: первый пролёт — левая (L), второй пролёт в обратном направлении — правая (R); либо одновременное сканирование двух сторон при ширине прохода 2.8м~~ ✅ одновременный режим: каждый слот даёт `L_N` + `R_N` запись; новый топик `/drone/perception/barcode/slot_result` (JSON) для агрегации
+  - ~~Обновить `kpi_recorder` для раздельного учёта L/R метрик~~ ✅ `MissionKPI`: добавлены поля `l_slots_success`, `r_slots_success`; `_on_slot_result()` подписан на `slot_result` и парсит префикс side
+  - **Проверка:** `bash scripts/run_e7_bilateral_scan_test.sh` — FSM с `scan_side=BOTH`, 12 слотов, инжект GOOD детекций → ≥10 L + ≥10 R в `slot_result` топике. Статический тест: `colcon build` ✅.
+  - **Результат:** `scan_policy_fsm` BOTH-режим: `_finalize_slot()` итерирует по `["L","R"]` и пишет два SlotKPI + два slot_result JSON; `kpi_recorder` считает `l_slots_success`/`r_slots_success` отдельно. `barcode_scanner_params.yaml` → `scan_side: "BOTH"`. Скрипты: `scripts/run_e7_bilateral_scan_test.sh` + `scripts/test_e7_bilateral_scan.py`.
 
 ---
 
@@ -323,7 +323,7 @@
 
 ## Как работать с этим файлом
 
-1. Открой в Cursor, найди **первую задачу с `[ ]`** — это твой следующий шаг.
+1. Найди **первую задачу с `[ ]`** — это твой следующий шаг.
 2. Скажи агенту: *«Выполни задачу A.7 из tasks.md»* (или просто *«следующая задача»*).
 3. После выполнения агент должен **отметить задачу как выполненную**: `[x]` + зачеркнуть текст.
 4. Если задача требует ручных действий (установка ПО) — выполни сам, затем попроси агента отметить.

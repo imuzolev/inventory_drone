@@ -152,7 +152,7 @@ local_costmap:
           obstacle_min_range: 0.0
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.3        # m — tighter for narrow transit corridor
+        inflation_radius: 0.5        # m — drone body 0.35m radius + clearance
         cost_scaling_factor: 3.0
       always_send_full_costmap: true
 
@@ -173,7 +173,7 @@ global_costmap:
         map_subscribe_transient_local: true
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
-        inflation_radius: 0.5        # m — wider for global path
+        inflation_radius: 0.8        # m — wider clearance for global path planning
         cost_scaling_factor: 3.0
       always_send_full_costmap: true
 

@@ -1,7 +1,7 @@
 rack_follower_node:
   ros__parameters:
     # --- PD controller (Section 5.1) ---
-    target_distance: 0.8      # metres from rack face
+    target_distance: 1.0      # metres from rack face
     kp: 0.3                   # proportional gain — reduced from 0.5 to avoid oscillation
     kd: 0.15                  # derivative gain  — damps oscillations
     base_speed: 0.3           # m/s forward during scanning
@@ -22,7 +22,7 @@ rack_follower_node:
 
     # --- Exit / end-wall (B.3 Phase 1): LiDAR +X sector — stop before frontal collision ---
     exit_detector_enabled: true
-    exit_front_stop_distance: 1.5      # m — min range ahead to trigger hold (standoff from end wall)
+    exit_front_stop_distance: 2.0      # m — min range ahead to trigger hold (standoff from end wall)
     exit_front_sector_half_width: 0.65 # m — |y| in base_link; narrow cone avoids side racks
     exit_front_x_min: 0.35             # m — ignore body self-hits (arms extend to ~0.25m)
     exit_front_x_max: 25.0             # m — max forward search

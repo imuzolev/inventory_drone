@@ -1,0 +1,40 @@
+mission_manager_node:
+  ros__parameters:
+    # BT tick rate
+    tick_rate_hz: 10.0
+
+    # Topics
+    slam_pose_topic: "/drone/slam/pose"
+    slam_health_topic: "/drone/slam/health"
+    mission_cmd_vel_topic: "/drone/mission/cmd_vel"
+    aec_status_topic: "/drone/control/aisle_entry_controller/status"
+    barcode_status_topic: "/drone/perception/barcode/status"
+    barcode_detections_topic: "/drone/perception/barcode/detections"
+    scan_quality_topic: "/drone/perception/barcode/scan_quality"
+    mission_status_topic: "/drone/mission/state"
+    lidar_topic: "/drone/perception/lidar/filtered"
+    battery_pct_topic: "/drone/telemetry/battery_pct"
+    nav2_action_name: "navigate_to_pose"
+
+    # TakeOff
+    takeoff_target_altitude: 1.0
+    takeoff_climb_speed: 0.3
+    takeoff_timeout_sec: 30.0
+    takeoff_altitude_tolerance: 0.1
+
+    # TransitToAisle
+    transit_goal_x: -1.0
+    transit_goal_y: 0.0
+    transit_timeout_sec: 120.0
+
+    # Scan
+    scan_timeout_sec: 300.0
+
+    # Land
+    land_descend_speed: 0.2
+    land_timeout_sec: 30.0
+    land_altitude_threshold: 0.15
+
+    # AEC wait timeouts
+    rack_following_timeout_sec: 60.0
+    mission_complete_timeout_sec: 180.0

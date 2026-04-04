@@ -1,11 +1,11 @@
 # PowerShell Script - Fully Automated Drone Mission
 # Author: Claude Code
 # Purpose: Run complete drone mission without any user interaction
-# Login: imuzolev, Password: 1111
+# NOTE: WSL password is read from env var WSL_PASSWORD (never hardcode secrets)
 
 param(
     [string]$WSLUser = "imuzolev",
-    [string]$WSLPassword = "1111"
+    [string]$WSLPassword = $env:WSL_PASSWORD
 )
 
 # Colors

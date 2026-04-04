@@ -21,7 +21,7 @@ scan_policy_fsm_node:
     # --- aisle geometry ---
     aisle_length_m: 18.0
     section_step_m: 1.5
-    scan_side: "L"
+    scan_side: "BOTH"
     aisle_end_threshold_m: 17.5
     aisle_id: "aisle_0"
 
