@@ -3,8 +3,8 @@
 Автономный дрон для инвентаризации склада. Gazebo Harmonic + PX4 SITL + ROS 2 Humble + CycloneDDS.
 WSL2 Ubuntu 22.04. Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_new_method`.
 
-**MVP-цель (Phase 0):** симуляция — один проход 18м, считать ≥80% штрихкодов (≥38/48), вернуться.
-**Текущий статус:** фазы B и C завершены, идёт фаза D (SLAM + Nav2 + KPI).
+**MVP-цель (Phase 0 — НОВАЯ):** дрон исследует неизвестное пространство, строит 2D карту, пользователь указывает точку — дрон туда летит.
+**Текущий статус:** реализация плана EXPLORE → MAP → NAVIGATE. Подробный план: `PLAN_EXPLORE_AND_NAV.md`
 
 ---
 
@@ -23,7 +23,10 @@ echo "$WSL_PASSWORD" | sudo -S <команда>   # пароль из перем
 # Сборка (в WSL, корень проекта)
 colcon build --symlink-install
 
-# Терминал 1: симуляция (PX4 + Gazebo + bridge)
+# Терминал 1: симуляция (PX4 + Gazebo + RViz2 дашборд + камеры)
+# Запускает всё одной командой: PX4 SITL, Gazebo, DDS Agent,
+# ros_gz_bridge, static TF, RViz2 (LiDAR + Side Camera + Down Camera).
+# Watchdog: закрытие Gazebo или RViz2 останавливает все процессы.
 bash scripts/launch_sim.sh
 
 # Терминал 2: Loop 2 (rack_follower + barcode_scanner + FSM)

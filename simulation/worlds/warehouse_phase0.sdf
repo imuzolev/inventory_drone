@@ -97,6 +97,48 @@
       </link>
     </model>
 
+    <!-- ===== СТЕНЫ ЗДАНИЯ (периметр 25×12м, высота 8м) ===== -->
+
+    <!-- Северная стена (Y=+6) -->
+    <model name="wall_north"><static>true</static><pose>0 6 4 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>25 0.2 8</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>25 0.2 8</size></box></geometry>
+          <material><ambient>0.6 0.6 0.58 1</ambient><diffuse>0.65 0.65 0.63 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Южная стена (Y=-6) -->
+    <model name="wall_south"><static>true</static><pose>0 -6 4 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>25 0.2 8</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>25 0.2 8</size></box></geometry>
+          <material><ambient>0.6 0.6 0.58 1</ambient><diffuse>0.65 0.65 0.63 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Западная стена (X=-12.5) -->
+    <model name="wall_west"><static>true</static><pose>-12.5 0 4 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 12 8</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>0.2 12 8</size></box></geometry>
+          <material><ambient>0.6 0.6 0.58 1</ambient><diffuse>0.65 0.65 0.63 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Восточная стена (X=+12.5) -->
+    <model name="wall_east"><static>true</static><pose>12.5 0 4 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 12 8</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>0.2 12 8</size></box></geometry>
+          <material><ambient>0.6 0.6 0.58 1</ambient><diffuse>0.65 0.65 0.63 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
     <!--
       ГЕОМЕТРИЯ ПРОХОДА:
       Длина: 18м (X от -9 до +9)
@@ -1099,7 +1141,7 @@
         <scene>scene</scene>
         <ambient_light>0.4 0.4 0.4</ambient_light>
         <background_color>0.8 0.8 0.8</background_color>
-        <camera_pose>-14 -6 6 0 0.45 0.5</camera_pose>
+        <camera_pose>-8 0 2.5 0 0.3 0</camera_pose>
       </plugin>
 
       <!-- MarkerManager — needed for VisualizeLidar to render rays in 3D scene -->
