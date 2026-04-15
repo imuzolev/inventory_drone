@@ -1,0 +1,10 @@
+<library path="rth_rviz_tool">
+  <class name="rth_rviz_tool/DocStationRthTool"
+         type="rth_rviz_tool::DocStationRthTool"
+         base_class_type="rviz_common::Tool">
+    <description>
+      One-click toolbar button that publishes std_msgs/Empty on
+      /drone/goto/rth to command Return-to-Home (Doc-station).
+    </description>
+  </class>
+</library>

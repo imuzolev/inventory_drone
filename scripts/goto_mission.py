@@ -45,7 +45,15 @@ from rclpy.qos import (
     ReliabilityPolicy,
 )
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool, Empty
 from visualization_msgs.msg import Marker
+
+try:
+    from tf2_geometry_msgs import do_transform_pose_stamped as _do_tf_pose
+except ImportError:  # humble: function sometimes nested
+    from tf2_geometry_msgs.tf2_geometry_msgs import (
+        do_transform_pose_stamped as _do_tf_pose,
+    )
 
 from offboard_takeoff_via_twist_mux import OffboardTakeoff
 
@@ -132,6 +140,32 @@ class GotoMission(OffboardTakeoff):
         self._unknown_penalty = 2.0
         self._replan_period = 3.0      # seconds between A* replans while in motion
 
+        # === MISSION MODE / RTH ===
+        # IDLE: no goal, hover. GOTO: flying user-clicked goal.
+        # RTH: flying back to home (triggered by /drone/goto/rth).
+        # LANDING: precision-land in progress / finished.
+        self._mode = "IDLE"
+        self._home: Optional[Tuple[float, float, float, float]] = None
+        self._rth_requested = False
+        self._mission_complete = False
+
+        # === PRECISION LANDING (ArUco dock) — copied from explore_mission ===
+        self._pland_kp = 0.9
+        self._pland_kd = 0.5
+        self._pland_max_lat_v = 0.30
+        self._pland_descent_v = 0.20
+        self._pland_descent_v_slow = 0.08
+        self._pland_slow_below_m = 0.5
+        self._pland_center_tol = 0.08
+        self._pland_descent_soft_m = 0.40
+        self._pland_final_alt_m = 0.45
+        self._pland_lost_timeout = 2.0
+        self._pland_max_duration = 60.0
+
+        self._aruco_pose_cam: Optional[PoseStamped] = None
+        self._aruco_last_stamp: float = 0.0
+        self._aruco_detected: bool = False
+
         # Shared cmd (planner thread writes; heartbeat reads under lock).
         self._lock = threading.Lock()
         self._cmd_vn = 0.0
@@ -184,6 +218,32 @@ class GotoMission(OffboardTakeoff):
         self.create_subscription(OccupancyGrid, "/map", self._map_cb, map_qos)
         self.create_subscription(LaserScan, "/scan", self._scan_cb, scan_qos)
 
+        # RTH "button" — external trigger topic. Empty payload is enough;
+        # we only need a signal. Operator publishes via `ros2 topic pub -1`.
+        rth_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        self.create_subscription(Empty, "/drone/goto/rth", self._rth_cb, rth_qos)
+
+        # ArUco dock marker — precision landing after RTH arrival.
+        aruco_qos = QoSProfile(
+            depth=5,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        self.create_subscription(
+            PoseStamped, "/drone/perception/aruco/pose",
+            self._aruco_pose_cb, aruco_qos,
+        )
+        self.create_subscription(
+            Bool, "/drone/perception/aruco/detected",
+            self._aruco_det_cb, aruco_qos,
+        )
+
         # --- Publishers ---
         marker_qos = QoSProfile(
             depth=1,
@@ -216,6 +276,14 @@ class GotoMission(OffboardTakeoff):
         self._scan = msg
 
     def _accept_goal(self, gx: float, gy: float, src: str) -> None:
+        # During RTH/LANDING, external goals are ignored — RTH is the user's
+        # explicit command and takes precedence until complete.
+        if self._mode in ("RTH", "LANDING"):
+            self.get_logger().warn(
+                f"RTH in progress, ignoring new goal from {src} "
+                f"({gx:+.2f},{gy:+.2f})"
+            )
+            return
         with self._goal_lock:
             self._goal = (gx, gy)
             self._goal_seq += 1
@@ -225,6 +293,12 @@ class GotoMission(OffboardTakeoff):
             f"new goal #{seq} from {src}: ({gx:+.2f}, {gy:+.2f})"
         )
         self._publish_goal_marker(gx, gy, state="active")
+
+    def _rth_cb(self, _msg: Empty) -> None:
+        # Just raise the flag; the planner loop handles the transition so we
+        # don't touch shared state (cur_goal, mode, path) from the callback.
+        self._rth_requested = True
+        self.get_logger().info("RTH command received")
 
     def _goal_cb(self, msg: PoseStamped) -> None:
         frame = (msg.header.frame_id or "").lstrip("/")
@@ -297,6 +371,17 @@ class GotoMission(OffboardTakeoff):
         self._pos_z = float(t.z)
         self._yaw = _yaw_from_quat(q.x, q.y, q.z, q.w)
         self._pose_ok = True
+
+    def _aruco_pose_cb(self, msg: PoseStamped) -> None:
+        self._aruco_pose_cam = msg
+        self._aruco_last_stamp = time.monotonic()
+
+    def _aruco_det_cb(self, msg: Bool) -> None:
+        if not msg.data:
+            self._aruco_detected = False
+            return
+        self._aruco_detected = True
+        self._aruco_last_stamp = time.monotonic()
 
     # ---- heartbeat override: pull from shared cmd under lock ----
     def publish_offboard_heartbeat(
@@ -468,6 +553,141 @@ class GotoMission(OffboardTakeoff):
         path_world = [grid_to_world(x, y, info) for x, y in path]
         return path_world, "ok"
 
+    # ---- precision landing (copied from explore_mission, kept in sync) ----
+    def _aruco_in_base_link(self) -> Optional[Tuple[float, float, float]]:
+        pose = self._aruco_pose_cam
+        if pose is None:
+            return None
+        try:
+            tr = self._tf_buffer.lookup_transform(
+                "base_link", pose.header.frame_id, rclpy.time.Time()
+            )
+        except Exception:
+            return None
+        try:
+            out = _do_tf_pose(pose, tr)
+        except Exception:
+            return None
+        return (
+            float(out.pose.position.x),
+            float(out.pose.position.y),
+            float(out.pose.position.z),
+        )
+
+    def _precision_land(self) -> None:
+        """Descend over the ArUco dock, then hand off to PX4 LAND + DISARM."""
+        self.get_logger().info("precision-land: searching for ArUco dock")
+        t_start = time.monotonic()
+        last_log = 0.0
+        saw_marker_at_least_once = False
+        prev_ex: Optional[float] = None
+        prev_ey: Optional[float] = None
+        prev_t: Optional[float] = None
+
+        while rclpy.ok() and (time.monotonic() - t_start) < self._pland_max_duration:
+            now = time.monotonic()
+            fresh = (now - self._aruco_last_stamp) < self._pland_lost_timeout
+            marker = self._aruco_in_base_link() if fresh and self._aruco_detected else None
+
+            if marker is None:
+                self._set_cmd(0.0, 0.0, self._alt_vd())
+                prev_ex = prev_ey = prev_t = None
+                if not saw_marker_at_least_once and (now - t_start) > 10.0:
+                    self.get_logger().info(
+                        "precision-land: no marker after 10s → plain LAND"
+                    )
+                    break
+                time.sleep(0.1)
+                continue
+
+            saw_marker_at_least_once = True
+            ex, ey, ez = marker
+            agl = -ez if ez < 0 else self.current_altitude_m()
+            lat_err = math.hypot(ex, ey)
+
+            dex = dey = 0.0
+            if prev_ex is not None and prev_t is not None:
+                dt = max(1e-3, now - prev_t)
+                dex = (ex - prev_ex) / dt
+                dey = (ey - prev_ey) / dt
+            prev_ex, prev_ey, prev_t = ex, ey, now
+
+            ux = self._pland_kp * ex + self._pland_kd * dex
+            uy = self._pland_kp * ey + self._pland_kd * dey
+            vx_body = max(-self._pland_max_lat_v, min(self._pland_max_lat_v, ux))
+            vy_body = max(-self._pland_max_lat_v, min(self._pland_max_lat_v, uy))
+
+            cy = math.cos(self._yaw)
+            sy = math.sin(self._yaw)
+            vx_enu = cy * vx_body - sy * vy_body
+            vy_enu = sy * vx_body + cy * vy_body
+            vn = vy_enu
+            ve = vx_enu
+
+            base_descent = (self._pland_descent_v_slow
+                            if agl < self._pland_slow_below_m
+                            else self._pland_descent_v)
+            center_factor = max(0.0, 1.0 - lat_err / self._pland_descent_soft_m)
+            vd = base_descent * center_factor
+
+            self._set_cmd(vn, ve, vd)
+
+            if agl <= self._pland_final_alt_m and lat_err < self._pland_center_tol:
+                self.get_logger().info(
+                    f"precision-land: {agl:.2f}m AGL, lat={lat_err*100:.1f}cm → LAND"
+                )
+                break
+
+            if now - last_log >= 1.0:
+                last_log = now
+                self.get_logger().info(
+                    f"pland agl={agl:.2f} lat={lat_err*100:.1f}cm "
+                    f"body=({ex:+.2f},{ey:+.2f}) vN={vn:+.2f} vE={ve:+.2f} vD={vd:+.2f}"
+                )
+            time.sleep(0.1)
+
+        # Hand off to PX4 LAND (VEHICLE_CMD_NAV_LAND = 21).
+        self._set_cmd(0.0, 0.0, 0.0)
+        try:
+            from px4_msgs.msg import VehicleCommand  # type: ignore
+            self.get_logger().info("precision-land: sending PX4 VEHICLE_CMD_NAV_LAND")
+            self.send_vehicle_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
+        except Exception as e:
+            self.get_logger().warn(
+                f"precision-land: NAV_LAND failed ({e}); descending via vd"
+            )
+            t_end = time.monotonic() + 8.0
+            while rclpy.ok() and time.monotonic() < t_end:
+                self._set_cmd(0.0, 0.0, 0.4)
+                time.sleep(0.1)
+        self._set_cmd(0.0, 0.0, 0.0)
+
+        # Wait for touchdown, then force-disarm.
+        try:
+            from px4_msgs.msg import VehicleCommand  # type: ignore
+            t_settle_end = time.monotonic() + 15.0
+            stable_since: Optional[float] = None
+            while rclpy.ok() and time.monotonic() < t_settle_end:
+                agl = self.current_altitude_m()
+                now = time.monotonic()
+                if agl < 0.15:
+                    if stable_since is None:
+                        stable_since = now
+                    elif now - stable_since >= 1.5:
+                        break
+                else:
+                    stable_since = None
+                time.sleep(0.1)
+            self.get_logger().info("precision-land: touchdown — sending DISARM")
+            self.send_vehicle_command(
+                VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM,
+                param1=0.0,
+                param2=21196.0,
+            )
+            self.get_logger().info("mission complete: drone disarmed")
+        except Exception as e:
+            self.get_logger().warn(f"precision-land: DISARM failed ({e})")
+
     # ---- planner loop ----
     def _planner_loop_outer(self) -> None:
         try:
@@ -497,6 +717,19 @@ class GotoMission(OffboardTakeoff):
                 "No map→base_link TF within 15s. Goals may be off until TF appears."
             )
 
+        # Snapshot home pose ASAP — before any movement. RTH will fly back here.
+        if self._pose_ok and self._home is None:
+            self._home = (self._pos_x, self._pos_y, self._pos_z, self._yaw)
+            self.get_logger().info(
+                f"home snapshot: ({self._home[0]:+.2f},{self._home[1]:+.2f}) "
+                f"yaw={math.degrees(self._home[3]):+.1f}° — "
+                f"click Doc-station toolbar button in RViz2 to RTH"
+            )
+        else:
+            self.get_logger().warn(
+                "no home snapshot (TF missing) — RTH command will be refused"
+            )
+
         # Current plan state.
         cur_goal: Optional[Tuple[float, float]] = None
         cur_path: List[Tuple[float, float]] = []
@@ -504,9 +737,30 @@ class GotoMission(OffboardTakeoff):
         last_plan_t = 0.0
         last_log = 0.0
         reached_announced = False
+        self._mode = "IDLE"
 
         while rclpy.ok():
             now = time.monotonic()
+
+            # --- RTH trigger handling (only outside of RTH/LANDING) ---
+            if self._rth_requested and self._mode in ("IDLE", "GOTO"):
+                self._rth_requested = False
+                if self._home is None:
+                    self.get_logger().warn(
+                        "RTH requested but no home snapshot — cannot return"
+                    )
+                else:
+                    hx, hy = self._home[0], self._home[1]
+                    self.get_logger().info(
+                        f"RTH engaged → home=({hx:+.2f},{hy:+.2f})"
+                    )
+                    self._mode = "RTH"
+                    cur_goal = (hx, hy)
+                    cur_path = []
+                    cur_idx = 0
+                    last_plan_t = 0.0  # force immediate plan
+                    reached_announced = False
+                    self._publish_goal_marker(hx, hy, state="active")
 
             # Collision recovery overrides everything (matches explore behaviour).
             if now < self._collision_active_until:
@@ -529,11 +783,14 @@ class GotoMission(OffboardTakeoff):
                     self._goal_new = False
 
             if new_goal and goal is not None:
+                # _accept_goal refuses new goals in RTH/LANDING, so here we
+                # know mode is IDLE or GOTO — safe to (re)engage GOTO.
                 cur_goal = goal
                 cur_path = []
                 cur_idx = 0
                 last_plan_t = 0.0  # force immediate plan
                 reached_announced = False
+                self._mode = "GOTO"
 
             if cur_goal is None:
                 self._set_cmd(0.0, 0.0, self._alt_vd())
@@ -547,13 +804,36 @@ class GotoMission(OffboardTakeoff):
             if dist < self._reach_tol:
                 self._set_cmd(0.0, 0.0, self._alt_vd())
                 if not reached_announced:
-                    self.get_logger().info(
-                        f"goal reached (dist={dist:.2f}m). Hovering."
-                    )
                     self._publish_goal_marker(gx, gy, state="reached")
                     self._publish_path([])  # clear path line
                     reached_announced = True
                     cur_path = []
+                    if self._mode == "RTH":
+                        # Hand off to precision-land. _precision_land runs the
+                        # full descent + PX4 NAV_LAND + force-DISARM and blocks
+                        # until the drone is on the ground and disarmed.
+                        self.get_logger().info(
+                            f"RTH arrival at home (dist={dist:.2f}m) → precision-land"
+                        )
+                        self._mode = "LANDING"
+                        self._precision_land()
+                        self._set_cmd(0.0, 0.0, 0.0)
+                        self.get_logger().info(
+                            "RTH complete, landed on dock. Exiting."
+                        )
+                        self._mission_complete = True
+                        # Break out of parent run()'s infinite heartbeat loop
+                        # by shutting down rclpy → rclpy.ok() becomes False.
+                        try:
+                            rclpy.shutdown()
+                        except Exception:
+                            pass
+                        return
+                    else:
+                        self.get_logger().info(
+                            f"goal reached (dist={dist:.2f}m). Hovering."
+                        )
+                        self._mode = "IDLE"
                 time.sleep(0.1)
                 continue
 
@@ -572,13 +852,16 @@ class GotoMission(OffboardTakeoff):
                     cur_path = [(gx, gy)]
                     cur_idx = 0
                 elif status == "unreachable":
+                    tag = "RTH unreachable" if self._mode == "RTH" else "goal unreachable"
                     self.get_logger().warn(
-                        f"goal unreachable ({gx:+.2f},{gy:+.2f}) — hovering"
+                        f"{tag} ({gx:+.2f},{gy:+.2f}) — hovering"
                     )
                     self._publish_goal_marker(gx, gy, state="unreachable")
                     self._publish_path([])
-                    cur_goal = None  # drop goal; wait for new click
+                    cur_goal = None  # drop goal; wait for new click / new RTH
                     cur_path = []
+                    # On RTH failure fall back to IDLE so operator can re-issue.
+                    self._mode = "IDLE"
                     self._set_cmd(0.0, 0.0, self._alt_vd())
                     time.sleep(0.1)
                     continue
