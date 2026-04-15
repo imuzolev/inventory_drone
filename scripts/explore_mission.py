@@ -345,13 +345,18 @@ class ExploreMission(OffboardTakeoff):
         self._home: Optional[Tuple[float, float, float, float]] = None
 
         # === PRECISION LANDING (ArUco dock) ===
-        self._pland_kp = 0.6            # P gain on lateral error (body frame)
-        self._pland_max_lat_v = 0.15    # m/s, cap on lateral correction
-        self._pland_descent_v = 0.15    # m/s, steady descent speed
-        self._pland_descent_v_slow = 0.07  # m/s, slower near the ground
+        self._pland_kp = 0.9            # P gain on lateral error (body frame)
+        self._pland_kd = 0.5            # D gain (damps overshoot/oscillation)
+        self._pland_max_lat_v = 0.30    # m/s, cap on lateral correction
+        self._pland_descent_v = 0.20    # m/s, steady descent speed
+        self._pland_descent_v_slow = 0.08  # m/s, slower near the ground
         self._pland_slow_below_m = 0.5  # switch to slow descent below this AGL
-        self._pland_center_tol = 0.08   # m, lateral tolerance for descending
-        self._pland_final_alt_m = 0.30  # trigger PX4 LAND once below this AGL
+        self._pland_center_tol = 0.08   # m, lateral tolerance to TRIGGER final LAND
+        self._pland_descent_soft_m = 0.40  # within this lat_err descent scales 1→0 linearly
+        self._pland_final_alt_m = 0.45  # trigger PX4 LAND once below this AGL
+        # NB: 0.45 not 0.30 — PX4 offboard refuses to descend below ~0.40m near
+        # ground (anti-bump safety), so a tighter trigger never fires and we wait
+        # for the 60s timeout. 0.45m + centred lat → hand off to PX4 immediately.
         self._pland_lost_timeout = 2.0  # s, if no marker → climb + hover
         self._pland_max_duration = 60.0 # s, hard cap
 
@@ -1131,6 +1136,9 @@ class ExploreMission(OffboardTakeoff):
         t_start = time.monotonic()
         last_log = 0.0
         saw_marker_at_least_once = False
+        prev_ex: Optional[float] = None
+        prev_ey: Optional[float] = None
+        prev_t: Optional[float] = None
 
         while rclpy.ok() and (time.monotonic() - t_start) < self._pland_max_duration:
             now = time.monotonic()
@@ -1140,6 +1148,7 @@ class ExploreMission(OffboardTakeoff):
             if marker is None:
                 # No recent detection — gentle hover, keep altitude, wait for detector.
                 self._set_cmd(0.0, 0.0, self._alt_vd())
+                prev_ex = prev_ey = prev_t = None  # reset D-term on dropout
                 if not saw_marker_at_least_once and (now - t_start) > 10.0:
                     self._log("precision-land: no marker after 10s → plain LAND")
                     break
@@ -1151,11 +1160,19 @@ class ExploreMission(OffboardTakeoff):
             agl = -ez if ez < 0 else self.current_altitude_m()
             lat_err = math.hypot(ex, ey)
 
-            # Lateral correction (body frame) → P-controller, capped
-            vx_body = max(-self._pland_max_lat_v,
-                          min(self._pland_max_lat_v, self._pland_kp * ex))
-            vy_body = max(-self._pland_max_lat_v,
-                          min(self._pland_max_lat_v, self._pland_kp * ey))
+            # PD controller (body frame). D-term damps the oscillation we saw —
+            # P-only with a tight gate caused hunting back-and-forth above the marker.
+            dex = dey = 0.0
+            if prev_ex is not None and prev_t is not None:
+                dt = max(1e-3, now - prev_t)
+                dex = (ex - prev_ex) / dt
+                dey = (ey - prev_ey) / dt
+            prev_ex, prev_ey, prev_t = ex, ey, now
+
+            ux = self._pland_kp * ex + self._pland_kd * dex
+            uy = self._pland_kp * ey + self._pland_kd * dey
+            vx_body = max(-self._pland_max_lat_v, min(self._pland_max_lat_v, ux))
+            vy_body = max(-self._pland_max_lat_v, min(self._pland_max_lat_v, uy))
 
             # body FLU → world ENU using current yaw
             cy = math.cos(self._yaw)
@@ -1165,14 +1182,14 @@ class ExploreMission(OffboardTakeoff):
             vn = vy_enu
             ve = vx_enu
 
-            # Vertical: descend only when reasonably centred
-            if lat_err < self._pland_center_tol:
-                descent = (self._pland_descent_v_slow
-                           if agl < self._pland_slow_below_m
-                           else self._pland_descent_v)
-                vd = descent  # NED: down is positive
-            else:
-                vd = 0.0  # hold altitude while centring
+            # Vertical: descend continuously, but scale speed by how centred we are.
+            # Fully centred (lat_err≈0) → full descent. lat_err >= soft_m → stop descent.
+            # This avoids the "all-or-nothing" gate that made the drone hover and hunt.
+            base_descent = (self._pland_descent_v_slow
+                            if agl < self._pland_slow_below_m
+                            else self._pland_descent_v)
+            center_factor = max(0.0, 1.0 - lat_err / self._pland_descent_soft_m)
+            vd = base_descent * center_factor  # NED: down is positive
 
             self._set_cmd(vn, ve, vd)
 
@@ -1201,6 +1218,36 @@ class ExploreMission(OffboardTakeoff):
                 self._set_cmd(0.0, 0.0, 0.4)
                 time.sleep(0.1)
         self._set_cmd(0.0, 0.0, 0.0)
+
+        # Wait for ground touch, then force-disarm so the propellers stop.
+        # PX4 normally auto-disarms after AUTO.LAND, but the timeout can be a few
+        # seconds — we ask explicitly to make mission completion deterministic.
+        try:
+            from px4_msgs.msg import VehicleCommand  # type: ignore
+            t_settle_end = time.monotonic() + 15.0
+            stable_since: Optional[float] = None
+            while rclpy.ok() and time.monotonic() < t_settle_end:
+                agl = self.current_altitude_m()
+                now = time.monotonic()
+                if agl < 0.15:
+                    if stable_since is None:
+                        stable_since = now
+                    elif now - stable_since >= 1.5:
+                        break
+                else:
+                    stable_since = None
+                time.sleep(0.1)
+            self._log("precision-land: touchdown — sending DISARM")
+            # param1=0.0 → disarm; param2=21196.0 → force (bypass landed-check
+            # safety in case PX4 hasn't latched the landed state yet).
+            self.send_vehicle_command(
+                VehicleCommand.VEHICLE_CMD_COMPONENT_ARM_DISARM,
+                param1=0.0,
+                param2=21196.0,
+            )
+            self._log("mission complete: drone disarmed")
+        except Exception as e:
+            self._log(f"precision-land: DISARM failed ({e})")
 
     def _save_map_and_home(self) -> None:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
