@@ -1,88 +1,144 @@
-# ACTIVE TASK: Gazebo GUI застывает — статичная картинка при работающей симуляции
+# ACTIVE TASK: Goto mission — возврат на док после достижения цели
 
-## Статус: DONE — 2026-04-15
+## Статус: OPEN — 2026-04-15
 
-## Фикс
-- В `scripts/start_all_explore.sh` убраны принудительные software-render переменные
-  (`LIBGL_ALWAYS_SOFTWARE=1`, `GALLIUM_DRIVER=llvmpipe`, `MESA_GL_VERSION_OVERRIDE=4.5`,
-  `QT_QPA_PLATFORM=xcb`, `unset WAYLAND_DISPLAY`). Теперь WSLg использует аппаратный
-  GL через d3d12.
-- Подтверждение: RViz2 поднимается с `OpenGl version: 4.2 (GLSL 4.2)` (раньше с
-  llvmpipe был software). Gazebo GUI обновляется в реальном времени.
+## Что уже сделано (DONE — закоммичено этим шагом)
 
-## Проверено в полном прогоне (2026-04-15)
-- T1 `start_all_explore.sh simple_room` — Gazebo ready за ~8с, без GL ошибок.
-- T2 `explore.launch.py` — slam_toolbox/aruco_detector/twist_mux/RViz2 OK.
-- T3 `explore_mission.py` — settling → ARM → takeoff (alt 1.0м) → EXPLORE
-  (goal #1 (-1.15,3.69) reached) → goal #2 (-1.62,-5.33) → RTH
-  → `home reached, dist=0.50` → precision-land → `VEHICLE_CMD_NAV_LAND`.
+### 2026-04-15 — Goto point: A* + obstacle avoidance
+`scripts/goto_mission.py` расширен до полноценного планировщика:
+- Подписки на `/map` (OccupancyGrid, RELIABLE+TRANSIENT_LOCAL) и `/scan`
+  (LaserScan, BEST_EFFORT+VOLATILE).
+- Импорт planning-утилит из `explore_mission.py`: `inflate_occupancy`,
+  `clear_around`, `world_to_grid`, `grid_to_world`, `astar`, `smooth_path` —
+  без копипаста, прямой reuse.
+- Скопированы (с идентичными параметрами) `_compute_obstacle_velocity` и
+  `_trigger_collision_escape` + фильтр chassis-лучей.
+- Плановая логика:
+  - при новом goal: inflate (radius=3) → `clear_around` вокруг start **и**
+    goal → A* → smooth → fallback без инфляции;
+  - если A* вернул None — **red marker** `/drone/goto/goal_marker`, лог
+    `goal unreachable`, сброс goal, hover;
+  - если `/map` ещё не пришла — fallback `flying direct` (текущее поведение
+    базовой версии).
+- Pure-pursuit follower (lookahead=1.5м), replan каждые 3с, scaling скорости
+  у цели, emergency-escape с collision recovery overriding.
+- Публикация `nav_msgs/Path` на `/drone/goto/path` (TRANSIENT_LOCAL) —
+  зелёная линия в RViz2.
+- Маркер: жёлтый (активен) → зелёный (dist<0.20) / красный (unreachable).
 
-## Историческая информация (симптом до фикса)
+`config/explore_viz.rviz` — добавлены displays **Goto Path** (`/drone/goto/path`)
+и **Goto Goal Marker** (`/drone/goto/goal_marker`).
 
-## Симптом
-- Во время последнего прогона (mission 10:29–10:41, коммит `ffc72a8`) в **окне Gazebo GUI
-  всю миссию был виден только дрон на точке взлёта (3,3)** — статичная картинка, ни
-  одного движения.
-- При этом по всем остальным источникам дрон реально летал и сажался:
-  - `ros2 topic echo /fmu/out/vehicle_local_position` шёл с изменяющимися координатами,
-  - RViz2 рисовал map, обновлял pose, показывал explored карту,
-  - `camera_viz` показывал живое видео с DOWN/SIDE камер (дрон двигался),
-  - лог миссии корректно прошёл: EXPLORE → RTH → `home reached` → precision-land
-    (lat_err 44.7см → 1.6см) → `VEHICLE_CMD_NAV_LAND`.
-- Похоже на рендер-глюк Gazebo GUI (server работал, client завис).
+**Проверено в Gazebo (simple_room):** T1/T2/T3 запущены, дрон взлетел в
+(3,3) на 1.0м, клик в RViz2 `Publish Point` → A*-путь → дрон долетает.
 
-## Что уже сделано (коммит `ffc72a8`, в main)
-- 🟢 `aruco_dock` грузится в Gazebo (симлинк PX4 world).
-- 🟢 Маркер на карте RViz (gt_world_publisher: циан + жёлтый ring).
-- 🟢 Пост-landing хаос убран (explore_mission.py:1000).
+---
 
-## Что проверить следующим запуском
+## Следующий шаг — возврат на док
 
-### 1. Воспроизводимость
-Запустить миссию ещё раз:
-```bash
-# T1
-wsl -d Ubuntu-22.04 -u imuzolev -- bash -c "cd /mnt/c/CORTEXIS/Drone_new_method && bash scripts/start_all_explore.sh simple_room"
-# T2
-wsl -d Ubuntu-22.04 -u imuzolev -- bash -c "source /opt/ros/humble/setup.bash && source install/setup.bash && export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && ros2 launch drone_bringup explore.launch.py"
-# T3
-wsl -d Ubuntu-22.04 -u imuzolev -- bash -c "source /opt/ros/humble/setup.bash && source install/setup.bash && export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && python3 -u scripts/explore_mission.py --use-sim-time"
+После достижения цели дрон должен **вернуться на док** (позицию старта /
+ArUco-маркер) и выполнить precision-landing.
+
+### Что нужно сделать
+1. **Запомнить home** — при takeoff зафиксировать позицию `(x, y, z, yaw)`
+   в `self._home` (как в `explore_mission.py:345, 455-456, 671-672`).
+2. **После достижения goal** — когда `dist < self._reach_tol`:
+   - hover 2–3 секунды (визуальное подтверждение цели),
+   - спланировать A* до `home`,
+   - следовать по пути с тем же pure-pursuit + obstacle avoidance,
+   - по приходу домой — precision-land.
+3. **Precision-land** — переиспользовать `_precision_land()` из
+   `explore_mission.py:1103+`. Требует:
+   - подписка на `/drone/perception/aruco/pose` (PoseStamped) и
+     `/drone/perception/aruco/detected` (Bool);
+   - параметры `_pland_*` (см. `explore_mission.py:348-362`);
+   - вызов `_aruco_in_base_link()`;
+   - hand-off в PX4 `NAV_LAND` на высоте 0.45м.
+4. **Опционально — параметр `--no-return`** чтобы отключать авто-возврат
+   (для отладки / демо, где оператор хочет кликнуть вторую цель).
+
+### Рекомендуемая архитектура
+```
+GotoMission
+  __init__: + home, + aruco subs, + _pland_* params
+  _planner_loop:
+    takeoff
+    while ok:
+      wait for new goal
+      plan & follow A* to goal
+      hover 2s
+      plan & follow A* to home      ← новое
+      precision_land                ← новое (finish mission OR hover+wait)
 ```
 
-### 2. Гипотезы по GUI-зависанию
-- **WSLg / LIBGL_ALWAYS_SOFTWARE=1 / llvmpipe** — в `start_all_explore.sh:15-17` жёстко
-  включён software-render. Возможно, при большом числе сенсоров (lidar + 2 камеры +
-  gz_x500_warehouse) software-render просто не поспевает и GUI фризит после первой
-  пары кадров. **Попробовать:** снять `LIBGL_ALWAYS_SOFTWARE=1` и `GALLIUM_DRIVER=llvmpipe`,
-  посмотреть, подхватит ли WSL2 аппаратный GL.
-- **`gz sim -g` (client) отваливается от server** — в ps-листинге они сепаратные
-  процессы (PID 5919 и 5920 в первом запуске). Проверить: в следующий прогон
-  после старта `gz topic -l` посмотреть `/gazebo/gui` или аналог, и убедиться, что
-  client живой.
-- **Camera rate vs GUI rate** — SIDE/DOWN обе 320×240@15Hz одновременно могут пожирать
-  GPU-бюджет Ogre2. Попробовать временно понизить обе до 10 Hz для теста.
-- **GZ_PARTITION / race** — `MicroXRCEAgent` и `gz sim` стартуют одновременно, иногда
-  gz-client успевает подключиться до полной инициализации scene. Попробовать
-  `sleep 3` между `MicroXRCEAgent` и `make px4_sitl` (сейчас всего sleep 1).
+### Границы
+- **НЕ** трогать `explore_mission.py` — работает для своей задачи.
+- **НЕ** вводить Nav2.
+- Если `home` потерян (TF пропал) — лог `no home, skipping RTH`, hover.
+- Yaw по-прежнему не контролируется.
 
-### 3. Диагностика при следующем запуске
-- Открыть Gazebo GUI вручную через `gz sim -g` с параметром `--verbose=4` (вместо `-g`),
-  смотреть, идут ли render-сообщения.
-- Сравнить `/world/simple_room/pose/info` — приходят ли обновления (они и сейчас
-  приходили, значит server ok).
-- `glxinfo | grep renderer` внутри того же shell что запускает gz sim — проверить,
-  какой именно GL рендерер подхватился.
+### Definition of Done (для следующего таска)
+1. T1/T2/T3 как раньше.
+2. Клик цели в свободной зоне → дрон летит → 2с hover → летит домой по
+   A* (в RViz2 видна новая зелёная линия пути home) → precision-land на
+   ArUco-доке → DISARM.
+3. Клик цели **unreachable** — поведение прежнее (red marker, hover, нет
+   возврата).
+4. Коммит: `goto_mission: RTH + precision land after goal reached`.
 
-### 4. Workaround
-Если GUI всё равно зависает, а сам прогон миссии при этом работает — можно
-временно убрать `gz sim -g` вообще (headless режим) и смотреть только RViz2 +
-camera_viz. Хедлесс-флаг: `HEADLESS=1 make px4_sitl gz_x500_warehouse`.
+### Референс
+- `scripts/explore_mission.py:1011` (`_return_home`) — A* + pure-pursuit
+  до home, уже с obstacle avoidance.
+- `scripts/explore_mission.py:1103+` (`_precision_land`, `_aruco_in_base_link`)
+  — готовый PD-контроллер + descent + NAV_LAND trigger.
 
-## Ключевые файлы
-- `scripts/start_all_explore.sh` — env-переменные для Gazebo render
-- `simulation/models/x500_warehouse/model.sdf` — частоты камер 15 Hz
-- `simulation/worlds/simple_room.sdf` (симлинкован в PX4 Tools/simulation/gz/worlds/)
+---
 
-## Предыдущий DONE (не трогать)
-- 2026-04-15 `ffc72a8`: ArUco precision landing + dock model + map viz + post-LAND fix.
-- 2026-04-14: Collision-free exploration (0 столкновений, 4 goals, RTH ok, map saved).
+## Диагностика / типичные грабли
+
+- **ArUco pose frame** — публикуется в camera_optical_frame, транcформ в
+  `base_link` через `tf_buffer.lookup_transform`. Если нет TF —
+  `_aruco_in_base_link()` вернёт None и precision-land перейдёт в climb+hover.
+- **PX4 offboard refuses to descend below ~0.40м** (anti-bump) — поэтому
+  в `explore_mission.py` trigger NAV_LAND на 0.45м, а не 0.30м.
+- **home не инициализирован** — если TF map→base_link не пришёл до старта
+  планировщика, `self._home = None`. Для goto сценария это важнее, чем для
+  explore: пользователь может кликнуть ДО того как мы увидим свою позицию.
+  Проверить `self._home is not None` перед RTH.
+
+---
+
+## Где смотреть
+
+- `scripts/goto_mission.py` — текущая реализация с A* (HEAD).
+- `scripts/explore_mission.py:1011, 1103+` — эталон RTH + precision-land.
+- `config/explore_viz.rviz` — RViz config с Goto Path + Goto Goal Marker.
+
+---
+
+## История (для контекста, не трогать)
+
+### 2026-04-15 — Goto A* + obstacle avoidance (HEAD)
+- `scripts/goto_mission.py`: A* (inflation=3, unknown_penalty=2.0) +
+  pure-pursuit (lookahead=1.5) + reactive LiDAR avoidance + replan 3с.
+- `nav_msgs/Path` на `/drone/goto/path`, маркер green/red/yellow.
+- `config/explore_viz.rviz`: +Goto Path, +Goto Goal Marker.
+- Проверено в Gazebo simple_room.
+
+### 2026-04-15 — Goto point basic
+- Базовая версия с прямым P-controller, без планирования — замещена.
+
+### 2026-04-15 — Precision-land + auto-disarm (`5fc70e2`)
+- PD-контроллер, continuous descent, NAV_LAND на 0.45м, force-DISARM.
+- Замер: precision-land + disarm = 9.5с.
+
+### 2026-04-15 — Gazebo GUI freeze fix (`e95ca66`)
+- Убраны software-render переменные, WSLg даёт hardware GL.
+
+### 2026-04-15 — ArUco precision landing initial (`ffc72a8`)
+- Симлинк simple_room.sdf, `gt_world_publisher.py`, пост-LAND фикс.
+
+### Раньше
+- Phase 0 pivot: collision-free exploration stack (`3760ee5`, `bb202d2`).
+- Unified sim dashboard (`7b8083b`).
+- Phase D mission launch, KPI/trajectory tooling (`7451b66`).
