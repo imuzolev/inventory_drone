@@ -63,6 +63,7 @@ private:
   double max_velocity_xy_;
   double max_velocity_z_;
   int    watchdog_timeout_ms_;
+  bool   tf_only_;  // When true, only publish TF + status (no offboard/setpoints)
 
   // --- Runtime state ---
   double target_vx_{0.0};

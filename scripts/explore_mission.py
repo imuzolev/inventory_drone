@@ -1,0 +1,1086 @@
+#!/usr/bin/env python3
+"""Frontier-based exploration (Yamauchi 1997) for drone in Gazebo + PX4 + slam_toolbox.
+
+No hardcoded waypoints, no a-priori map knowledge. Decisions are made from
+/map (nav_msgs/OccupancyGrid) and /scan (sensor_msgs/LaserScan) only. Pose
+comes from TF map -> base_link.
+
+Pipeline (planner thread):
+  1. Detect frontiers (free cells adjacent to unknown).
+  2. Cluster them with BFS, drop clusters < min_cluster_cells.
+  3. Score each cluster: size / (euclidean_dist + 1.5).
+  4. Pick best, plan A* (8-connected, inflated occupancy, unknown traversable
+     with x3 cost penalty).
+  5. Smooth path with line-of-sight shortcutting.
+  6. Pure-pursuit follower with proportional obstacle avoidance on /scan.
+  7. Hysteresis: hold goal until reached / unreachable / stuck / much-better.
+  8. After 3 empty cycles -> A* home, save map, hover.
+
+ENU world frame from slam_toolbox; PX4 setpoints in NED:
+    vN = vy_enu, vE = vx_enu, vD = -vz_enu.
+
+v2: Rewritten for safe, slow, collision-free exploration.
+    - Proportional speed scaling from obstacle distance (no binary switch).
+    - Gentle collision recovery (slow back-off, not full-speed escape).
+    - Wide safety sector (±90°).
+    - Larger inflation radius for A* planner.
+    - Longer lookahead for smoother paths.
+"""
+from __future__ import annotations
+
+import argparse
+import heapq
+import math
+import os
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from datetime import datetime
+from typing import List, Optional, Tuple
+
+import numpy as np
+import rclpy
+import tf2_ros
+from nav_msgs.msg import OccupancyGrid
+from rclpy.qos import (
+    DurabilityPolicy,
+    HistoryPolicy,
+    QoSProfile,
+    ReliabilityPolicy,
+)
+from sensor_msgs.msg import LaserScan
+
+from offboard_takeoff_via_twist_mux import OffboardTakeoff
+
+
+def _yaw_from_quat(x: float, y: float, z: float, w: float) -> float:
+    siny = 2.0 * (w * z + x * y)
+    cosy = 1.0 - 2.0 * (y * y + z * z)
+    return math.atan2(siny, cosy)
+
+
+def _normalize_angle(a: float) -> float:
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def _normalize_angle_deg(a: float) -> float:
+    a = a % 360.0
+    if a > 180.0:
+        a -= 360.0
+    return a
+
+
+# ---------------------------------------------------------------------------
+# Grid helpers
+# ---------------------------------------------------------------------------
+
+def inflate_occupancy(grid: np.ndarray, radius_cells: int) -> np.ndarray:
+    """Return uint8 grid: 0=free, 1=occupied (inflated), 2=unknown.
+
+    Original semantics: -1 unknown, 0..49 free, 50..100 occupied.
+    """
+    h, w = grid.shape
+    out = np.zeros((h, w), dtype=np.uint8)
+    out[grid == -1] = 2
+    occ = grid >= 50
+    if radius_cells > 0:
+        from scipy.ndimage import binary_dilation
+        try:
+            struct = np.ones((2 * radius_cells + 1, 2 * radius_cells + 1), dtype=bool)
+            occ = binary_dilation(occ, structure=struct, iterations=1)
+        except Exception:
+            occ_padded = np.pad(occ, radius_cells, mode="constant")
+            acc = np.zeros_like(occ_padded)
+            for dy in range(-radius_cells, radius_cells + 1):
+                for dx in range(-radius_cells, radius_cells + 1):
+                    acc |= np.roll(np.roll(occ_padded, dy, 0), dx, 1)
+            occ = acc[radius_cells:-radius_cells, radius_cells:-radius_cells]
+    out[occ] = 1
+    return out
+
+
+def clear_around(inflated: np.ndarray, cx: int, cy: int, radius: int) -> None:
+    """Clear inflated cells around (cx, cy) — the drone is physically there."""
+    h, w = inflated.shape
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            ny, nx = cy + dy, cx + dx
+            if 0 <= ny < h and 0 <= nx < w and inflated[ny, nx] == 1:
+                inflated[ny, nx] = 0
+
+
+def world_to_grid(x: float, y: float, info) -> Tuple[int, int]:
+    gx = int((x - info.origin.position.x) / info.resolution)
+    gy = int((y - info.origin.position.y) / info.resolution)
+    return gx, gy
+
+
+def grid_to_world(gx: int, gy: int, info) -> Tuple[float, float]:
+    x = info.origin.position.x + (gx + 0.5) * info.resolution
+    y = info.origin.position.y + (gy + 0.5) * info.resolution
+    return x, y
+
+
+def find_frontier_cells(grid: np.ndarray) -> np.ndarray:
+    """Return boolean mask of free cells adjacent to unknown."""
+    free = (grid >= 0) & (grid < 50)
+    unknown = grid == -1
+    h, w = grid.shape
+    pad = np.zeros((h + 2, w + 2), dtype=bool)
+    pad[1:-1, 1:-1] = unknown
+    neigh_unknown = (
+        pad[0:-2, 0:-2] | pad[0:-2, 1:-1] | pad[0:-2, 2:]
+        | pad[1:-1, 0:-2]                   | pad[1:-1, 2:]
+        | pad[2:,   0:-2] | pad[2:,   1:-1] | pad[2:,   2:]
+    )
+    return free & neigh_unknown
+
+
+def cluster_frontiers(mask: np.ndarray, min_size: int) -> List[List[Tuple[int, int]]]:
+    h, w = mask.shape
+    visited = np.zeros_like(mask, dtype=bool)
+    out: List[List[Tuple[int, int]]] = []
+    ys, xs = np.where(mask)
+    for sy, sx in zip(ys.tolist(), xs.tolist()):
+        if visited[sy, sx]:
+            continue
+        q = deque([(sy, sx)])
+        visited[sy, sx] = True
+        comp: List[Tuple[int, int]] = []
+        while q:
+            y, x = q.popleft()
+            comp.append((y, x))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not visited[ny, nx]:
+                        visited[ny, nx] = True
+                        q.append((ny, nx))
+        if len(comp) >= min_size:
+            out.append(comp)
+    return out
+
+
+def bresenham_clear(grid_inflated: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> bool:
+    """Return True if straight line is collision free (1=occupied, 2=unknown both block)."""
+    dx = abs(x1 - x0)
+    dy = abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx - dy
+    x, y = x0, y0
+    h, w = grid_inflated.shape
+    while True:
+        if not (0 <= y < h and 0 <= x < w):
+            return False
+        if grid_inflated[y, x] != 0:  # block on occupied AND unknown
+            return False
+        if x == x1 and y == y1:
+            return True
+        e2 = 2 * err
+        if e2 > -dy:
+            err -= dy
+            x += sx
+        if e2 < dx:
+            err += dx
+            y += sy
+
+
+def astar(
+    inflated: np.ndarray,
+    start: Tuple[int, int],
+    goal: Tuple[int, int],
+    unknown_penalty: float = 5.0,
+    max_iter: int = 200000,
+) -> Optional[List[Tuple[int, int]]]:
+    """A* over grid. inflated: 0 free, 1 occupied, 2 unknown."""
+    h, w = inflated.shape
+    sx, sy = start
+    gx, gy = goal
+    if not (0 <= sx < w and 0 <= sy < h and 0 <= gx < w and 0 <= gy < h):
+        return None
+    if inflated[sy, sx] == 1 or inflated[gy, gx] == 1:
+        return None
+
+    def hcost(x: int, y: int) -> float:
+        return math.hypot(x - gx, y - gy)
+
+    open_h: List[Tuple[float, int, int, int]] = []
+    heapq.heappush(open_h, (hcost(sx, sy), 0, sx, sy))
+    g_score = {(sx, sy): 0.0}
+    came_from: dict = {}
+    it = 0
+    NEIGH = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+    while open_h and it < max_iter:
+        it += 1
+        _, _, cx, cy = heapq.heappop(open_h)
+        if cx == gx and cy == gy:
+            path = [(cx, cy)]
+            while (cx, cy) in came_from:
+                cx, cy = came_from[(cx, cy)]
+                path.append((cx, cy))
+            path.reverse()
+            return path
+        cur_g = g_score.get((cx, cy), float("inf"))
+        if cur_g == float("inf"):
+            continue  # stale entry
+        for dx, dy in NEIGH:
+            nx, ny = cx + dx, cy + dy
+            if not (0 <= nx < w and 0 <= ny < h):
+                continue
+            cell = inflated[ny, nx]
+            if cell == 1:
+                continue
+            step = math.hypot(dx, dy)
+            if cell == 2:
+                step *= unknown_penalty
+            ng = cur_g + step
+            if ng < g_score.get((nx, ny), float("inf")):
+                g_score[(nx, ny)] = ng
+                came_from[(nx, ny)] = (cx, cy)
+                heapq.heappush(open_h, (ng + hcost(nx, ny), it, nx, ny))
+    # Debug: log why A* failed
+    print(f"[A*-debug] failed after {it} iters, visited={len(g_score)}, "
+          f"open={len(open_h)}, start=({sx},{sy}), goal=({gx},{gy}), "
+          f"grid={h}x{w}", flush=True)
+    return None
+
+
+def smooth_path(inflated: np.ndarray, path: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    if len(path) < 3:
+        return path
+    out = [path[0]]
+    i = 0
+    while i < len(path) - 1:
+        j = len(path) - 1
+        while j > i + 1:
+            x0, y0 = path[i]
+            x1, y1 = path[j]
+            if bresenham_clear(inflated, x0, y0, x1, y1):
+                break
+            j -= 1
+        out.append(path[j])
+        i = j
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Mission node
+# ---------------------------------------------------------------------------
+
+class ExploreMission(OffboardTakeoff):
+    def __init__(self, altitude: float, use_sim_time: bool) -> None:
+        super().__init__(
+            target_alt_m=altitude,
+            climb_speed_mps=0.5,
+            settle_sec=8.0,
+            command_period_sec=1.0,
+            command_timeout_sec=30.0,
+            use_bridge=False,
+            cruise_forward_sec=0.0,
+            cruise_speed_mps=0.0,
+            use_sim_time=use_sim_time,
+            exit_after_hover_sec=0.0,
+        )
+        self._altitude = altitude
+
+        # === SPEED PARAMS (slow and safe) ===
+        self._max_speed = 0.25          # max cruise speed (was 0.5)
+        self._min_speed = 0.05          # minimum creep speed near obstacles
+        self._return_speed = 0.20       # speed when returning home
+
+        # === PURE PURSUIT ===
+        self._lookahead = 1.5           # lookahead distance (was 0.8)
+        self._reach_tol = 0.5           # goal reached tolerance
+
+        # === OBSTACLE AVOIDANCE (proportional) ===
+        self._safety_far = 2.0          # beyond this: full speed (was 1.5 — too late)
+        self._safety_near = 0.7         # below this: min speed + strong escape (was 0.5)
+        self._safety_half = math.radians(90.0)  # scan sector ±90°
+
+        # === COLLISION EMERGENCY ===
+        self._collision_range = 0.40    # hard stop + back-off threshold (was 0.25 — no time to react)
+        self._collision_speed = 0.15    # back-off speed (gentle)
+        self._collision_duration = 1.5  # back-off duration (was 1.0 — not enough)
+        self._collision_active_until = 0.0
+        self._collision_vec = (0.0, 0.0)
+
+        # === PLANNER ===
+        self._inflate_cells = 3          # 15cm at 0.05 res — keeps paths away from walls
+        self._min_cluster_cells = 12
+        self._unknown_penalty = 2.0     # A* cost for unknown cells (5.0 was too high)
+
+        # === BLACKLIST ===
+        self._blacklist: List[Tuple[float, float, float]] = []
+        self._blacklist_radius = 0.5    # reduced: 1.0 was too aggressive for small rooms
+        self._blacklist_ttl = 45.0      # reduced: 90s blocked too many frontiers
+        self._min_path_dist = 0.15      # skip frontiers with path < 0.15m (was 0.3 — too aggressive)
+
+        self._lock = threading.Lock()
+        self._cmd_vn = 0.0
+        self._cmd_ve = 0.0
+        self._cmd_vd = 0.0
+        self._exploration_done = False
+
+        self._grid_msg: Optional[OccupancyGrid] = None
+        self._scan: Optional[LaserScan] = None
+        self._pos_x = 0.0
+        self._pos_y = 0.0
+        self._pos_z = 0.0
+        self._yaw = 0.0
+        self._pose_ok = False
+        self._home: Optional[Tuple[float, float, float, float]] = None
+
+        map_qos = QoSProfile(
+            depth=1,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.TRANSIENT_LOCAL,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        scan_qos = QoSProfile(
+            depth=5,
+            reliability=ReliabilityPolicy.BEST_EFFORT,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        self.create_subscription(OccupancyGrid, "/map", self._map_cb, map_qos)
+        self.create_subscription(LaserScan, "/scan", self._scan_cb, scan_qos)
+
+        self._tf_buffer = tf2_ros.Buffer()
+        self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
+        self._tf_timer = self.create_timer(0.1, self._poll_tf)
+
+        os.makedirs("/tmp", exist_ok=True)
+        self._log_fp = open("/tmp/explore_mission.log", "w", buffering=1)
+        self._t_boot = time.monotonic()
+        self._log("explore mission boot (v2 — safe)")
+
+        self._planner_started = False
+        self._planner_thread = threading.Thread(
+            target=self._planner_loop_outer, daemon=True
+        )
+        self._planner_thread.start()
+
+    # ---- logging ----
+    def _log(self, msg: str) -> None:
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}\n"
+        try:
+            self._log_fp.write(line)
+        except Exception:
+            pass
+        try:
+            self.get_logger().info(msg)
+        except Exception:
+            pass
+
+    # ---- subs ----
+    def _map_cb(self, msg: OccupancyGrid) -> None:
+        self._grid_msg = msg
+
+    def _scan_cb(self, msg: LaserScan) -> None:
+        self._scan = msg
+
+    def _poll_tf(self) -> None:
+        for parent, child in (("map", "base_link"), ("odom", "base_link")):
+            try:
+                tr = self._tf_buffer.lookup_transform(parent, child, rclpy.time.Time())
+            except Exception:
+                continue
+            t = tr.transform.translation
+            q = tr.transform.rotation
+            self._pos_x = t.x
+            self._pos_y = t.y
+            self._pos_z = t.z
+            self._yaw = _yaw_from_quat(q.x, q.y, q.z, q.w)
+            if self._home is None and parent == "map":
+                self._home = (t.x, t.y, t.z, self._yaw)
+            self._pose_ok = True
+            return
+
+    # ---- heartbeat override ----
+    def publish_offboard_heartbeat(
+        self, vx: float = 0.0, vy: float = 0.0, vz_ned: float = 0.0
+    ) -> None:
+        if vx == 0.0 and vy == 0.0 and vz_ned == 0.0:
+            with self._lock:
+                vx = self._cmd_vn
+                vy = self._cmd_ve
+                vz_ned = self._cmd_vd
+        super().publish_offboard_heartbeat(vx=vx, vy=vy, vz_ned=vz_ned)
+
+    # ---- obstacle sensing ----
+    def _get_scan_ranges_world(self) -> Optional[List[Tuple[float, float]]]:
+        """Return list of (angle_world, range) for all valid scan rays."""
+        scan = self._scan
+        if scan is None or scan.angle_increment <= 0.0:
+            return None
+        rmin = max(scan.range_min, 0.05)
+        result = []
+        for i, r in enumerate(scan.ranges):
+            if math.isfinite(r) and r >= rmin:
+                angle_body = scan.angle_min + i * scan.angle_increment
+                angle_world = self._yaw + angle_body
+                result.append((angle_world, r))
+        return result
+
+    def _compute_obstacle_velocity(
+        self, desired_vx_enu: float, desired_vy_enu: float
+    ) -> Tuple[float, float, float, bool]:
+        """Apply proportional obstacle avoidance.
+
+        Returns (vx_enu, vy_enu, min_range_in_sector, is_emergency).
+        """
+        scan = self._scan
+        if scan is None or scan.angle_increment <= 0.0:
+            return desired_vx_enu, desired_vy_enu, float("inf"), False
+
+        desired_yaw = math.atan2(desired_vy_enu, desired_vx_enu)
+        desired_speed = math.hypot(desired_vx_enu, desired_vy_enu)
+        if desired_speed < 1e-4:
+            return 0.0, 0.0, float("inf"), False
+
+        rmin_valid = max(scan.range_min, 0.12)  # absolute min (noise floor)
+        ai = scan.angle_increment
+        n = len(scan.ranges)
+
+        # Chassis leg angles (body frame): ±46° and ±134° — filter within ±8°
+        _CHASSIS_ANGLES_DEG = [46.0, -46.0, 134.0, -134.0]
+        _CHASSIS_HALF_DEG = 8.0
+
+        def _is_chassis_ray(angle_body_rad: float, r: float) -> bool:
+            """Filter chassis leg readings: known angles + close range."""
+            if r > 0.35:  # chassis never reads > 0.35m
+                return False
+            deg = math.degrees(angle_body_rad)
+            for ca in _CHASSIS_ANGLES_DEG:
+                if abs(_normalize_angle_deg(deg - ca)) < _CHASSIS_HALF_DEG:
+                    return True
+            return False
+
+        # Find min range in forward sector (±safety_half around desired direction)
+        yaw_rel = _normalize_angle(desired_yaw - self._yaw)
+        lo = yaw_rel - self._safety_half
+        hi = yaw_rel + self._safety_half
+        i_lo = max(0, min(n - 1, int(math.floor((lo - scan.angle_min) / ai))))
+        i_hi = max(0, min(n - 1, int(math.ceil((hi - scan.angle_min) / ai))))
+
+        sector_min = float("inf")
+        closest_angle_body = 0.0
+        for i in range(i_lo, i_hi + 1):
+            r = scan.ranges[i]
+            angle_body = scan.angle_min + i * ai
+            if math.isfinite(r) and r >= rmin_valid and r < sector_min:
+                if not _is_chassis_ray(angle_body, r):
+                    sector_min = r
+                    closest_angle_body = angle_body
+
+        # Emergency collision
+        global_min = float("inf")
+        global_min_angle = 0.0
+        for i in range(n):
+            r = scan.ranges[i]
+            angle_body = scan.angle_min + i * ai
+            if math.isfinite(r) and r >= rmin_valid and r < global_min:
+                if not _is_chassis_ray(angle_body, r):
+                    global_min = r
+                    global_min_angle = angle_body
+
+        if global_min < self._collision_range:
+            return desired_vx_enu, desired_vy_enu, global_min, True
+
+        # Proportional speed scaling based on sector_min
+        if sector_min > self._safety_far:
+            speed_factor = 1.0
+        elif sector_min < self._safety_near:
+            speed_factor = self._min_speed / max(desired_speed, 0.01)
+        else:
+            # Linear interpolation between min_speed and desired_speed
+            t = (sector_min - self._safety_near) / (self._safety_far - self._safety_near)
+            target_speed = self._min_speed + t * (desired_speed - self._min_speed)
+            speed_factor = target_speed / max(desired_speed, 0.01)
+
+        vx = desired_vx_enu * speed_factor
+        vy = desired_vy_enu * speed_factor
+
+        # Add repulsive force when sector_min < safety_far
+        if sector_min < self._safety_far:
+            # Repulsion: push away from closest obstacle — stronger when closer
+            obstacle_world = self._yaw + closest_angle_body
+            t_repulse = 1.0 - max(0.0, (sector_min - self._safety_near) /
+                                   max(self._safety_far - self._safety_near, 0.01))
+            repulse_strength = 0.25 * t_repulse  # was 0.15 — too weak near walls
+            repulse_strength = max(0.0, min(0.25, repulse_strength))
+            vx += -math.cos(obstacle_world) * repulse_strength
+            vy += -math.sin(obstacle_world) * repulse_strength
+
+            # Clamp total speed
+            total = math.hypot(vx, vy)
+            if total > self._max_speed:
+                vx *= self._max_speed / total
+                vy *= self._max_speed / total
+
+        return vx, vy, sector_min, False
+
+    def _trigger_collision_escape(self) -> None:
+        """Find the globally closest obstacle and set escape vector away from it."""
+        scan = self._scan
+        if scan is None or scan.angle_increment <= 0.0:
+            return
+        rmin_valid = max(scan.range_min, 0.12)
+        ai = scan.angle_increment
+        # Chassis angle filter (same as in _compute_obstacle_velocity)
+        _CHASSIS_ANGLES_DEG = [46.0, -46.0, 134.0, -134.0]
+        _CHASSIS_HALF_DEG = 8.0
+        def _is_chassis(angle_rad: float, r: float) -> bool:
+            if r > 0.35:
+                return False
+            deg = math.degrees(angle_rad)
+            for ca in _CHASSIS_ANGLES_DEG:
+                if abs(_normalize_angle_deg(deg - ca)) < _CHASSIS_HALF_DEG:
+                    return True
+            return False
+
+        worst_r = float("inf")
+        worst_angle = 0.0
+        for i, r in enumerate(scan.ranges):
+            angle_body = scan.angle_min + i * ai
+            if math.isfinite(r) and r >= rmin_valid and r < worst_r:
+                if not _is_chassis(angle_body, r):
+                    worst_r = r
+                    worst_angle = angle_body
+        if worst_r >= 100.0:
+            return
+        hit_world = self._yaw + worst_angle
+        # Escape = opposite direction, at gentle collision_speed
+        ex = -math.cos(hit_world) * self._collision_speed
+        ey = -math.sin(hit_world) * self._collision_speed
+        self._collision_active_until = time.monotonic() + self._collision_duration
+        self._collision_vec = (ex, ey)
+        self._log(
+            f"COLLISION r={worst_r:.2f} angle_body={math.degrees(worst_angle):.1f}° "
+            f"angle_world={math.degrees(hit_world):.1f}° "
+            f"→ escape vx={ex:.2f} vy={ey:.2f} for {self._collision_duration:.1f}s"
+        )
+
+    # ---- main planner ----
+    def _planner_loop_outer(self) -> None:
+        try:
+            self._planner_loop()
+        except Exception as e:
+            import traceback
+            tb = traceback.format_exc()
+            print(f"[plan-stderr] FATAL: {e}\n{tb}", file=sys.stderr, flush=True)
+            self._log(f"FATAL in planner: {e}\n{tb}")
+            self._exploration_done = True
+
+    def _wait_for_takeoff(self) -> bool:
+        while rclpy.ok():
+            if self.current_altitude_m() >= self._altitude * 0.85:
+                return True
+            time.sleep(0.2)
+        return False
+
+    def _set_cmd(self, vn: float, ve: float, vd: float) -> None:
+        with self._lock:
+            self._cmd_vn = vn
+            self._cmd_ve = ve
+            self._cmd_vd = vd
+
+    def _alt_vd(self) -> float:
+        err = self._altitude - self.current_altitude_m()
+        vz_up = max(-0.3, min(0.3, 0.4 * err))
+        return -vz_up
+
+    def _planner_loop(self) -> None:
+        self._log("planner waiting for takeoff...")
+        if not self._wait_for_takeoff():
+            return
+        self._log(f"takeoff ok, alt={self.current_altitude_m():.2f}")
+
+        # Wait for map + tf
+        t0 = time.monotonic()
+        while rclpy.ok() and (time.monotonic() - t0) < 30.0:
+            if self._pose_ok and self._grid_msg is not None:
+                break
+            self._set_cmd(0.0, 0.0, self._alt_vd())
+            time.sleep(0.1)
+        if not self._pose_ok or self._grid_msg is None:
+            self._log(f"no pose/map (pose_ok={self._pose_ok} grid={self._grid_msg is not None})")
+            self._exploration_done = True
+            return
+        if self._home is None:
+            self._home = (self._pos_x, self._pos_y, self._pos_z, self._yaw)
+        self._log(f"home=({self._home[0]:.2f},{self._home[1]:.2f}) "
+                  f"pos=({self._pos_x:.2f},{self._pos_y:.2f})")
+
+        # Hold position for 3 seconds to let SLAM stabilize
+        self._log("stabilizing SLAM for 3 seconds...")
+        t_stable = time.monotonic() + 3.0
+        while rclpy.ok() and time.monotonic() < t_stable:
+            self._set_cmd(0.0, 0.0, self._alt_vd())
+            time.sleep(0.1)
+
+        empty_cycles = 0
+        cur_goal: Optional[Tuple[float, float]] = None
+        cur_score = 0.0
+        cur_path_world: List[Tuple[float, float]] = []
+        cur_path_idx = 0
+        cur_goal_t = 0.0
+        last_replan_better_t = 0.0
+        last_progress_t = time.monotonic()
+        last_progress_dist = float("inf")
+        last_log = 0.0
+        last_pose_log = 0.0
+        pose_log_fp = open("/tmp/explore_pose.log", "w", buffering=1)
+        n_goals = 0
+        skip_count = 0
+
+        REPLAN_PERIOD = 3.0      # replan every 3s (was 1.5 — too often)
+        STUCK_TIMEOUT = 20.0     # seconds before declaring stuck (was 15)
+        STUCK_MIN_PROGRESS = 0.3
+        last_plan_t = 0.0
+
+        while rclpy.ok() and not self._exploration_done:
+            t = time.monotonic() - self._t_boot
+            now = time.monotonic()
+
+            if now - last_pose_log >= 1.0:
+                last_pose_log = now
+                pose_log_fp.write(
+                    f"t={t:.1f} x={self._pos_x:.2f} y={self._pos_y:.2f} z={self._pos_z:.2f}\n"
+                )
+
+            grid_msg = self._grid_msg
+            if grid_msg is None:
+                self._set_cmd(0.0, 0.0, self._alt_vd())
+                time.sleep(0.1)
+                continue
+
+            info = grid_msg.info
+            arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(info.height, info.width)
+            inflated = inflate_occupancy(arr, self._inflate_cells)
+
+            need_replan = (now - last_plan_t) > REPLAN_PERIOD
+            if cur_goal is None and (now - last_plan_t) > 1.0:
+                need_replan = True
+
+            best_frontier: Optional[Tuple[float, float, float, int]] = None
+            n_clusters = 0
+            n_frontier_cells = 0
+
+            if need_replan:
+                last_plan_t = now
+                fmask = find_frontier_cells(arr)
+                n_frontier_cells = int(fmask.sum())
+                clusters = cluster_frontiers(fmask, self._min_cluster_cells)
+                n_clusters = len(clusters)
+                self._blacklist = [b for b in self._blacklist if b[2] > now]
+
+                scored = []
+                drone_gx, drone_gy = world_to_grid(self._pos_x, self._pos_y, info)
+                for comp in clusters:
+                    # For large clusters: pick the farthest free cell from drone
+                    # For small clusters: use centroid (original behavior)
+                    if len(comp) > 100:
+                        # Pick frontier cell at ~75th percentile distance from drone
+                        # (not farthest — that lands in unknown corners)
+                        free_cells = [
+                            (yy, xx, (yy - drone_gy) ** 2 + (xx - drone_gx) ** 2)
+                            for (yy, xx) in comp
+                            if inflated[yy, xx] == 0
+                        ]
+                        if not free_cells:
+                            continue
+                        free_cells.sort(key=lambda c: c[2])
+                        pick_idx = min(len(free_cells) - 1, int(len(free_cells) * 0.75))
+                        cy_i, cx_i = free_cells[pick_idx][0], free_cells[pick_idx][1]
+                    else:
+                        ys = np.array([c[0] for c in comp], dtype=np.float64)
+                        xs = np.array([c[1] for c in comp], dtype=np.float64)
+                        cy_i = int(round(float(ys.mean())))
+                        cx_i = int(round(float(xs.mean())))
+                        if not (0 <= cy_i < inflated.shape[0] and 0 <= cx_i < inflated.shape[1]) \
+                                or inflated[cy_i, cx_i] != 0:
+                            best_d = float("inf")
+                            best_cell = None
+                            for (yy, xx) in comp:
+                                if inflated[yy, xx] == 0:
+                                    dd = (yy - cy_i) ** 2 + (xx - cx_i) ** 2
+                                    if dd < best_d:
+                                        best_d = dd
+                                        best_cell = (yy, xx)
+                            if best_cell is None:
+                                continue
+                            cy_i, cx_i = best_cell
+                    wx, wy = grid_to_world(cx_i, cy_i, info)
+                    if any(
+                        math.hypot(wx - bx, wy - by) < self._blacklist_radius
+                        for bx, by, _ in self._blacklist
+                    ):
+                        continue
+                    d = math.hypot(wx - self._pos_x, wy - self._pos_y)
+                    # Penalize very close frontiers (< 0.15m) — not worth the maneuver
+                    if d < 0.15:
+                        continue
+                    score = len(comp) / (d + 2.0)
+                    scored.append((score, len(comp), wx, wy, cx_i, cy_i))
+                scored.sort(reverse=True)
+                if scored:
+                    sc, sz, wx, wy, gx_c, gy_c = scored[0]
+                    best_frontier = (wx, wy, sc, sz)
+                    self._log(f"best frontier: ({wx:.2f},{wy:.2f}) score={sc:.2f} size={sz} n_scored={len(scored)}")
+                else:
+                    self._log(f"no scored frontiers (clusters={n_clusters} frontier_cells={fmask.sum()})")
+
+                # Goal hysteresis logic
+                pick_new = False
+                if cur_goal is None:
+                    pick_new = True
+                else:
+                    dx = cur_goal[0] - self._pos_x
+                    dy = cur_goal[1] - self._pos_y
+                    dist_cur = math.hypot(dx, dy)
+                    if dist_cur < self._reach_tol:
+                        self._log(f"reached goal ({cur_goal[0]:.2f},{cur_goal[1]:.2f})")
+                        # Don't blacklist on reached — the area is explored,
+                        # new frontiers will naturally appear elsewhere
+                        pick_new = True
+                    elif (now - last_progress_t) > STUCK_TIMEOUT and \
+                            (last_progress_dist - dist_cur) < STUCK_MIN_PROGRESS:
+                        self._log(f"stuck @ goal dist={dist_cur:.2f}; blacklisting & replan")
+                        self._blacklist.append(
+                            (cur_goal[0], cur_goal[1], now + self._blacklist_ttl)
+                        )
+                        pick_new = True
+                    elif (
+                        best_frontier is not None
+                        and best_frontier[2] > 2.0 * cur_score
+                        and (now - last_replan_better_t) > 15.0
+                    ):
+                        self._log(f"much better frontier {best_frontier[2]:.2f} > 2*{cur_score:.2f}")
+                        last_replan_better_t = now
+                        pick_new = True
+
+                if pick_new:
+                    if best_frontier is None:
+                        empty_cycles += 1
+                        self._log(f"no valid frontier (empty_cycles={empty_cycles})")
+                        cur_goal = None
+                        cur_path_world = []
+                        if empty_cycles >= 5:
+                            self._log("exploration finished — no frontiers")
+                            break
+                    else:
+                        wx, wy, sc, sz = best_frontier
+                        sx, sy = world_to_grid(self._pos_x, self._pos_y, info)
+                        gxg, gyg = world_to_grid(wx, wy, info)
+                        # Drone is physically at (sx,sy) — clear inflation there
+                        clear_around(inflated, sx, sy, self._inflate_cells + 1)
+                        h, w_g = inflated.shape
+                        s_val = inflated[sy, sx] if (0 <= sy < h and 0 <= sx < w_g) else -99
+                        g_val = inflated[gyg, gxg] if (0 <= gyg < h and 0 <= gxg < w_g) else -99
+                        self._log(f"A* start=({sx},{sy}) val={s_val} goal=({gxg},{gyg}) val={g_val}")
+                        path = astar(inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
+                        if path is None:
+                            # Fallback: retry with no inflation (raw occupancy only)
+                            self._log("A* failed with inflation; retrying with inflate=0")
+                            raw_inflated = inflate_occupancy(arr, 0)
+                            clear_around(raw_inflated, sx, sy, 2)
+                            path = astar(raw_inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
+                        if path is None:
+                            self._log(f"A* failed to ({wx:.2f},{wy:.2f}); blacklisting")
+                            self._blacklist.append((wx, wy, now + self._blacklist_ttl))
+                            cur_goal = None
+                            cur_path_world = []
+                        else:
+                            path = smooth_path(inflated, path)
+                            cur_path_world = [grid_to_world(x, y, info) for x, y in path]
+                            if len(cur_path_world) > 1:
+                                cur_path_world = cur_path_world[1:]
+                            # Skip frontiers that are too close (world distance)
+                            if len(cur_path_world) <= 1:
+                                # Smoothing collapsed path to 1 point — use direct distance
+                                path_dist = math.hypot(wx - self._pos_x, wy - self._pos_y)
+                            else:
+                                path_dist = sum(
+                                    math.hypot(
+                                        cur_path_world[i+1][0] - cur_path_world[i][0],
+                                        cur_path_world[i+1][1] - cur_path_world[i][1],
+                                    )
+                                    for i in range(len(cur_path_world) - 1)
+                                )
+                            if path_dist < self._min_path_dist:
+                                skip_count += 1
+                                self._log(
+                                    f"skip too-close frontier ({wx:.2f},{wy:.2f}) "
+                                    f"path_dist={path_dist:.2f}m < {self._min_path_dist}m "
+                                    f"(skip_count={skip_count})"
+                                )
+                                if skip_count >= 3:
+                                    self._log(f"blacklisting after {skip_count} skips")
+                                    self._blacklist.append((wx, wy, now + self._blacklist_ttl))
+                                    skip_count = 0
+                                cur_goal = None
+                                cur_path_world = []
+                            else:
+                                empty_cycles = 0
+                                skip_count = 0
+                                cur_path_idx = 0
+                                cur_goal = (wx, wy)
+                                cur_score = sc
+                                cur_goal_t = now
+                                last_progress_t = now
+                                last_progress_dist = math.hypot(
+                                    wx - self._pos_x, wy - self._pos_y
+                                )
+                                n_goals += 1
+                                self._log(
+                                    f"NEW GOAL #{n_goals} ({wx:.2f},{wy:.2f}) "
+                                    f"score={sc:.2f} size={sz} pathlen={len(cur_path_world)}"
+                                )
+
+            # ---- collision recovery (overrides everything) ----
+            if now < self._collision_active_until:
+                ex, ey = self._collision_vec
+                # Check if escape direction is also blocked — if so, stop
+                _, _, esc_sector, esc_emerg = self._compute_obstacle_velocity(ex, ey)
+                if esc_emerg or esc_sector < self._collision_range:
+                    # Escape blocked — hover in place instead of pushing into wall
+                    vn = 0.0
+                    ve = 0.0
+                    phase_str = "RECOVERY-HOLD"
+                else:
+                    vn = ey   # ENU→NED
+                    ve = ex
+                    phase_str = "RECOVERY"
+                self._set_cmd(vn, ve, self._alt_vd())
+                if now - last_log >= 1.0:
+                    last_log = now
+                    self._log(
+                        f"t={t:.1f} phase={phase_str} pos=({self._pos_x:.2f},{self._pos_y:.2f}) "
+                        f"vN={vn:.2f} vE={ve:.2f} esc_sector={esc_sector:.2f}"
+                    )
+                time.sleep(0.1)
+                continue
+
+            # ---- pure-pursuit follow with proportional avoidance ----
+            vn = ve = 0.0
+            sector_min = float("inf")
+            is_emergency = False
+
+            if cur_goal is not None and cur_path_world:
+                gx, gy = cur_goal
+                dist_to_goal = math.hypot(gx - self._pos_x, gy - self._pos_y)
+                if dist_to_goal < last_progress_dist - 0.1:
+                    last_progress_dist = dist_to_goal
+                    last_progress_t = now
+
+                # Advance path index
+                while cur_path_idx < len(cur_path_world) - 1:
+                    px, py = cur_path_world[cur_path_idx]
+                    if math.hypot(px - self._pos_x, py - self._pos_y) < self._lookahead:
+                        cur_path_idx += 1
+                    else:
+                        break
+
+                lx, ly = cur_path_world[cur_path_idx]
+                vx_enu = lx - self._pos_x
+                vy_enu = ly - self._pos_y
+                norm = math.hypot(vx_enu, vy_enu)
+                if norm > 1e-3:
+                    # Slow down when approaching goal
+                    approach_speed = self._max_speed
+                    if dist_to_goal < 1.0:
+                        approach_speed = max(self._min_speed,
+                                             self._max_speed * dist_to_goal)
+                    vx_enu = vx_enu / norm * approach_speed
+                    vy_enu = vy_enu / norm * approach_speed
+
+                # Apply proportional obstacle avoidance
+                vx_enu, vy_enu, sector_min, is_emergency = \
+                    self._compute_obstacle_velocity(vx_enu, vy_enu)
+
+                if is_emergency:
+                    # Immediately stop, then set escape vector
+                    self._set_cmd(0.0, 0.0, self._alt_vd())
+                    self._trigger_collision_escape()
+                    self._log(f"collision near goal ({cur_goal[0]:.2f},{cur_goal[1]:.2f}), will replan" if cur_goal else "collision, no goal")
+                    cur_goal = None
+                    cur_path_world = []
+                    last_progress_t = now
+                    time.sleep(0.1)
+                    continue
+
+                # ENU -> NED
+                vn = vy_enu
+                ve = vx_enu
+
+            self._set_cmd(vn, ve, self._alt_vd())
+
+            if now - last_log >= 1.0:
+                last_log = now
+                gstr = (
+                    f"({cur_goal[0]:.2f},{cur_goal[1]:.2f})" if cur_goal else "None"
+                )
+                dstr = (
+                    f"{math.hypot(cur_goal[0]-self._pos_x, cur_goal[1]-self._pos_y):.2f}"
+                    if cur_goal else "-"
+                )
+                self._log(
+                    f"t={t:.1f} phase=EXPLORE pos=({self._pos_x:.2f},{self._pos_y:.2f}) "
+                    f"goal={gstr} dist={dstr} "
+                    f"frontiers={n_frontier_cells} clusters={n_clusters} "
+                    f"path_idx={cur_path_idx}/{len(cur_path_world)} "
+                    f"sector={sector_min:.2f} "
+                    f"vN={vn:.2f} vE={ve:.2f}"
+                )
+
+            time.sleep(0.1)
+
+        self._log("returning home")
+        self._return_home()
+        self._save_map_and_home()
+        self._set_cmd(0.0, 0.0, self._alt_vd())
+        self._exploration_done = True
+
+    def _return_home(self) -> None:
+        if self._home is None:
+            return
+        hx, hy = self._home[0], self._home[1]
+        t_end = time.monotonic() + 120.0
+        self._log(f"RTH to ({hx:.2f},{hy:.2f})")
+        last_log = 0.0
+
+        while rclpy.ok() and time.monotonic() < t_end:
+            now = time.monotonic()
+            dx = hx - self._pos_x
+            dy = hy - self._pos_y
+            dist = math.hypot(dx, dy)
+            if dist < 0.5:
+                self._log(f"home reached, dist={dist:.2f}")
+                # Hover for 3 seconds at home
+                t_hover = time.monotonic() + 3.0
+                while rclpy.ok() and time.monotonic() < t_hover:
+                    self._set_cmd(0.0, 0.0, self._alt_vd())
+                    time.sleep(0.1)
+                break
+
+            # Collision recovery during RTH
+            if now < self._collision_active_until:
+                ex, ey = self._collision_vec
+                _, _, esc_sector, esc_emerg = self._compute_obstacle_velocity(ex, ey)
+                if esc_emerg or esc_sector < self._collision_range:
+                    self._set_cmd(0.0, 0.0, self._alt_vd())
+                else:
+                    self._set_cmd(ey, ex, self._alt_vd())
+                time.sleep(0.1)
+                continue
+
+            # Plan A* to home
+            grid_msg = self._grid_msg
+            path_world: List[Tuple[float, float]] = []
+            if grid_msg is not None:
+                info = grid_msg.info
+                arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(
+                    info.height, info.width
+                )
+                inflated = inflate_occupancy(arr, self._inflate_cells)
+                sx, sy = world_to_grid(self._pos_x, self._pos_y, info)
+                gxg, gyg = world_to_grid(hx, hy, info)
+                clear_around(inflated, sx, sy, self._inflate_cells + 1)
+                clear_around(inflated, gxg, gyg, self._inflate_cells + 1)
+                p = astar(inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
+                if p is not None:
+                    p = smooth_path(inflated, p)
+                    path_world = [grid_to_world(x, y, info) for x, y in p]
+            if not path_world:
+                path_world = [(hx, hy)]
+
+            # Find lookahead point
+            lookahead_pt = path_world[-1]
+            for px, py in path_world:
+                d = math.hypot(px - self._pos_x, py - self._pos_y)
+                if d >= self._lookahead:
+                    lookahead_pt = (px, py)
+                    break
+            lx, ly = lookahead_pt
+            vx_enu = lx - self._pos_x
+            vy_enu = ly - self._pos_y
+            norm = math.hypot(vx_enu, vy_enu)
+            if norm > 1e-3:
+                speed = min(self._return_speed, self._return_speed * dist)
+                speed = max(self._min_speed, speed)
+                vx_enu = vx_enu / norm * speed
+                vy_enu = vy_enu / norm * speed
+
+            # Apply obstacle avoidance during return too
+            vx_enu, vy_enu, sector_min, is_emergency = \
+                self._compute_obstacle_velocity(vx_enu, vy_enu)
+            if is_emergency:
+                self._set_cmd(0.0, 0.0, self._alt_vd())
+                self._trigger_collision_escape()
+                time.sleep(0.1)
+                continue
+
+            vn = vy_enu
+            ve = vx_enu
+            self._set_cmd(vn, ve, self._alt_vd())
+
+            if now - last_log >= 2.0:
+                last_log = now
+                self._log(f"RTH dist={dist:.2f} sector={sector_min:.2f} vN={vn:.2f} vE={ve:.2f}")
+
+            time.sleep(0.1)
+
+        self._set_cmd(0.0, 0.0, self._alt_vd())
+
+    def _save_map_and_home(self) -> None:
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_dir = os.path.join(
+            "/mnt/c/CORTEXIS/Drone_new_method/maps", f"explored_{ts}"
+        )
+        os.makedirs(out_dir, exist_ok=True)
+        map_base = os.path.join(out_dir, "map")
+        self._log(f"map_saver_cli -> {map_base}")
+        try:
+            subprocess.run(
+                [
+                    "ros2", "run", "nav2_map_server", "map_saver_cli",
+                    "-f", map_base,
+                    "--ros-args", "-p", "use_sim_time:=true",
+                ],
+                timeout=20.0,
+            )
+        except Exception as e:
+            self._log(f"map_saver_cli failed: {e}")
+        if self._home is not None:
+            hx, hy, hz, hyaw = self._home
+            with open(os.path.join(out_dir, "home_pose.yaml"), "w") as f:
+                f.write(
+                    "# Home pose (first valid map->base_link TF)\n"
+                    f"x: {hx}\ny: {hy}\nz: {hz}\nyaw: {hyaw}\n"
+                )
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--altitude", type=float, default=1.0)
+    ap.add_argument("--use-sim-time", action="store_true", default=True)
+    args = ap.parse_args()
+
+    rclpy.init(signal_handler_options=rclpy.SignalHandlerOptions.NO)
+    node = ExploreMission(altitude=args.altitude, use_sim_time=args.use_sim_time)
+    try:
+        rc = node.run()
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,151 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="simple_room">
+
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system"           name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system"     name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-sensors-system"           name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-magnetometer-system" name="gz::sim::systems::Magnetometer"/>
+    <plugin filename="gz-sim-air-pressure-system" name="gz::sim::systems::AirPressure"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.4 0.4 0.4</ambient_light>
+        <background_color>0.8 0.8 0.8</background_color>
+        <camera_pose>-9 -9 7 0 0.6 0.785</camera_pose>
+      </plugin>
+      <plugin filename="EntityContextMenuPlugin" name="Entity context menu"/>
+      <plugin filename="GzSceneManager" name="Scene Manager"/>
+      <plugin filename="InteractiveViewControl" name="Interactive view control"/>
+      <plugin filename="CameraTracking" name="Camera Tracking"/>
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui><property type="bool" key="showTitleBar">false</property></gz-gui>
+        <play_pause>true</play_pause><step>true</step>
+        <use_event>true</use_event>
+        <service>/world/simple_room/control</service>
+        <stats_topic>/world/simple_room/stats</stats_topic>
+      </plugin>
+    </gui>
+
+    <!-- Required for NavSat (GPS) -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>47.397742</latitude_deg>
+      <longitude_deg>8.545594</longitude_deg>
+      <elevation>488.0</elevation>
+    </spherical_coordinates>
+
+    <!-- Освещение -->
+    <light name="sun" type="directional">
+      <pose>0 0 10 0 0 0</pose>
+      <cast_shadows>true</cast_shadows>
+      <intensity>1.0</intensity>
+      <direction>0 0.2 -1</direction>
+      <diffuse>0.9 0.9 0.9 1</diffuse>
+      <specular>0.3 0.3 0.3 1</specular>
+    </light>
+    <light name="ambient" type="directional">
+      <pose>0 0 10 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>0.4</intensity>
+      <direction>0 0 -1</direction>
+      <diffuse>0.5 0.5 0.5 1</diffuse>
+    </light>
+
+    <!-- Пол 12x12м -->
+    <model name="floor"><static>true</static>
+      <pose>0 0 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>12 12 0.1</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>12 12 0.1</size></box></geometry>
+          <material><ambient>0.4 0.4 0.4 1</ambient><diffuse>0.5 0.5 0.5 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Потолок 5м -->
+    <model name="ceiling"><static>true</static>
+      <pose>0 0 5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>12 12 0.1</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>12 12 0.1</size></box></geometry>
+          <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.7 0.7 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Стена North (Y=+6) -->
+    <model name="wall_north"><static>true</static>
+      <pose>0 6 2.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>12 0.2 5</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>12 0.2 5</size></box></geometry>
+          <material><ambient>0.7 0.7 0.65 1</ambient><diffuse>0.75 0.75 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Стена South (Y=-6) -->
+    <model name="wall_south"><static>true</static>
+      <pose>0 -6 2.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>12 0.2 5</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>12 0.2 5</size></box></geometry>
+          <material><ambient>0.7 0.7 0.65 1</ambient><diffuse>0.75 0.75 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Стена East (X=+6) -->
+    <model name="wall_east"><static>true</static>
+      <pose>6 0 2.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 12 5</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>0.2 12 5</size></box></geometry>
+          <material><ambient>0.7 0.7 0.65 1</ambient><diffuse>0.75 0.75 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Стена West (X=-6) -->
+    <model name="wall_west"><static>true</static>
+      <pose>-6 0 2.5 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><box><size>0.2 12 5</size></box></geometry></collision>
+        <visual name="vis"><geometry><box><size>0.2 12 5</size></box></geometry>
+          <material><ambient>0.7 0.7 0.65 1</ambient><diffuse>0.75 0.75 0.7 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Шар в центре комнаты, радиус 1м, на полу -->
+    <model name="sphere_obstacle"><static>true</static>
+      <pose>0 0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="col"><geometry><sphere><radius>1.0</radius></sphere></geometry></collision>
+        <visual name="vis"><geometry><sphere><radius>1.0</radius></sphere></geometry>
+          <material><ambient>0.8 0.2 0.2 1</ambient><diffuse>0.9 0.25 0.25 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

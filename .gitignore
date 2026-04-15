@@ -40,3 +40,14 @@ credentials*.json
 # FAST-LIO2 + Livox (scripts/install_fast_lio2.sh — symlinks into src/)
 src/FAST_LIO
 src/livox_ros_driver2
+
+# Mission artefacts (regenerated each run; large)
+recordings/
+maps/
+rosbags/
+/tmp/
+*.mp4
+*.db3
+
+# Mission logs
+/tmp/explore_*.log

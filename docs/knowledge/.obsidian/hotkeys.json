@@ -1,0 +1,7 @@
+{
+  "app:go-back": [{ "modifiers": ["Alt"], "key": "ArrowLeft" }],
+  "app:go-forward": [{ "modifiers": ["Alt"], "key": "ArrowRight" }],
+  "daily-notes": [{ "modifiers": ["Ctrl", "Shift"], "key": "D" }],
+  "graph:open": [{ "modifiers": ["Ctrl", "Shift"], "key": "G" }],
+  "switcher:open": [{ "modifiers": ["Ctrl"], "key": "O" }]
+}

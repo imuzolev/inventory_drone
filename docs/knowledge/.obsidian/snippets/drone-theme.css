@@ -1,0 +1,23 @@
+/* Цветовые акценты для тегов в заметках */
+.tag[href="#loop1"], .tag[href="#loop1"] + .tag-text { color: #e74c3c; }
+.tag[href="#loop2"], .tag[href="#loop2"] + .tag-text { color: #3498db; }
+.tag[href="#loop3"], .tag[href="#loop3"] + .tag-text { color: #2ecc71; }
+.tag[href="#error"], .tag[href="#error"] + .tag-text { color: #e67e22; }
+.tag[href="#decision"], .tag[href="#decision"] + .tag-text { color: #9b59b6; }
+
+/* Blockquote как callout для описаний нод */
+blockquote {
+  border-left: 3px solid var(--interactive-accent);
+  background-color: var(--background-secondary);
+  padding: 8px 16px;
+  border-radius: 4px;
+}
+
+/* Таблицы — компактнее */
+table {
+  font-size: 0.9em;
+}
+
+th {
+  background-color: var(--background-secondary);
+}

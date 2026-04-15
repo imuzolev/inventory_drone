@@ -1,5 +1,69 @@
 # DRONE NEW METHOD — Промежуточные результаты
 
+---
+
+## 2026-04-08 — PX4 OFFBOARD takeoff восстановлен (VIO injection fix)
+
+**Проблема (HANDOFF_2026-04-07.md):** дрон не взлетает в OFFBOARD; стек запускается, но WP0 Takeoff висит на alt=0.03м все 8с, далее WP1 показывает EKF teleport 0.05→5.36м.
+
+**Корневая причина (две беды разом):**
+1. `gt_to_px4_vio.py` использовал wall‑clock для timestamp и для finite‑difference velocity. PX4 SITL работает в lockstep с gz‑sim‑clock — timestamps вне окна → EKF отбрасывает все VIO сообщения.
+2. variances 1e‑3 заставляли EKF переуверенно следовать VIO, конфликтуя с IMU интеграцией (jumps/oscillation). Без VIO PX4 в `simple_room.sdf` вообще не имеет источника позиции (нет GPS lock в помещении): `local_position_invalid=True`, `home_position_invalid=True`, `pre_flight_checks_pass=False` — ARM невозможен.
+
+**Исправлено в `scripts/gt_to_px4_vio.py`:**
+- `use_sim_time=True` — `_now_us()`/`_now_sec()` берут sim‑clock через `rclpy`.
+- Ранний return при `ts_us<=0` (sim clock ещё не пришёл).
+- FD‑velocity по sim‑времени.
+- Реалистичные variances: pos=1e‑4, orient=3e‑4, vel=2.5e‑3.
+
+**Сопутствующие правки:**
+- `scripts/run_all.sh`: `ENABLE_VIO=1` сделан управляемым; `ENABLE_GUI` (default=1) — gz GUI выведен из watchdog (его падение в WSL2 software‑rendering больше не валит стек); цикл ожидания TF — `timeout 10s` × 20 итераций (5s было мало для tf2_echo init ~6.5s).
+- `scripts/check_px4.py` — диагностический snapshot `vehicle_status_v2`/`failsafe_flags`/`vehicle_local_position_v1`/`estimator_status_flags`.
+
+**Результат (3 успешных прогона подряд):**
+- `EstimatorFlags: ev_pos=True ev_yaw=True` — VIO принят PX4 EKF.
+- `LocalPos: xy_valid=True z_valid=True v_xy_valid=True v_z_valid=True`.
+- ARM проходит через force‑arm magic 21196.0; OFFBOARD держится.
+- Mission log: `WP0 Takeoff → WP1 Right1m (alt 0.04→1.24м, +1м east) → WP2 Land (1.24→0.04м) → [DONE]`.
+- **Прямое подтверждение из Gazebo physics** (`gz topic -e /world/simple_room/pose/info`): дрон при capture старте на z=+0.954м, плавный descent до z=+0.037м за 6с, финальная позиция (-3.003, -0.002, 0.037) — ровно `spawn(-4,0)+1м east, ground level`. Стартовая высота `+0.954м` доказывает, что дрон физически был в воздухе (а не виртуально, в EKF).
+
+**Известный косяк (не блокер):** WP0 Takeoff (8с dwell) дрон стоит на земле — PX4 принимает первый position setpoint только после смены WP. Реальный взлёт случается на WP1, где одновременно идёт climb и lateral move. Не критично для миссии, но снижает чёткость траектории. Возможные фиксы: дольше pre‑stream setpoint до ARM; попробовать `goto_setpoint` вместо `trajectory_setpoint`; либо просто пометить WP0 как «pre‑arm settle» и переместить climb в WP1.
+
+**Файлы:**
+- `scripts/gt_to_px4_vio.py` — критичный фикс sim_time + variances.
+- `scripts/run_all.sh` — VIO/GUI флаги, TF wait таймаут.
+- `scripts/check_px4.py` — новый диагностический скрипт.
+
+**Вердикт:** **PASS — PX4 OFFBOARD takeoff/move/land работают через VIO injection.** Следующий шаг: расширить миссию до lawnmower pattern и удалить WP0‑stall (или принять как pre‑arm settle).
+
+---
+
+## 2026-04-04 — Explore Plan: Этап 1 — SLAM инфраструктура
+
+**Что проверялось:** Полный SLAM pipeline — PX4 SITL + Gazebo (simple_room 12×12м) + slam_toolbox → 2D карта.
+
+**Результат:**
+- Дрон взлетел в offboard mode, EKF2 сконвергировал (GPS+mag+baro)
+- slam_toolbox строит 2D occupancy grid, карта растёт при движении: 43×44 → 472×598 ячеек
+- TF цепочка: `map → odom → base_link → lidar_link` — полная, без разрывов
+- Кватернион NED/FRD→ENU/FLU: Roll/Pitch ≈ 0° для hovering дрона (исправлен)
+
+**Исправленные проблемы:**
+1. `px4_bridge_node.cpp` — полная конвертация кватерниона (q_ned2enu ⊗ q_ned ⊗ q_frd2flu)
+2. `simple_room.sdf` — добавлены Magnetometer, AirPressure, NavSat плагины (PX4 preflight fail без них)
+3. `pointcloud_to_laserscan` → `scripts/pc2_to_scan.py` (MessageFilter/TF timing issue в PX4 sim)
+4. Scan frame_id `lidar_link` → `base_link` (slam_toolbox MessageFilter не мог разрешить lidar_link→odom)
+5. `scripts/start_all_explore.sh` — DDS Agent запускается до PX4 (uxrce connection race condition)
+
+**Новые/изменённые файлы:**
+- `scripts/pc2_to_scan.py` — кастомный PointCloud2→LaserScan конвертер
+- `scripts/start_all_explore.sh` — unified simulation launcher
+- `simulation/worlds/simple_room.sdf` — добавлены sensor system плагины
+- `src/control/px4_bridge/src/px4_bridge_node.cpp` — фикс кватерниона
+- `src/bringup/drone_bringup/launch/explore.launch.py` — использует pc2_to_scan.py
+
+**Вердикт:** **PASS — Этап 1 выполнен.** Следующий: **Этап 2 — Explore Mission (lawnmower pattern).**
+
 > Этот файл фиксирует результаты каждого этапа/проверки.
 > Обновляется после завершения фазы, крупной задачи или аудита.
 > Формат: дата → что проверялось → результат → вердикт.

@@ -1,0 +1,66 @@
+# Drone New Method — slam_toolbox configuration
+# Online async SLAM for 2D mapping from LiDAR
+
+slam_toolbox:
+  ros__parameters:
+    # Solver
+    solver_plugin: solver_plugins::CeresSolver
+    ceres_linear_solver: SPARSE_NORMAL_CHOLESKY
+    ceres_preconditioner: SCHUR_JACOBI
+    ceres_trust_strategy: LEVENBERG_MARQUARDT
+    ceres_dogleg_type: TRADITIONAL_DOGLEG
+    ceres_loss_function: None
+
+    # Input
+    odom_frame: odom
+    map_frame: map
+    base_frame: base_link
+    scan_topic: /scan_filtered
+    mode: mapping   # "mapping" for explore, "localization" for navigate
+
+    # Map resolution
+    resolution: 0.05  # 5cm per cell — good for warehouse
+
+    # Scan matching
+    max_laser_range: 15.0
+    minimum_time_interval: 0.3
+    transform_timeout: 0.2
+    tf_buffer_duration: 30.0
+
+    # Scan thresholds for new scan insertion (raised to filter noisy hover scans)
+    minimum_travel_distance: 0.15  # lowered for slow exploration: keep /map updating
+    minimum_travel_heading: 0.15
+
+    # Map update
+    map_update_interval: 2.0  # seconds between /map publishes
+    enable_interactive_mode: false
+
+    # Loop closure
+    do_loop_closing: false  # featureless room → loop closures rotate the whole map
+    loop_match_minimum_chain_size: 3
+    loop_match_maximum_variance_coarse: 3.0
+    loop_match_minimum_response_coarse: 0.35
+    loop_match_minimum_response_fine: 0.45
+
+    # Correlation search (how far to look for loop closures)
+    correlation_search_space_dimension: 0.5
+    correlation_search_space_resolution: 0.01
+    correlation_search_space_smear_deviation: 0.1
+
+    # Loop closure search
+    loop_search_space_dimension: 8.0
+    loop_search_space_resolution: 0.05
+    loop_search_space_smear_deviation: 0.03
+    loop_search_maximum_distance: 12.0
+
+    # Scan matcher
+    distance_variance_penalty: 1.5
+    angle_variance_penalty: 3.0
+    fine_search_angle_offset: 0.00349  # ~0.2°
+    coarse_search_angle_offset: 0.349  # ~20°
+    coarse_angle_resolution: 0.0349    # ~2°
+
+    # Stack size for serialization
+    stack_size_to_use: 40000000
+
+    use_sim_time: true

@@ -1,0 +1,18 @@
+{
+  "interfaceFontSize": 14,
+  "alwaysUpdateLinks": true,
+  "newFileLocation": "folder",
+  "newFileFolderPath": "Inbox",
+  "attachmentFolderPath": "Attachments",
+  "showLineNumber": true,
+  "strictLineBreaks": false,
+  "readableLineLength": true,
+  "defaultViewMode": "source",
+  "livePreview": true,
+  "promptDelete": false,
+  "trashOption": "local",
+  "showFrontmatter": true,
+  "foldHeading": true,
+  "foldIndent": true,
+  "autoConvertHtml": false
+}

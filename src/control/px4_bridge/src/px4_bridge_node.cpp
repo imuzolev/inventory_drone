@@ -20,6 +20,7 @@ Px4Bridge::Px4Bridge(const rclcpp::NodeOptions & options)
   max_velocity_xy_     = declare_parameter("max_velocity_xy", 2.0);
   max_velocity_z_      = declare_parameter("max_velocity_z", 1.0);
   watchdog_timeout_ms_ = declare_parameter("watchdog_timeout_ms", 200);
+  tf_only_             = declare_parameter("tf_only", false);
 
   // QoS — commands in, PX4 best-effort out
   auto cmd_qos = rclcpp::QoS(rclcpp::KeepLast(10))
@@ -79,8 +80,9 @@ Px4Bridge::Px4Bridge(const rclcpp::NodeOptions & options)
 
   RCLCPP_INFO(
     get_logger(),
-    "Px4Bridge started — max_vel_xy=%.1fm/s  max_vel_z=%.1fm/s  watchdog=%dms",
-    max_velocity_xy_, max_velocity_z_, watchdog_timeout_ms_);
+    "Px4Bridge started — max_vel_xy=%.1fm/s  max_vel_z=%.1fm/s  watchdog=%dms  tf_only=%s",
+    max_velocity_xy_, max_velocity_z_, watchdog_timeout_ms_,
+    tf_only_ ? "true" : "false");
 }
 
 // ============================================================
@@ -109,7 +111,7 @@ void Px4Bridge::on_vehicle_odometry(
 {
   geometry_msgs::msg::TransformStamped t;
   t.header.stamp = get_clock()->now();
-  t.header.frame_id = "world";
+  t.header.frame_id = "odom";
   t.child_frame_id = "base_link";
   
   // Позиция NED -> ENU
@@ -117,11 +119,24 @@ void Px4Bridge::on_vehicle_odometry(
   t.transform.translation.y = msg->position[0];
   t.transform.translation.z = -msg->position[2];
   
-  // Кватернион NED/FRD -> ENU/FLU
-  t.transform.rotation.w = msg->q[0];
-  t.transform.rotation.x = msg->q[2];
-  t.transform.rotation.y = msg->q[1];
-  t.transform.rotation.z = -msg->q[3];
+  // Кватернион NED/FRD -> ENU/FLU (полная конвертация)
+  // q_enu_flu = q_ned2enu ⊗ q_ned ⊗ q_frd2flu
+  // q_ned2enu = [0, 1/√2, 1/√2, 0], q_frd2flu = [0, 1, 0, 0]
+  {
+    const double w = msg->q[0], x = msg->q[1],
+                 y = msg->q[2], z = msg->q[3];
+    static const double s = 1.0 / std::sqrt(2.0);
+    double qw = -(w + z) * s;
+    double qx = -(x + y) * s;
+    double qy =  (y - x) * s;
+    double qz =  (z - w) * s;
+    // Нормализуем знак (w >= 0)
+    if (qw < 0.0) { qw = -qw; qx = -qx; qy = -qy; qz = -qz; }
+    t.transform.rotation.w = qw;
+    t.transform.rotation.x = qx;
+    t.transform.rotation.y = qy;
+    t.transform.rotation.z = qz;
+  }
   
   tf_broadcaster_->sendTransform(t);
   
@@ -132,6 +147,12 @@ void Px4Bridge::on_vehicle_odometry(
 
 void Px4Bridge::on_control_timer()
 {
+  // In tf_only mode, skip all offboard/setpoint publishing.
+  // TF and status are still published from on_vehicle_odometry and on_status_timer.
+  if (tf_only_) {
+    return;
+  }
+
   // PX4 requires continuous OffboardControlMode + TrajectorySetpoint streams
   // (both at ≥2 Hz) BEFORE it will accept OFFBOARD + ARM.
   publish_offboard_mode();

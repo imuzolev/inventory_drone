@@ -23,23 +23,20 @@ echo "$WSL_PASSWORD" | sudo -S <команда>   # пароль из перем
 # Сборка (в WSL, корень проекта)
 colcon build --symlink-install
 
-# Терминал 1: симуляция (PX4 + Gazebo + RViz2 дашборд + камеры)
-# Запускает всё одной командой: PX4 SITL, Gazebo, DDS Agent,
-# ros_gz_bridge, static TF, RViz2 (LiDAR + Side Camera + Down Camera).
-# Watchdog: закрытие Gazebo или RViz2 останавливает все процессы.
-bash scripts/launch_sim.sh
+# Терминал 1: симуляция (PX4 + Gazebo + DDS Agent)
+bash scripts/start_all_explore.sh
 
-# Терминал 2: Loop 2 (rack_follower + barcode_scanner + FSM)
+# Терминал 2: SLAM + TF + RViz2
 source /opt/ros/humble/setup.bash && source install/setup.bash
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-ros2 launch drone_bringup loop2.launch.py
+ros2 launch drone_bringup explore.launch.py
 
-# Взлёт и полёт
-python3 scripts/offboard_takeoff_via_twist_mux.py
+# Терминал 3: миссия исследования
+python3 scripts/explore_mission.py --use-sim-time
 
-# Диагностика (всегда перед работой с облаком точек)
-python3 scripts/diag_cloud.py
-python3 scripts/diag_odom.py
+# Диагностика PX4/EKF
+python3 scripts/check_px4.py
+python3 scripts/check_ekf.py
 ```
 
 **ВАЖНО:** всегда `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` перед запуском ROS-нод.
@@ -105,9 +102,10 @@ simulation/
 
 ## Отладка
 
-- Логи ROS: `ros2 topic echo /drone/control/rack_follower/status`
+- Логи ROS: `ros2 topic echo <topic>`
 - Состояние модулей: `/node_name/status` (OK / DEGRADED / FAILED)
-- Диагностика облака: `python3 scripts/diag_cloud.py`
+- PX4 статус: `python3 scripts/check_px4.py`
+- EKF статус: `python3 scripts/check_ekf.py`
 - Длинные логи — делегировать субагенту
 
 ---
