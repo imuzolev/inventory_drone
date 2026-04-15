@@ -9,12 +9,13 @@ PX4_DIR="${HOME}/PX4-Autopilot"
 WORLD_NAME="${1:-simple_room}"
 
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export QT_QPA_PLATFORM=xcb
 export DISPLAY="${DISPLAY:-:0}"
-unset WAYLAND_DISPLAY
-export LIBGL_ALWAYS_SOFTWARE=1
-export GALLIUM_DRIVER=llvmpipe
-export MESA_GL_VERSION_OVERRIDE=4.5
+# Используем WSLg с аппаратным GL (d3d12) — software-render (llvmpipe) не успевал
+# рендерить lidar+2 камеры и GUI замерзал статичной картинкой.
+unset LIBGL_ALWAYS_SOFTWARE
+unset GALLIUM_DRIVER
+unset MESA_GL_VERSION_OVERRIDE
+unset QT_QPA_PLATFORM
 # Make project-local Gazebo models (aruco_dock, x500_warehouse) discoverable
 export GZ_SIM_RESOURCE_PATH="${PROJECT_ROOT}/simulation/models:${PX4_DIR}/Tools/simulation/gz/models:${GZ_SIM_RESOURCE_PATH:-}"
 
