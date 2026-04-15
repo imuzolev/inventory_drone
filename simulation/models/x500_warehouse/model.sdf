@@ -141,5 +141,42 @@
       <child>camera_down_link</child>
     </joint>
 
+    <!-- ============ CHASE Camera (spectator view for presentation) ============ -->
+    <!-- Изометрический вид "из-за плеча": дрон примерно по центру кадра,
+         сцена вокруг как в окне Gazebo. Используется только для визуализации —
+         не участвует в perception / SLAM. -->
+    <link name="camera_chase_link">
+      <pose relative_to="base_link">-3.0 -3.0 2.2 0 0.45 0.7854</pose>
+      <inertial>
+        <mass>0.001</mass>
+        <inertia>
+          <ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz>
+        </inertia>
+      </inertial>
+      <sensor name="camera_chase" type="camera">
+        <gz_frame_id>camera_chase_link</gz_frame_id>
+        <topic>/drone/camera/chase/image_raw</topic>
+        <camera>
+          <horizontal_fov>1.2</horizontal_fov>
+          <image>
+            <width>960</width>
+            <height>540</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>60.0</far>
+          </clip>
+        </camera>
+        <always_on>1</always_on>
+        <update_rate>20</update_rate>
+        <visualize>false</visualize>
+      </sensor>
+    </link>
+    <joint name="camera_chase_joint" type="fixed">
+      <parent>base_link</parent>
+      <child>camera_chase_link</child>
+    </joint>
+
   </model>
 </sdf>
