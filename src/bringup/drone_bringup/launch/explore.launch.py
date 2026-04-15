@@ -56,6 +56,10 @@ def generate_launch_description():
 
     slam_config = os.path.join(project_config, "slam_toolbox_online_async.yaml")
     rviz_config = os.path.join(project_config, "explore_viz.rviz")
+    aruco_config = os.path.join(
+        get_package_share_directory("aruco_detector"),
+        "config", "aruco_detector.yaml",
+    )
 
     # --- Nodes ---
 
@@ -124,6 +128,54 @@ def generate_launch_description():
             "--child-frame-id", "lidar_link",
         ],
     )
+    # Down camera frame: mounted at base_link -0.05 m in Z, optical axis -Z
+    # (in SDF: pose=0 0 -0.05 0 1.5708 0 → pitch +90°). The optical convention
+    # (z forward = +body-down) is handled inside the detector; the TF below is
+    # just the link placement so tf2 can transform poses into base_link.
+    static_tf_camera_down = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="static_tf_base_to_camera_down",
+        arguments=[
+            "--x", "0", "--y", "0", "--z", "-0.05",
+            "--roll", "0", "--pitch", "1.5708", "--yaw", "0",
+            "--frame-id", "base_link",
+            "--child-frame-id", "camera_down_link",
+        ],
+    )
+    # ROS optical frame for the down camera (z forward along view, x right, y down).
+    # Gazebo sensor frame (x forward, y left, z up) → optical: roll=-pi/2, yaw=-pi/2
+    static_tf_camera_down_optical = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="static_tf_camera_down_optical",
+        arguments=[
+            "--x", "0", "--y", "0", "--z", "0",
+            "--roll", "-1.5708", "--pitch", "0", "--yaw", "-1.5708",
+            "--frame-id", "camera_down_link",
+            "--child-frame-id", "camera_down_optical_frame",
+        ],
+    )
+    static_tf_camera_side = Node(
+        package="tf2_ros",
+        executable="static_transform_publisher",
+        name="static_tf_base_to_camera_side",
+        arguments=[
+            "--x", "0", "--y", "0.06", "--z", "-0.04",
+            "--roll", "0", "--pitch", "-0.1", "--yaw", "1.5708",
+            "--frame-id", "base_link",
+            "--child-frame-id", "camera_side_link",
+        ],
+    )
+
+    # ArUco detector — publishes dock marker pose for precision landing
+    aruco_node = Node(
+        package="aruco_detector",
+        executable="aruco_detector_node",
+        name="aruco_detector_node",
+        parameters=[aruco_config],
+        output="screen",
+    )
 
     # 6. RViz2 with explore visualization config
     rviz_node = Node(
@@ -149,6 +201,12 @@ def generate_launch_description():
         condition=None,  # always run; --record honors record_arg via wrapper below
     )
 
+    # 9. camera_viz — single OpenCV window with down + side camera feeds
+    camera_viz_node = ExecuteProcess(
+        cmd=["python3", os.path.join(project_root, "scripts", "camera_viz.py")],
+        output="screen",
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         record_arg,
@@ -156,6 +214,10 @@ def generate_launch_description():
         LogInfo(msg="=== Explore Stack: SLAM mapping mode ==="),
         static_tf_lidar,
         static_tf_lidar_link,
+        static_tf_camera_down,
+        static_tf_camera_down_optical,
+        static_tf_camera_side,
+        aruco_node,
         scan_filter_node,
         slam_toolbox_node,
         gt_tf_node,
@@ -164,4 +226,5 @@ def generate_launch_description():
         rviz_node,
         gt_world_node,
         triptych_node,
+        camera_viz_node,
     ])

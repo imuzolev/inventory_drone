@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <model name="aruco_dock">
+    <static>true</static>
+    <!-- 0.5 x 0.5 m flat marker 1 mm above floor.
+         Uses <plane> (not <box>) — PX4's own arucotag model does the same because
+         plane primitives get clean UV mapping in Gazebo Harmonic / Ogre2; boxes
+         end up with the texture wrapped oddly and often fall back to plain white.
+         PNG kept at model root (not in materials/textures/) for the same reason:
+         <albedo_map> with a subdir silently fails to resolve.
+         Texture is DICT_4X4_50 id=0 with 12.5% white border → inner printed = 0.375 m. -->
+    <pose>0 0 0.001 0 0 0</pose>
+    <link name="link">
+      <visual name="marker_visual">
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.5 0.5</size>
+          </plane>
+        </geometry>
+        <material>
+          <diffuse>1 1 1 1</diffuse>
+          <specular>0.1 0.1 0.1 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>model://aruco_dock/aruco_0.png</albedo_map>
+              <metalness>0.0</metalness>
+              <roughness>1.0</roughness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

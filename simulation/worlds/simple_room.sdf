@@ -136,6 +136,14 @@
       </link>
     </model>
 
+    <!-- ArUco dock marker на точке взлёта (PX4_GZ_MODEL_POSE=3,3,0.2).
+         0.5x0.5 м, приподнят на 1 мм над полом (floor half-thickness = 0.05 → z = 0.051). -->
+    <include>
+      <uri>model://aruco_dock</uri>
+      <name>aruco_dock</name>
+      <pose>3.0 3.0 0.051 0 0 0</pose>
+    </include>
+
     <!-- Шар в центре комнаты, радиус 1м, на полу -->
     <model name="sphere_obstacle"><static>true</static>
       <pose>0 0 1.0 0 0 0</pose>

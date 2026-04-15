@@ -63,6 +63,24 @@ def build_simple_room(ox=0.0, oy=0.0):
     arr.markers.append(box(i, "walls", ox+6, oy,   2.5, 0.2, 12, 5, wall)); i += 1
     arr.markers.append(box(i, "walls", ox-6, oy,   2.5, 0.2, 12, 5, wall)); i += 1
     arr.markers.append(sphere(i, "obstacle", ox, oy, 1.0, 1.0, obstacle)); i += 1
+    # ArUco dock marker at takeoff point (3,3), 0.5x0.5 m flat pad
+    dock = (0.1, 0.9, 0.9, 1.0)  # cyan
+    arr.markers.append(box(i, "aruco_dock", 3.0, 3.0, 0.06, 0.5, 0.5, 0.02, dock)); i += 1
+    # Crosshair ring for visibility from map top-down
+    ring = Marker()
+    ring.header.frame_id = "map"
+    ring.ns = "aruco_dock"
+    ring.id = i; i += 1
+    ring.type = Marker.CYLINDER
+    ring.action = Marker.ADD
+    ring.pose.position.x = 3.0
+    ring.pose.position.y = 3.0
+    ring.pose.position.z = 0.08
+    ring.pose.orientation.w = 1.0
+    ring.scale.x = ring.scale.y = 0.7
+    ring.scale.z = 0.005
+    ring.color.r, ring.color.g, ring.color.b, ring.color.a = 1.0, 0.9, 0.0, 0.8
+    arr.markers.append(ring)
     return arr
 
 

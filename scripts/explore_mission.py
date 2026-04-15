@@ -43,6 +43,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 import rclpy
 import tf2_ros
+from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.qos import (
     DurabilityPolicy,
@@ -51,6 +52,14 @@ from rclpy.qos import (
     ReliabilityPolicy,
 )
 from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Bool
+
+try:
+    from tf2_geometry_msgs import do_transform_pose_stamped as _do_tf_pose
+except ImportError:  # humble: function sometimes at tf2_geometry_msgs.tf2_geometry_msgs
+    from tf2_geometry_msgs.tf2_geometry_msgs import (
+        do_transform_pose_stamped as _do_tf_pose,
+    )
 
 from offboard_takeoff_via_twist_mux import OffboardTakeoff
 
@@ -335,6 +344,21 @@ class ExploreMission(OffboardTakeoff):
         self._pose_ok = False
         self._home: Optional[Tuple[float, float, float, float]] = None
 
+        # === PRECISION LANDING (ArUco dock) ===
+        self._pland_kp = 0.6            # P gain on lateral error (body frame)
+        self._pland_max_lat_v = 0.15    # m/s, cap on lateral correction
+        self._pland_descent_v = 0.15    # m/s, steady descent speed
+        self._pland_descent_v_slow = 0.07  # m/s, slower near the ground
+        self._pland_slow_below_m = 0.5  # switch to slow descent below this AGL
+        self._pland_center_tol = 0.08   # m, lateral tolerance for descending
+        self._pland_final_alt_m = 0.30  # trigger PX4 LAND once below this AGL
+        self._pland_lost_timeout = 2.0  # s, if no marker → climb + hover
+        self._pland_max_duration = 60.0 # s, hard cap
+
+        self._aruco_pose_cam: Optional[PoseStamped] = None
+        self._aruco_last_stamp: float = 0.0
+        self._aruco_detected: bool = False
+
         map_qos = QoSProfile(
             depth=1,
             reliability=ReliabilityPolicy.RELIABLE,
@@ -349,6 +373,22 @@ class ExploreMission(OffboardTakeoff):
         )
         self.create_subscription(OccupancyGrid, "/map", self._map_cb, map_qos)
         self.create_subscription(LaserScan, "/scan", self._scan_cb, scan_qos)
+
+        # ArUco dock marker — used for precision landing at the end of the mission
+        aruco_qos = QoSProfile(
+            depth=5,
+            reliability=ReliabilityPolicy.RELIABLE,
+            durability=DurabilityPolicy.VOLATILE,
+            history=HistoryPolicy.KEEP_LAST,
+        )
+        self.create_subscription(
+            PoseStamped, "/drone/perception/aruco/pose",
+            self._aruco_pose_cb, aruco_qos,
+        )
+        self.create_subscription(
+            Bool, "/drone/perception/aruco/detected",
+            self._aruco_det_cb, aruco_qos,
+        )
 
         self._tf_buffer = tf2_ros.Buffer()
         self._tf_listener = tf2_ros.TransformListener(self._tf_buffer, self)
@@ -383,6 +423,17 @@ class ExploreMission(OffboardTakeoff):
 
     def _scan_cb(self, msg: LaserScan) -> None:
         self._scan = msg
+
+    def _aruco_pose_cb(self, msg: PoseStamped) -> None:
+        self._aruco_pose_cam = msg
+        self._aruco_last_stamp = time.monotonic()
+
+    def _aruco_det_cb(self, msg: Bool) -> None:
+        if not msg.data:
+            self._aruco_detected = False
+            return
+        self._aruco_detected = True
+        self._aruco_last_stamp = time.monotonic()
 
     def _poll_tf(self) -> None:
         for parent, child in (("map", "base_link"), ("odom", "base_link")):
@@ -944,7 +995,12 @@ class ExploreMission(OffboardTakeoff):
         self._log("returning home")
         self._return_home()
         self._save_map_and_home()
-        self._set_cmd(0.0, 0.0, self._alt_vd())
+        # Precision landing on the ArUco dock marker
+        self._precision_land()
+        # After _precision_land() PX4 is in AUTO.LAND (or already on the ground).
+        # Do NOT send _alt_vd() here — it would command a climb back to
+        # self._altitude and fight the LAND, producing chaotic hover above home.
+        self._set_cmd(0.0, 0.0, 0.0)
         self._exploration_done = True
 
     def _return_home(self) -> None:
@@ -1037,6 +1093,114 @@ class ExploreMission(OffboardTakeoff):
             time.sleep(0.1)
 
         self._set_cmd(0.0, 0.0, self._alt_vd())
+
+    # ------------------------------------------------------------------
+    # Precision landing (ArUco dock marker)
+    # ------------------------------------------------------------------
+    def _aruco_in_base_link(self) -> Optional[Tuple[float, float, float]]:
+        """Transform the latest ArUco pose into base_link.
+
+        Returns (ex, ey, ez): marker position in base_link (ENU/FLU body frame).
+          ex > 0 -> marker in front of the drone (needs vN forward),
+          ey > 0 -> marker to the left of the drone (needs vE = -ey? depends on yaw),
+          ez < 0 -> marker below the drone (expected).
+        Returns None if transform unavailable / marker stale.
+        """
+        pose = self._aruco_pose_cam
+        if pose is None:
+            return None
+        try:
+            tr = self._tf_buffer.lookup_transform(
+                "base_link", pose.header.frame_id, rclpy.time.Time()
+            )
+        except Exception:
+            return None
+        try:
+            out = _do_tf_pose(pose, tr)
+        except Exception:
+            return None
+        return (
+            float(out.pose.position.x),
+            float(out.pose.position.y),
+            float(out.pose.position.z),
+        )
+
+    def _precision_land(self) -> None:
+        """Descend over the ArUco dock, then hand off to PX4 LAND."""
+        self._log("precision-land: searching for ArUco dock")
+        t_start = time.monotonic()
+        last_log = 0.0
+        saw_marker_at_least_once = False
+
+        while rclpy.ok() and (time.monotonic() - t_start) < self._pland_max_duration:
+            now = time.monotonic()
+            fresh = (now - self._aruco_last_stamp) < self._pland_lost_timeout
+            marker = self._aruco_in_base_link() if fresh and self._aruco_detected else None
+
+            if marker is None:
+                # No recent detection — gentle hover, keep altitude, wait for detector.
+                self._set_cmd(0.0, 0.0, self._alt_vd())
+                if not saw_marker_at_least_once and (now - t_start) > 10.0:
+                    self._log("precision-land: no marker after 10s → plain LAND")
+                    break
+                time.sleep(0.1)
+                continue
+
+            saw_marker_at_least_once = True
+            ex, ey, ez = marker  # body-frame position of marker
+            agl = -ez if ez < 0 else self.current_altitude_m()
+            lat_err = math.hypot(ex, ey)
+
+            # Lateral correction (body frame) → P-controller, capped
+            vx_body = max(-self._pland_max_lat_v,
+                          min(self._pland_max_lat_v, self._pland_kp * ex))
+            vy_body = max(-self._pland_max_lat_v,
+                          min(self._pland_max_lat_v, self._pland_kp * ey))
+
+            # body FLU → world ENU using current yaw
+            cy = math.cos(self._yaw)
+            sy = math.sin(self._yaw)
+            vx_enu = cy * vx_body - sy * vy_body
+            vy_enu = sy * vx_body + cy * vy_body
+            vn = vy_enu
+            ve = vx_enu
+
+            # Vertical: descend only when reasonably centred
+            if lat_err < self._pland_center_tol:
+                descent = (self._pland_descent_v_slow
+                           if agl < self._pland_slow_below_m
+                           else self._pland_descent_v)
+                vd = descent  # NED: down is positive
+            else:
+                vd = 0.0  # hold altitude while centring
+
+            self._set_cmd(vn, ve, vd)
+
+            if agl <= self._pland_final_alt_m and lat_err < self._pland_center_tol:
+                self._log(f"precision-land: {agl:.2f}m AGL, lat={lat_err*100:.1f}cm → LAND")
+                break
+
+            if now - last_log >= 1.0:
+                last_log = now
+                self._log(
+                    f"pland agl={agl:.2f} lat={lat_err*100:.1f}cm "
+                    f"body=({ex:+.2f},{ey:+.2f}) vN={vn:+.2f} vE={ve:+.2f} vD={vd:+.2f}"
+                )
+            time.sleep(0.1)
+
+        # Hand off to PX4 LAND command (VEHICLE_CMD_NAV_LAND = 21)
+        self._set_cmd(0.0, 0.0, 0.0)
+        try:
+            from px4_msgs.msg import VehicleCommand  # type: ignore
+            self._log("precision-land: sending PX4 VEHICLE_CMD_NAV_LAND")
+            self.send_vehicle_command(VehicleCommand.VEHICLE_CMD_NAV_LAND)
+        except Exception as e:
+            self._log(f"precision-land: NAV_LAND failed ({e}); descending via vd")
+            t_end = time.monotonic() + 8.0
+            while rclpy.ok() and time.monotonic() < t_end:
+                self._set_cmd(0.0, 0.0, 0.4)
+                time.sleep(0.1)
+        self._set_cmd(0.0, 0.0, 0.0)
 
     def _save_map_and_home(self) -> None:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")

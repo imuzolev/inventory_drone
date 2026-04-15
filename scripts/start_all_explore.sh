@@ -15,6 +15,8 @@ unset WAYLAND_DISPLAY
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
 export MESA_GL_VERSION_OVERRIDE=4.5
+# Make project-local Gazebo models (aruco_dock, x500_warehouse) discoverable
+export GZ_SIM_RESOURCE_PATH="${PROJECT_ROOT}/simulation/models:${PX4_DIR}/Tools/simulation/gz/models:${GZ_SIM_RESOURCE_PATH:-}"
 
 source /opt/ros/humble/setup.bash
 source "${PROJECT_ROOT}/install/setup.bash" 2>/dev/null || true
@@ -79,11 +81,15 @@ for i in $(seq 1 90); do
 done
 sleep 5
 
-# Step 3: ros_gz_bridge
-echo "[3/3] Starting ros_gz_bridge (LiDAR PointCloud2 + LaserScan + clock)..."
+# Step 3: ros_gz_bridge (LiDAR + cameras + clock)
+echo "[3/3] Starting ros_gz_bridge (LiDAR + cameras + clock)..."
 ros2 run ros_gz_bridge parameter_bridge \
     /drone/perception/lidar/raw/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked \
     /drone/perception/lidar/raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
+    /drone/camera/down/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+    /drone/camera/down/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
+    /drone/camera/side/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+    /drone/camera/side/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
     /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
     --ros-args -r /drone/perception/lidar/raw:=/scan > /tmp/bridge.log 2>&1 &
 BRIDGE_PID=$!

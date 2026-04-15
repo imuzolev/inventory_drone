@@ -1,0 +1,17 @@
+aruco_detector_node:
+  ros__parameters:
+    # DICT_4X4_50 = 0 in OpenCV cv2.aruco enum.
+    dictionary_id: 0
+    # Target marker id (placed on the dock tile).
+    target_id: 0
+    # Side length in metres of the PRINTED inner square (without white border).
+    # aruco_dock tile is 0.5 m with 12.5% border -> inner 0.375 m.
+    marker_size_m: 0.375
+    image_topic: "/drone/camera/down/image_raw"
+    info_topic: "/drone/camera/down/camera_info"
+    # Output frame for the published pose (must match detected frame link).
+    camera_frame: "camera_down_optical_frame"
+    # Publish rate cap (Hz); 0 = every frame.
+    publish_rate_hz: 0.0
+    # Use simulation time (required when running with Gazebo).
+    use_sim_time: true
