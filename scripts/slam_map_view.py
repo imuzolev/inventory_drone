@@ -2,11 +2,12 @@
 """SLAM map view — renders OccupancyGrid + LaserScan + drone pose as an image.
 
 Publishes sensor_msgs/Image on /drone/slam_map_view for the presentation viewer.
-White = free, dark gray = unknown, black = occupied, green = LiDAR hits.
+Dark fog-of-war for unexplored areas, light for explored, black for obstacles.
 """
 from __future__ import annotations
 
 import math
+import os
 
 import cv2
 import numpy as np
@@ -32,15 +33,20 @@ OUT_SIZE = 600            # output image size (square)
 VIEW_RANGE = 8.0          # metres around drone to render
 PX_PER_M = OUT_SIZE / (2 * VIEW_RANGE)  # pixels per metre
 
+# Drone icon
+ICON_PATH = os.path.join(
+    os.path.dirname(__file__), os.pardir,
+    "simulation", "models", "drone_icon", "drone_icon.png",
+)
+ICON_SIZE_M = 1.0  # icon size on map in metres
+
 # Colours (BGR)
-C_UNKNOWN  = (82, 92, 78)
-C_FREE     = (235, 235, 235)
-C_OCCUPIED = (0, 0, 0)
-C_LIDAR    = (0, 255, 120)
-C_LIDAR_RAY = (190, 230, 190)   # light green for ray lines
+C_UNKNOWN  = (35, 32, 28)        # dark fog-of-war
+C_FREE     = (235, 235, 230)     # explored free space
+C_OCCUPIED = (15, 15, 15)        # walls/obstacles
+C_LIDAR    = (0, 220, 100)       # LiDAR hit dots
 C_PATH     = (255, 200, 0)
 C_GOAL     = (0, 220, 255)
-C_DRONE    = (0, 100, 255)
 C_TRAIL    = (100, 80, 40)
 C_GRID     = (50, 50, 50)
 
@@ -49,6 +55,73 @@ def _quat_to_yaw(q) -> float:
     siny = 2.0 * (q.w * q.z + q.x * q.y)
     cosy = 1.0 - 2.0 * (q.y * q.y + q.z * q.z)
     return math.atan2(siny, cosy)
+
+
+def _load_drone_icon(size_px: int) -> tuple[np.ndarray, np.ndarray]:
+    """Load the drone icon PNG and return (bgr, alpha) resized to size_px."""
+    path = os.path.normpath(ICON_PATH)
+    raw = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if raw is None:
+        # Fallback: simple circle
+        icon = np.zeros((size_px, size_px, 3), dtype=np.uint8)
+        c = size_px // 2
+        r = size_px // 3
+        cv2.circle(icon, (c, c), r, (0, 0, 220), -1)
+        alpha = np.zeros((size_px, size_px), dtype=np.uint8)
+        cv2.circle(alpha, (c, c), r, 255, -1)
+        return icon, alpha
+
+    if raw.shape[2] == 4:
+        bgr = raw[:, :, :3]
+        alpha = raw[:, :, 3]
+    else:
+        bgr = raw
+        alpha = np.full(raw.shape[:2], 255, dtype=np.uint8)
+
+    # White background -> transparent
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    _, white_mask = cv2.threshold(gray, 200, 255, cv2.THRESH_BINARY)
+    alpha[white_mask == 255] = 0
+
+    bgr = cv2.resize(bgr, (size_px, size_px), interpolation=cv2.INTER_AREA)
+    alpha = cv2.resize(alpha, (size_px, size_px), interpolation=cv2.INTER_AREA)
+    return bgr, alpha
+
+
+def _overlay_icon(
+    canvas: np.ndarray,
+    icon_bgr: np.ndarray, icon_alpha: np.ndarray,
+    cx: int, cy: int, yaw_rad: float,
+) -> None:
+    """Paste rotated drone icon onto canvas at (cx, cy)."""
+    sz = icon_bgr.shape[0]
+    M = cv2.getRotationMatrix2D((sz / 2, sz / 2), math.degrees(yaw_rad), 1.0)
+    rot_bgr = cv2.warpAffine(icon_bgr, M, (sz, sz), borderValue=(0, 0, 0))
+    rot_alpha = cv2.warpAffine(icon_alpha, M, (sz, sz), borderValue=0)
+
+    half = sz // 2
+    x1, y1 = cx - half, cy - half
+    x2, y2 = x1 + sz, y1 + sz
+
+    h, w = canvas.shape[:2]
+    sx1 = max(0, -x1)
+    sy1 = max(0, -y1)
+    sx2 = sz - max(0, x2 - w)
+    sy2 = sz - max(0, y2 - h)
+    dx1 = max(0, x1)
+    dy1 = max(0, y1)
+    dx2 = min(w, x2)
+    dy2 = min(h, y2)
+
+    if dx1 >= dx2 or dy1 >= dy2:
+        return
+
+    roi = canvas[dy1:dy2, dx1:dx2]
+    src = rot_bgr[sy1:sy2, sx1:sx2]
+    a = rot_alpha[sy1:sy2, sx1:sx2].astype(np.float32) / 255.0
+    a3 = np.stack([a, a, a], axis=-1)
+    blended = (src.astype(np.float32) * a3 + roi.astype(np.float32) * (1 - a3))
+    canvas[dy1:dy2, dx1:dx2] = blended.astype(np.uint8)
 
 
 class SlamMapView(Node):
@@ -67,6 +140,10 @@ class SlamMapView(Node):
         # Trail
         self._trail: list[tuple[float, float]] = []
         self._max_trail = 800
+
+        # Drone icon
+        icon_px = max(1, int(ICON_SIZE_M * PX_PER_M))
+        self._icon_bgr, self._icon_alpha = _load_drone_icon(icon_px)
 
         # --- Subscribers ---
         map_qos = QoSProfile(
@@ -212,21 +289,10 @@ class SlamMapView(Node):
         if has_pose and self._scan is not None:
             self._render_scan(frame, dx, dy, yaw, vx, vy)
 
-        # --- Drone marker ---
+        # --- Drone icon ---
         if has_pose:
             cx, cy = self._w2px(dx, dy, vx, vy)
-            # Triangle pointing in yaw direction
-            sz = 10
-            tip_x = int(cx + sz * 1.5 * math.cos(-yaw + math.pi / 2))
-            tip_y = int(cy - sz * 1.5 * math.sin(-yaw + math.pi / 2))
-            left_x = int(cx + sz * math.cos(-yaw + math.pi / 2 + 2.4))
-            left_y = int(cy - sz * math.sin(-yaw + math.pi / 2 + 2.4))
-            right_x = int(cx + sz * math.cos(-yaw + math.pi / 2 - 2.4))
-            right_y = int(cy - sz * math.sin(-yaw + math.pi / 2 - 2.4))
-            pts = np.array([[tip_x, tip_y], [left_x, left_y],
-                            [right_x, right_y]], dtype=np.int32)
-            cv2.fillPoly(frame, [pts], C_DRONE)
-            cv2.polylines(frame, [pts], True, (255, 255, 255), 1, cv2.LINE_AA)
+            _overlay_icon(frame, self._icon_bgr, self._icon_alpha, cx, cy, yaw)
 
         # --- Label ---
         cv2.putText(
@@ -315,21 +381,19 @@ class SlamMapView(Node):
         self, frame: np.ndarray, dx: float, dy: float, yaw: float,
         vx: float, vy: float,
     ) -> None:
-        """Draw LiDAR rays (lines from drone to hit point) on the frame."""
+        """Draw LiDAR hit points as small dots (no rays)."""
         scan = self._scan
         if scan is None:
             return
 
-        cx, cy = self._w2px(dx, dy, vx, vy)
         angle = scan.angle_min
         for r in scan.ranges:
             if scan.range_min < r < scan.range_max:
-                # Scan frame -> map frame
                 wx = dx + r * math.cos(yaw + angle)
                 wy = dy + r * math.sin(yaw + angle)
                 px, py = self._w2px(wx, wy, vx, vy)
                 if self._in_bounds(px, py):
-                    cv2.line(frame, (cx, cy), (px, py), C_LIDAR_RAY, 1, cv2.LINE_AA)
+                    cv2.circle(frame, (px, py), 2, C_LIDAR, -1, cv2.LINE_AA)
             angle += scan.angle_increment
 
 
