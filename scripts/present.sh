@@ -26,7 +26,7 @@ export DISPLAY="${DISPLAY:-:0}"
 # === 1. Full cleanup ==========================================================
 echo "=== Cleanup: killing any existing stack ==="
 pkill -9 -f 'px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge' 2>/dev/null || true
-pkill -9 -f 'slam_toolbox|rviz2|triptych_viz|camera_viz'                    2>/dev/null || true
+pkill -9 -f 'slam_toolbox|rviz2|triptych_viz|camera_viz|presentation_viewer' 2>/dev/null || true
 pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view' 2>/dev/null || true
 rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null || true
 sleep 2
@@ -37,14 +37,19 @@ cleanup() {
     echo "=== Presentation stop ==="
     for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     sleep 0.5
-    pkill -9 -f 'gz sim|px4_sitl|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2' 2>/dev/null || true
-    pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|aruco_detector_node|drone_icon_marker|known_map_view' 2>/dev/null || true
+    pkill -9 -f 'gz sim|px4_sitl|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|presentation_viewer' 2>/dev/null || true
+    pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|aruco_detector_node|drone_icon_marker|known_map_view|slam_map_view' 2>/dev/null || true
     exit 0
 }
 trap cleanup INT TERM EXIT
 
 # === 2. Start sim (PX4 + Gazebo server + DDS + bridge) ========================
-echo "=== Starting simulation (world: ${WORLD_NAME}) ==="
+# HEADLESS=1 tells PX4 build system not to launch `gz sim -g` (GUI client).
+# The server `gz sim -s` still renders camera sensors via WSLg.
+# This replaces the old GUI killer loop that pkill'd `gz sim -g` every 0.5s —
+# that loop was starving the chase camera of rendering budget.
+export HEADLESS=1
+echo "=== Starting simulation (world: ${WORLD_NAME}, headless) ==="
 bash "${PROJECT_ROOT}/scripts/start_all_explore.sh" "${WORLD_NAME}" \
     > /tmp/present_sim.log 2>&1 &
 SIM_PID=$!
@@ -65,56 +70,46 @@ for i in $(seq 1 90); do
     sleep 2
 done
 
-# === 4. Kill Gazebo GUI (hide the gz window) ==================================
-# `gz sim -g` is a separate process from `gz sim -s`; killing GUI keeps the
-# server/physics running. PX4 Makefile иногда стартует GUI с задержкой —
-# kill-loop на 12 секунд гарантированно ловит и режет его.
-echo "  Hiding Gazebo GUI..."
-(
-    for _ in $(seq 1 24); do
-        pkill -9 -f '^gz sim -g' 2>/dev/null || true
-        sleep 0.5
-    done
-) &
-GUI_KILLER_PID=$!
-PIDS+=("$GUI_KILLER_PID")
-
-# === 5. Start slim SLAM stack (no visualisation nodes) ========================
+# === 4. Start slim SLAM stack (no visualisation nodes) ========================
 echo "=== Starting SLAM stack (presentation.launch.py) ==="
 ros2 launch "${LAUNCH_PY}" > /tmp/present_slam.log 2>&1 &
 SLAM_PID=$!
 PIDS+=("$SLAM_PID")
 sleep 5
 
-# === 6. Start presentation RViz2 ==============================================
-echo "=== Launching presentation RViz2 ==="
-# WSLg workaround для зависания Qt event loop в RViz2:
-#   GLSL-линк Map display ('active samplers with a different type refer to the
-#   same texture image unit') вешал Ogre render loop на mesa/WSLg — курсор
-#   становился "wait", окно не реагировало на клики.
-# Решение: software GL (llvmpipe) только для RViz2. Чуть медленнее рендер,
-# но стабильно, и Ogre не падает на indexed_8bit_image.vert/frag.
-# Gazebo GUI/сервер рендерятся отдельно и не затрагиваются.
-env LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 \
-    ros2 run rviz2 rviz2 -d "${RVIZ_CFG}" --ros-args -p use_sim_time:=true \
-    > /tmp/present_rviz.log 2>&1 &
-RVIZ_PID=$!
-PIDS+=("$RVIZ_PID")
+# === 5. Start presentation viewer =============================================
+echo "=== Launching presentation viewer ==="
+# Python OpenCV viewer replaces RViz2 for presentation mode:
+#   • 2x2 grid: Gazebo Scene | Known Map / Camera Down | Camera Left
+#   • Click on Known Map → navigate drone (publishes /clicked_point)
+#   • R key → RTH (publishes /drone/goto/rth)
+#   • No GLSL crashes, no dock layout issues
+python3 "${PROJECT_ROOT}/scripts/presentation_viewer.py" \
+    --use-sim-time \
+    > /tmp/present_viewer.log 2>&1 &
+VIEWER_PID=$!
+PIDS+=("$VIEWER_PID")
 
 echo ""
 echo "=== Presentation mode is live ==="
-echo "  Sim log   : /tmp/present_sim.log"
-echo "  SLAM log  : /tmp/present_slam.log"
-echo "  RViz log  : /tmp/present_rviz.log"
+echo "  Sim log    : /tmp/present_sim.log"
+echo "  SLAM log   : /tmp/present_slam.log"
+echo "  Viewer log : /tmp/present_viewer.log"
+echo ""
+echo "Управление (в окне viewer):"
+echo "  Click на Known Map (правый верхний) — лететь в точку"
+echo "  R — вернуться на док (RTH)"
+echo "  F — fullscreen/window"
+echo "  ESC — выход"
 echo ""
 echo "В другом терминале — миссия:"
 echo "  python3 ${PROJECT_ROOT}/scripts/goto_mission.py --use-sim-time"
 echo ""
 echo "Ctrl+C чтобы остановить все процессы."
 
-# Watchdog — если RViz2 закрыли, погасить всё
-while kill -0 "$RVIZ_PID" 2>/dev/null; do
+# Watchdog — если viewer закрыли, погасить всё
+while kill -0 "$VIEWER_PID" 2>/dev/null; do
     sleep 2
 done
-echo "RViz2 closed — shutting down stack."
+echo "Viewer closed — shutting down stack."
 cleanup

@@ -41,7 +41,7 @@ cleanup() {
     sleep 2
     kill -KILL "${PRESENT_PID}"    2>/dev/null || true
     # Backup: present.sh trap might not catch everything — hit the full list.
-    pkill -9 -f 'px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector|drone_icon_marker|goto_mission|known_map_view|make px4_sitl|px4_sitl_default/bin/px4' 2>/dev/null || true
+    pkill -9 -f 'px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|presentation_viewer|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector|drone_icon_marker|goto_mission|known_map_view|make px4_sitl|px4_sitl_default/bin/px4' 2>/dev/null || true
     rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null || true
     exit 0
 }

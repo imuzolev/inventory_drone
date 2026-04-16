@@ -42,7 +42,7 @@ pkill -9 -f parameter_bridge 2>/dev/null || true
 pkill -9 -f slam_toolbox 2>/dev/null || true
 pkill -9 -f gt_to 2>/dev/null || true
 pkill -9 -f triptych 2>/dev/null || true
-pkill -9 -f rviz2 2>/dev/null || true
+pkill -9 -f 'rviz2|presentation_viewer' 2>/dev/null || true
 pkill -9 -f twist_mux 2>/dev/null || true
 pkill -9 -f explore_mission 2>/dev/null || true
 pkill -9 -f scan_level 2>/dev/null || true
@@ -61,7 +61,7 @@ sleep 1
 echo "[2/5] Starting PX4 SITL + Gazebo (world: ${WORLD})..."
 export PX4_GZ_WORLD="${WORLD}"
 if [ "$WORLD" = "simple_room" ]; then
-    export PX4_GZ_MODEL_POSE="3,3,0.2,0,0,0"
+    export PX4_GZ_MODEL_POSE="3,3,0.2,0,0,3.14159"
 else
     export PX4_GZ_MODEL_POSE="-9,0,0.2,0,0,0"
 fi

@@ -130,6 +130,11 @@ def generate_launch_description():
         output="screen",
     )
 
+    slam_map_view_node = ExecuteProcess(
+        cmd=["python3", os.path.join(project_root, "scripts", "slam_map_view.py")],
+        output="screen",
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         set_sim_time,
@@ -146,4 +151,5 @@ def generate_launch_description():
         gt_vio_node,
         twist_mux_launch,
         known_map_view_node,
+        slam_map_view_node,
     ])

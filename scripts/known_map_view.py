@@ -121,7 +121,6 @@ def build_static_map() -> np.ndarray:
     draw_circle(img, 0, 0, 0.4, C_PILLAR)                  # center
     draw_circle(img, 0, 0, 0.42, C_STRIPE_O)               # band (drawn as ring)
     draw_circle(img, 0, 0, 0.35, C_PILLAR)                 # fill centre back
-    draw_circle(img, 3.5, 4.0, 0.3, C_PILLAR)              # NE
 
     # Crates — group 1 (SE, brown)
     draw_rotated_rect(img, 3.5, -3.0, 1.0, 0.8, 0.15, C_CRATE_B)

@@ -58,7 +58,8 @@ echo "[2/3] Starting PX4 SITL + Gazebo (world: ${WORLD_NAME})..."
 export PX4_GZ_WORLD="${WORLD_NAME}"
 if [ "$WORLD_NAME" = "simple_room" ]; then
     # Старт в углу комнаты, далеко от collision-сферы R=1м в (0,0,1)
-    export PX4_GZ_MODEL_POSE="3,3,0.2,0,0,0"
+    # yaw=π (180°) — дрон развёрнут лицом к центру комнаты
+    export PX4_GZ_MODEL_POSE="3,3,0.2,0,0,3.14159"
 else
     export PX4_GZ_MODEL_POSE="-9,0,0.2,0,0,0"
 fi
