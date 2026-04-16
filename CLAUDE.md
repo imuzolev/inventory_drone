@@ -23,16 +23,21 @@ echo "$WSL_PASSWORD" | sudo -S <команда>   # пароль из перем
 # Сборка (в WSL, корень проекта)
 colcon build --symlink-install
 
-# Терминал 1: симуляция (PX4 + Gazebo + DDS Agent)
-bash scripts/start_all_explore.sh
+# === Основной запуск (для демо и разработки) ===
+# Один fullscreen RViz2 (Gazebo Scene + Camera Down + Camera Side + SLAM 3D).
+# Никакого Gazebo GUI / triptych_viz / camera_viz / дефолтного RViz2.
+bash scripts/run_explore.sh [world]   # исследование + карта (Yamauchi frontier)
+bash scripts/run_goto.sh    [world]   # ручной goto (клик в RViz2) + RTH-кнопка
+# world: simple_room (default) | warehouse_phase0
 
-# Терминал 2: SLAM + TF + RViz2
-source /opt/ros/humble/setup.bash && source install/setup.bash
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-ros2 launch drone_bringup explore.launch.py
-
-# Терминал 3: миссия исследования
+# === Низкоуровневый запуск (если нужно руками) ===
+bash scripts/present.sh [world]                           # только sim + slam + presentation RViz2
+python3 scripts/goto_mission.py --use-sim-time            # миссия в другом терминале
 python3 scripts/explore_mission.py --use-sim-time
+
+# === Старый путь (не использовать для демо) ===
+bash scripts/start_all_explore.sh
+ros2 launch drone_bringup explore.launch.py
 
 # Диагностика PX4/EKF
 python3 scripts/check_px4.py

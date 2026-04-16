@@ -1,99 +1,38 @@
-# ACTIVE TASK: RTH-команда + RViz2 toolbar button "Doc-station"
+# ACTIVE TASK: Презентационный режим — улучшения для конференции
 
-## Статус: DONE — 2026-04-15
-
-End-to-end проверено в Gazebo (simple_room). Осталось: коммит + пуш.
-
----
+## Статус: IN PROGRESS — 2026-04-16
 
 ## Что сделано
 
-### Новый пакет `src/navigation/rth_rviz_tool/` (C++ RViz2 Tool plugin)
+### 1. Исправлен баг белых стен в боковой камере
+- **Причина:** `far_clip=5.0` у side camera в `simulation/models/x500_warehouse/model.sdf`
+- **Фикс:** `far_clip` увеличен до 20.0м — стены рендерятся на любом расстоянии
 
-Кнопка **Doc-station** на тулбаре RViz2 рядом с Publish Point. Один клик →
-публикация `std_msgs/Empty` в `/drone/goto/rth` → авто-возврат к Interact
-(momentary push-button, не mode switch).
+### 2. Редизайн simple_room для презентации
+Файл: `simulation/worlds/simple_room.sdf`
 
-Файлы:
-- `package.xml` — зависимости rviz_common, std_msgs, pluginlib, qtbase5-dev
-- `CMakeLists.txt` — ament_cmake + AUTOMOC + `pluginlib_export_plugin_description_file(rviz_common ...)`
-- `plugin_description.xml` — class `rth_rviz_tool/DocStationRthTool`, base `rviz_common::Tool`
-- `include/rth_rviz_tool/rth_tool.hpp` — заголовок, `Q_OBJECT`
-- `src/rth_tool.cpp` — `onInitialize` берёт ноду через `context_->getRosNodeAbstraction()`,
-  создаёт паблишер `/drone/goto/rth` (QoS RELIABLE, depth=1). `activate()`
-  публикует Empty + `tm->setCurrentTool(tm->getDefaultTool())` — кнопка
-  возвращается в default (не остаётся в «режиме Doc-station»).
+- **Освещение:** основной + заполняющий + 3 тёплых потолочных лампы (вместо 2 плоских)
+- **Пол:** тёмный бетон + жёлтая safety-разметка вдоль стен
+- **Стены:** разные цвета по зонам (синий акцент на северной, оранжевая safety-полоса на западной)
+- **Препятствия (все >1.5м, дрон не перелетает):**
+  - Центральная колонна (r=0.4, 3м) с оранжевой safety-полосой
+  - Колонна NE (r=0.3, 3м)
+  - 5 грузовых ящиков (1.6-1.8м, разных цветов, стопками)
+  - L-образный барьер (2.0м) с оранжевой полосой
+  - Стеллаж с полками и предметами у восточной стены (3м)
+  - Красный шар (r=0.85, верх 1.7м)
 
-Shortcut: `h`.
+### 3. Known Map View — 2D вид карты
+Файл: `scripts/known_map_view.py`
 
-### `scripts/goto_mission.py`
+- Python-нода публикует pre-rendered 2D карту на `/drone/known_map_view`
+- Все стены и препятствия нарисованы заранее (не зависит от SLAM)
+- Позиция дрона из TF (base_link→map) с иконкой drone_icon.png
+- Trail (след траектории)
+- 10 Hz, 600x600px, 40px/m
+- Добавлена в `presentation.launch.py` и RViz2 конфиг
 
-Убраны:
-- Импорты `InteractiveMarker/Control/Feedback`, `InteractiveMarkerServer`
-- `self._im_server`, `self._im_placed`
-- Методы `_place_doc_station_button`, `_doc_station_feedback`
-- Вызов `_place_doc_station_button(...)` в `_planner_loop`
-
-Оставлены (это и есть приёмник сигнала кнопки):
-- Подписка `/drone/goto/rth` → `_rth_cb` → `self._rth_requested = True`
-- State machine IDLE/GOTO/RTH/LANDING
-- Precision-land + DISARM + `rclpy.shutdown()`
-
-### `config/explore_viz.rviz`
-
-- Убран display `rviz_default_plugins/InteractiveMarkers` (namespace
-  `/doc_station` больше не публикуется)
-- В `Tools:` добавлены:
-  - `rviz_default_plugins/PublishPoint` (явно, чтоб гарантированно был в
-    тулбаре) → `/clicked_point` с `Single click: true`
-  - `rth_rviz_tool/DocStationRthTool` — кнопка "Doc-station"
-- `Interact` и `MoveCamera` остались
-
----
-
-## E2E тест в Gazebo (simple_room) — 2026-04-15 12:57 MSK
-
-Последовательность в логе T3 `/tmp/t3_goto.log` (sim-time):
-
-```
-home snapshot: (+3.09,+3.22) yaw=-0.1° — click Doc-station toolbar button in RViz2 to RTH
-Takeoff complete. Current altitude: 1.00 m.
-
-new goal #1 from /clicked_point: (+1.73, +3.95)
-... goto #1 ... goal reached (dist=0.19m). Hovering.
-
-new goal #2 from /clicked_point: (-1.16, -1.72)
-... goto #2 ... (drone пролетел через (+1.65,-1.58))
-
-[Клик кнопки Doc-station на тулбаре RViz2]
-→ RTH engaged → home=(+3.09,+3.22)
-→ A*-путь с обходом препятствий: (+1.65,-1.58) → (+2.90,+1.13) → (+3.04,+2.86)
-→ RTH arrival at home (dist=0.20m) → precision-land
-→ pland agl=1.18 ... 0.44 → VEHICLE_CMD_NAV_LAND
-→ touchdown — sending DISARM
-→ mission complete: drone disarmed
-→ RTH complete, landed on dock. Exiting.
-```
-
-Exit rc=0. Все пункты Definition of Done выполнены.
-
----
-
-## История
-
-### 2026-04-15 — RTH + Doc-station toolbar button (DONE, готово к коммиту)
-- `src/navigation/rth_rviz_tool/` — новый C++ RViz2 Tool plugin.
-- `scripts/goto_mission.py` — убран InteractiveMarker, оставлен `/drone/goto/rth` sub.
-- `config/explore_viz.rviz` — убран IM display, добавлены PublishPoint +
-  DocStationRthTool в Tools.
-- E2E тест: takeoff → 2×goto → клик тулбар-кнопки → A*-RTH с обходом
-  препятствий → precision-land → DISARM → rc=0.
-
-### 2026-04-15 — Goto A* + obstacle avoidance (`361b4fe`)
-### 2026-04-15 — Precision-land + auto-disarm (`5fc70e2`)
-### 2026-04-15 — Gazebo GUI freeze fix (`e95ca66`)
-### 2026-04-15 — ArUco precision landing initial (`ffc72a8`)
-### Раньше
-- Phase 0 pivot: collision-free exploration stack (`3760ee5`, `bb202d2`).
-- Unified sim dashboard (`7b8083b`).
-- Phase D mission launch, KPI/trajectory tooling (`7451b66`).
+## Что осталось (WIP)
+- [ ] Layout RViz2 2x2: Gazebo Scene + Known Map сверху, Camera Down + Camera Left снизу
+- [ ] Переименовать Camera — Side → Camera — Left
+- [ ] Решить проблему chase-камеры при приближении к стенам (камера за пределами комнаты)

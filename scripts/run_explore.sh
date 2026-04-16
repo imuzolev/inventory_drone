@@ -1,131 +1,86 @@
 #!/usr/bin/env bash
-# Full exploration cycle: start simulation → SLAM stack → explore mission → save map.
-# Usage: bash scripts/run_explore.sh [world_name]
+# Единый запуск exploration миссии поверх presentation-стека.
+#
+# Поднимает scripts/present.sh в фоне (sim + slim SLAM + presentation RViz2),
+# ждёт пока /map живой, затем запускает explore_mission.py. После завершения
+# миссии RViz2 остаётся живым — чтобы показать итоговую карту/траекторию.
+# Закрытие RViz2 (или Ctrl+C) гасит весь стек.
+#
+# Usage:  bash scripts/run_explore.sh [world] [-- <extra args for explore_mission>]
+#   world — simple_room (default) | warehouse_phase0
+
 set -eo pipefail
 
 PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
 WORLD_NAME="${1:-simple_room}"
-MAP_DIR="${PROJECT_ROOT}/maps"
+shift || true
+# allow `-- <extra>` passthrough
+if [ "${1:-}" = "--" ]; then shift; fi
+EXTRA_ARGS=("$@")
 
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export QT_QPA_PLATFORM=xcb
-export DISPLAY="${DISPLAY:-:0}"
-unset WAYLAND_DISPLAY
-export LIBGL_ALWAYS_SOFTWARE=1
-export GALLIUM_DRIVER=llvmpipe
-export MESA_GL_VERSION_OVERRIDE=4.5
+TS="$(date +%Y%m%d_%H%M%S)"
+LOG="/tmp/run_explore_${TS}.log"
 
 source /opt/ros/humble/setup.bash
 source "${PROJECT_ROOT}/install/setup.bash" 2>/dev/null || true
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export DISPLAY="${DISPLAY:-:0}"
 
-PIDS=()
+echo "=== run_explore.sh — world=${WORLD_NAME} ==="
+echo "    log: ${LOG}"
+
+# --- 1. Presentation stack в фоне ---
+bash "${PROJECT_ROOT}/scripts/present.sh" "${WORLD_NAME}" > "${LOG}" 2>&1 &
+PRESENT_PID=$!
 
 cleanup() {
     echo ""
-    echo "=== Shutting down ==="
-    for pid in "${PIDS[@]}"; do
-        kill -9 "$pid" 2>/dev/null || true
-    done
-    pkill -f 'gz sim' 2>/dev/null || true
-    pkill -f px4_sitl_default 2>/dev/null || true
-    pkill -f MicroXRCEAgent 2>/dev/null || true
-    pkill -f parameter_bridge 2>/dev/null || true
-    pkill -f explore_mission 2>/dev/null || true
-    pkill -f pc2_to_scan 2>/dev/null || true
-    pkill -f slam_toolbox 2>/dev/null || true
-    echo "Done."
+    echo "=== run_explore stop ==="
+    kill -TERM "${MISSION_PID:-0}" 2>/dev/null || true
+    kill -INT  "${PRESENT_PID}"    2>/dev/null || true
+    sleep 2
+    kill -KILL "${PRESENT_PID}"    2>/dev/null || true
+    # Backup: present.sh trap might not catch everything — hit the full list.
+    pkill -9 -f 'px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector|drone_icon_marker|explore_mission|make px4_sitl|px4_sitl_default/bin/px4' 2>/dev/null || true
+    rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null || true
     exit 0
 }
-trap cleanup SIGINT SIGTERM EXIT
+trap cleanup INT TERM
 
-echo "============================================"
-echo "  EXPLORE MISSION — Full Cycle"
-echo "  World: ${WORLD_NAME}"
-echo "============================================"
-echo ""
-
-# ---- Step 1: Simulation ----
-echo "[1/4] Starting simulation (PX4 + Gazebo + DDS + bridge)..."
-bash "${PROJECT_ROOT}/scripts/start_all_explore.sh" "${WORLD_NAME}" &
-SIM_PID=$!
-PIDS+=("$SIM_PID")
-
-# Wait for simulation to be ready (check for /fmu topics)
-echo "  Waiting for simulation ready..."
+# --- 2. Ждём пока /map живой (slam_toolbox поднялся) ---
+echo "=== Waiting for /map topic ==="
+MAP_READY=0
 for i in $(seq 1 120); do
-    if ros2 topic list 2>/dev/null | grep -q "fmu"; then
-        echo "  Simulation ready after ~${i}s"
+    if ! kill -0 "${PRESENT_PID}" 2>/dev/null; then
+        echo "  ERROR: present.sh died early — смотри ${LOG}"
+        tail -30 "${LOG}"
+        exit 1
+    fi
+    if ros2 topic list 2>/dev/null | grep -q '^/map$'; then
+        echo "  /map topic up (~$((i*2))s)"
+        MAP_READY=1
         break
     fi
-    if [ "$i" -eq 120 ]; then
-        echo "  ERROR: Simulation not ready in 120s"
-        cleanup
-    fi
-    sleep 1
+    sleep 2
 done
-sleep 5
+if [ "${MAP_READY}" -eq 0 ]; then
+    echo "  ERROR: /map не появился за 240s"
+    cleanup
+fi
+sleep 3  # let RViz latch /map
 
-# ---- Step 2: SLAM stack ----
-echo ""
-echo "[2/4] Starting SLAM stack (pc2_to_scan + slam_toolbox + px4_bridge + rviz2)..."
-cd "${PROJECT_ROOT}"
-ros2 launch drone_bringup explore.launch.py > /tmp/explore_stack.log 2>&1 &
-SLAM_PID=$!
-PIDS+=("$SLAM_PID")
+# --- 3. Миссия исследования ---
+echo "=== Starting explore_mission.py ==="
+python3 -u "${PROJECT_ROOT}/scripts/explore_mission.py" \
+    --use-sim-time "${EXTRA_ARGS[@]}" 2>&1 | tee -a "${LOG}" &
+MISSION_PID=$!
 
-echo "  Waiting for SLAM stack to initialize..."
-for i in $(seq 1 30); do
-    if ros2 topic list 2>/dev/null | grep -q "/scan"; then
-        echo "  SLAM stack running after ~${i}s"
-        break
-    fi
-    sleep 1
-done
-sleep 5
-
-# ---- Step 3: Explore mission ----
-echo ""
-echo "[3/4] Starting explore mission..."
-python3 "${PROJECT_ROOT}/scripts/explore_mission.py" --use-sim-time \
-    --area-x 10.0 --area-y 10.0 --altitude 1.2 --spacing 3.0
-
+wait "${MISSION_PID}" || true
 MISSION_RC=$?
-if [ "$MISSION_RC" -ne 0 ]; then
-    echo "  WARNING: Mission exited with code ${MISSION_RC}"
-fi
-
 echo ""
-echo "  Mission complete. Waiting 3s for final SLAM updates..."
-sleep 3
+echo "=== Explore mission finished (rc=${MISSION_RC}) ==="
+echo "    RViz2 остаётся живым — закрой окно чтобы погасить стек."
 
-# ---- Step 4: Save map ----
-echo ""
-echo "[4/4] Saving map..."
-mkdir -p "${MAP_DIR}"
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-MAP_NAME="explore_map_${TIMESTAMP}"
-
-ros2 run nav2_map_server map_saver_cli -f "${MAP_DIR}/${MAP_NAME}" --ros-args -p use_sim_time:=true 2>&1 || {
-    echo "  WARNING: map_saver_cli failed. Trying with lifecycle..."
-    # Fallback: try the service directly
-    ros2 service call /map_saver/save_map nav2_msgs/srv/SaveMap \
-        "{map_topic: '/map', map_url: '${MAP_DIR}/${MAP_NAME}', image_format: 'pgm', map_mode: 'trinary', free_thresh: 0.25, occupied_thresh: 0.65}" 2>&1 || true
-}
-
-echo ""
-echo "============================================"
-echo "  EXPLORATION COMPLETE"
-echo "============================================"
-if [ -f "${MAP_DIR}/${MAP_NAME}.pgm" ]; then
-    echo "  Map saved: ${MAP_DIR}/${MAP_NAME}.pgm"
-    echo "  Config:    ${MAP_DIR}/${MAP_NAME}.yaml"
-    ls -la "${MAP_DIR}/${MAP_NAME}".*
-else
-    echo "  WARNING: Map file not found at ${MAP_DIR}/${MAP_NAME}.pgm"
-    echo "  Check /tmp/explore_stack.log for errors"
-fi
-echo ""
-echo "Press Ctrl+C to stop all processes..."
-
-# Keep alive until user stops
-while true; do sleep 5; done
+# --- 4. Ждём пока пользователь не закроет RViz2 ---
+wait "${PRESENT_PID}" || true
+echo "=== Presentation stack exited ==="

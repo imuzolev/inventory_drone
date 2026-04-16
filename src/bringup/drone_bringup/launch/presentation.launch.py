@@ -70,6 +70,10 @@ def generate_launch_description():
         cmd=["python3", os.path.join(project_root, "scripts", "gt_to_px4_vio.py")],
         output="screen",
     )
+    # Drone icon is rendered directly in RViz2 by the
+    # drone_icon_rviz_plugin/DroneIconDisplay (configured in presentation.rviz).
+    # No publisher node is required — the plugin reads the PNG from disk and
+    # follows base_link via TF.
 
     mux_dir = get_package_share_directory("twist_mux_config")
     twist_mux_launch = IncludeLaunchDescription(
@@ -121,6 +125,11 @@ def generate_launch_description():
         output="screen",
     )
 
+    known_map_view_node = ExecuteProcess(
+        cmd=["python3", os.path.join(project_root, "scripts", "known_map_view.py")],
+        output="screen",
+    )
+
     return LaunchDescription([
         use_sim_time_arg,
         set_sim_time,
@@ -136,4 +145,5 @@ def generate_launch_description():
         gt_tf_node,
         gt_vio_node,
         twist_mux_launch,
+        known_map_view_node,
     ])

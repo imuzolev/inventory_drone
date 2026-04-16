@@ -27,7 +27,7 @@ export DISPLAY="${DISPLAY:-:0}"
 echo "=== Cleanup: killing any existing stack ==="
 pkill -9 -f 'px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge' 2>/dev/null || true
 pkill -9 -f 'slam_toolbox|rviz2|triptych_viz|camera_viz'                    2>/dev/null || true
-pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node' 2>/dev/null || true
+pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view' 2>/dev/null || true
 rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null || true
 sleep 2
 
@@ -38,7 +38,7 @@ cleanup() {
     for pid in "${PIDS[@]}"; do kill -TERM "$pid" 2>/dev/null || true; done
     sleep 0.5
     pkill -9 -f 'gz sim|px4_sitl|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2' 2>/dev/null || true
-    pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|aruco_detector_node' 2>/dev/null || true
+    pkill -9 -f 'scan_level_filter|gt_to_tf|gt_to_px4_vio|aruco_detector_node|drone_icon_marker|known_map_view' 2>/dev/null || true
     exit 0
 }
 trap cleanup INT TERM EXIT
@@ -88,7 +88,15 @@ sleep 5
 
 # === 6. Start presentation RViz2 ==============================================
 echo "=== Launching presentation RViz2 ==="
-ros2 run rviz2 rviz2 -d "${RVIZ_CFG}" --ros-args -p use_sim_time:=true \
+# WSLg workaround для зависания Qt event loop в RViz2:
+#   GLSL-линк Map display ('active samplers with a different type refer to the
+#   same texture image unit') вешал Ogre render loop на mesa/WSLg — курсор
+#   становился "wait", окно не реагировало на клики.
+# Решение: software GL (llvmpipe) только для RViz2. Чуть медленнее рендер,
+# но стабильно, и Ogre не падает на indexed_8bit_image.vert/frag.
+# Gazebo GUI/сервер рендерятся отдельно и не затрагиваются.
+env LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=3.3 \
+    ros2 run rviz2 rviz2 -d "${RVIZ_CFG}" --ros-args -p use_sim_time:=true \
     > /tmp/present_rviz.log 2>&1 &
 RVIZ_PID=$!
 PIDS+=("$RVIZ_PID")

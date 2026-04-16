@@ -284,14 +284,31 @@ class GotoMission(OffboardTakeoff):
                 f"({gx:+.2f},{gy:+.2f})"
             )
             return
+        # Diagnostics: the #1 cause of "drone doesn't move" is clicking
+        # inside reach_tol from the current drone position. Surface this
+        # clearly so it's obvious in the log.
+        dist = math.hypot(gx - self._pos_x, gy - self._pos_y)
+        if not self._pose_ok:
+            self.get_logger().warn(
+                f"accepting goal but TF map→base_link is not ready — "
+                f"pos=(0,0) assumed; clicks near origin will look 'reached' instantly"
+            )
         with self._goal_lock:
             self._goal = (gx, gy)
             self._goal_seq += 1
             self._goal_new = True
             seq = self._goal_seq
         self.get_logger().info(
-            f"new goal #{seq} from {src}: ({gx:+.2f}, {gy:+.2f})"
+            f"new goal #{seq} from {src}: ({gx:+.2f}, {gy:+.2f})  "
+            f"pos=({self._pos_x:+.2f},{self._pos_y:+.2f})  "
+            f"dist={dist:.2f}m  reach_tol={self._reach_tol:.2f}m"
         )
+        if dist < self._reach_tol:
+            self.get_logger().warn(
+                f"goal within reach_tol ({dist:.2f} < {self._reach_tol:.2f}m) — "
+                f"planner will immediately mark it 'reached'. "
+                f"Click FARTHER from the drone icon in RViz2."
+            )
         self._publish_goal_marker(gx, gy, state="active")
 
     def _rth_cb(self, _msg: Empty) -> None:
