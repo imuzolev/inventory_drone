@@ -111,12 +111,12 @@ def generate_launch_description():
                    "--frame-id", "camera_down_link",
                    "--child-frame-id", "camera_down_optical_frame"],
     )
-    static_tf_camera_side = Node(
+    static_tf_camera_forward = Node(
         package="tf2_ros", executable="static_transform_publisher",
-        name="static_tf_base_to_camera_side",
+        name="static_tf_base_to_camera_forward",
         arguments=["--x", "0", "--y", "0.06", "--z", "-0.04",
-                   "--roll", "0", "--pitch", "-0.1", "--yaw", "1.5708",
-                   "--frame-id", "base_link", "--child-frame-id", "camera_side_link"],
+                   "--roll", "0", "--pitch", "-0.1", "--yaw", "0",
+                   "--frame-id", "base_link", "--child-frame-id", "camera_forward_link"],
     )
 
     aruco_node = Node(
@@ -143,7 +143,7 @@ def generate_launch_description():
         static_tf_lidar_link,
         static_tf_camera_down,
         static_tf_camera_down_optical,
-        static_tf_camera_side,
+        static_tf_camera_forward,
         aruco_node,
         scan_filter_node,
         slam_toolbox_node,

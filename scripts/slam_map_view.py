@@ -38,7 +38,7 @@ ICON_PATH = os.path.join(
     os.path.dirname(__file__), os.pardir,
     "simulation", "models", "drone_icon", "drone_icon.png",
 )
-ICON_SIZE_M = 1.0  # icon size on map in metres
+ICON_SIZE_M = 1.0   # visual icon size on map (not physical drone size)
 
 # Colours (BGR)
 C_UNKNOWN  = (35, 32, 28)        # dark fog-of-war

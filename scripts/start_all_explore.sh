@@ -90,8 +90,8 @@ ros2 run ros_gz_bridge parameter_bridge \
     /drone/perception/lidar/raw@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan \
     /drone/camera/down/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
     /drone/camera/down/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
-    /drone/camera/side/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
-    /drone/camera/side/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
+    /drone/camera/forward/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
+    /drone/camera/forward/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
     /drone/camera/chase/image_raw@sensor_msgs/msg/Image[gz.msgs.Image \
     /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock \
     --ros-args -r /drone/perception/lidar/raw:=/scan > /tmp/bridge.log 2>&1 &

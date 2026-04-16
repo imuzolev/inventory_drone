@@ -278,6 +278,126 @@ def smooth_path(inflated: np.ndarray, path: List[Tuple[int, int]]) -> List[Tuple
 
 
 # ---------------------------------------------------------------------------
+# Progressive inflation planner — shared with goto_mission.py
+# ---------------------------------------------------------------------------
+
+INFLATE_DESCENT: List[int] = [8, 5, 3, 1, 0]
+
+
+def path_min_clearance(
+    arr: np.ndarray,
+    info: object,
+    path_world: List[Tuple[float, float]],
+) -> Tuple[float, int, Tuple[float, float]]:
+    """Compute minimum obstacle clearance along a world-coordinate path.
+
+    Uses distance_transform_edt on the raw occupancy grid (arr with -1/0..100
+    semantics).  Returns (min_clearance_m, bottleneck_path_index,
+    bottleneck_world_xy).  Bottleneck = the point on the path closest to
+    an occupied cell.
+    """
+    h, w = arr.shape
+    occ_mask = (arr >= 50).astype(np.uint8)
+    try:
+        from scipy.ndimage import distance_transform_edt
+        dist = distance_transform_edt(1 - occ_mask).astype(np.float32)
+    except ImportError:
+        # Crude fallback — assume infinite clearance (skip check)
+        if path_world:
+            return 999.0, 0, path_world[0]
+        return 999.0, 0, (0.0, 0.0)
+
+    res = info.resolution
+    min_d = float("inf")
+    min_idx = 0
+    min_pos = path_world[0] if path_world else (0.0, 0.0)
+
+    for i, (wx, wy) in enumerate(path_world):
+        gx, gy = world_to_grid(wx, wy, info)
+        if 0 <= gx < w and 0 <= gy < h:
+            d = float(dist[gy, gx]) * res
+            if d < min_d:
+                min_d = d
+                min_idx = i
+                min_pos = (wx, wy)
+
+    return min_d, min_idx, min_pos
+
+
+def plan_progressive(
+    arr: np.ndarray,
+    info: object,
+    start_world: Tuple[float, float],
+    goal_world: Tuple[float, float],
+    inflate_levels: Optional[List[int]] = None,
+    unknown_penalty: float = 2.0,
+    blocked_zones: Optional[List[Tuple[float, float, float]]] = None,
+    max_iter: int = 200_000,
+) -> Tuple[Optional[List[Tuple[float, float]]], int]:
+    """Plan A* with progressively smaller inflation until a path is found.
+
+    Tries each inflation radius in *inflate_levels* (default INFLATE_DESCENT).
+    If a path exists only through a narrow passage, a smaller inflation radius
+    will find it — the drone will follow at reduced speed but won't be blocked.
+
+    Args:
+        arr: raw OccupancyGrid data reshaped to (H, W), int8.
+        info: OccupancyGrid.info (origin, resolution, width, height).
+        start_world: (x, y) in map/ENU frame.
+        goal_world: (x, y) in map/ENU frame.
+        inflate_levels: list of inflation radii (cells), tried in order.
+        unknown_penalty: A* cost multiplier for unknown (-1) cells.
+        blocked_zones: list of (x, y, radius_m) painted as obstacles.
+        max_iter: A* iteration cap per attempt.
+
+    Returns:
+        (smoothed_path_world, inflate_used).  (None, -1) when unreachable.
+    """
+    if inflate_levels is None:
+        inflate_levels = INFLATE_DESCENT
+
+    sx, sy = world_to_grid(start_world[0], start_world[1], info)
+    gxg, gyg = world_to_grid(goal_world[0], goal_world[1], info)
+    h, w = arr.shape
+    if not (0 <= sx < w and 0 <= sy < h and 0 <= gxg < w and 0 <= gyg < h):
+        return None, -1
+
+    for inflate in inflate_levels:
+        grid = inflate_occupancy(arr, inflate)
+
+        # Stamp blocked zones AFTER inflation (so dilation can't erase them).
+        if blocked_zones:
+            res = info.resolution
+            for bx, by, br in blocked_zones:
+                cx, cy = world_to_grid(bx, by, info)
+                r_cells = max(1, int(br / res))
+                for ddy in range(-r_cells, r_cells + 1):
+                    for ddx in range(-r_cells, r_cells + 1):
+                        if ddx * ddx + ddy * ddy <= r_cells * r_cells:
+                            nx, ny = cx + ddx, cy + ddy
+                            if 0 <= nx < w and 0 <= ny < h:
+                                grid[ny, nx] = 1
+
+        clear_r = max(inflate, 1) + 1
+        clear_around(grid, sx, sy, clear_r)
+        clear_around(grid, gxg, gyg, clear_r)
+
+        path = astar(grid, (sx, sy), (gxg, gyg), unknown_penalty, max_iter)
+        if path is not None:
+            path = smooth_path(grid, path)
+            return [grid_to_world(x, y, info) for x, y in path], inflate
+
+    # Last resort: retry without blocked zones (they may be cutting off all routes).
+    if blocked_zones:
+        return plan_progressive(
+            arr, info, start_world, goal_world, inflate_levels,
+            unknown_penalty, blocked_zones=None, max_iter=max_iter,
+        )
+
+    return None, -1
+
+
+# ---------------------------------------------------------------------------
 # Mission node
 # ---------------------------------------------------------------------------
 
@@ -319,7 +439,7 @@ class ExploreMission(OffboardTakeoff):
         self._collision_vec = (0.0, 0.0)
 
         # === PLANNER ===
-        self._inflate_cells = 3          # 15cm at 0.05 res — keeps paths away from walls
+        self._inflate_cells = 8          # 40cm at 0.05 res = collision_range
         self._min_cluster_cells = 12
         self._unknown_penalty = 2.0     # A* cost for unknown cells (5.0 was too high)
 
@@ -832,29 +952,27 @@ class ExploreMission(OffboardTakeoff):
                             break
                     else:
                         wx, wy, sc, sz = best_frontier
-                        sx, sy = world_to_grid(self._pos_x, self._pos_y, info)
-                        gxg, gyg = world_to_grid(wx, wy, info)
-                        # Drone is physically at (sx,sy) — clear inflation there
-                        clear_around(inflated, sx, sy, self._inflate_cells + 1)
-                        h, w_g = inflated.shape
-                        s_val = inflated[sy, sx] if (0 <= sy < h and 0 <= sx < w_g) else -99
-                        g_val = inflated[gyg, gxg] if (0 <= gyg < h and 0 <= gxg < w_g) else -99
-                        self._log(f"A* start=({sx},{sy}) val={s_val} goal=({gxg},{gyg}) val={g_val}")
-                        path = astar(inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
-                        if path is None:
-                            # Fallback: retry with no inflation (raw occupancy only)
-                            self._log("A* failed with inflation; retrying with inflate=0")
-                            raw_inflated = inflate_occupancy(arr, 0)
-                            clear_around(raw_inflated, sx, sy, 2)
-                            path = astar(raw_inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
-                        if path is None:
-                            self._log(f"A* failed to ({wx:.2f},{wy:.2f}); blacklisting")
+                        self._log(f"planning to frontier ({wx:.2f},{wy:.2f})")
+                        path_result, inflate_used = plan_progressive(
+                            arr, info,
+                            (self._pos_x, self._pos_y), (wx, wy),
+                            unknown_penalty=self._unknown_penalty,
+                        )
+                        if path_result is None:
+                            self._log(
+                                f"A* failed to ({wx:.2f},{wy:.2f}) at all "
+                                f"inflation levels; blacklisting"
+                            )
                             self._blacklist.append((wx, wy, now + self._blacklist_ttl))
                             cur_goal = None
                             cur_path_world = []
                         else:
-                            path = smooth_path(inflated, path)
-                            cur_path_world = [grid_to_world(x, y, info) for x, y in path]
+                            if inflate_used < self._inflate_cells:
+                                self._log(
+                                    f"narrow passage: inflation reduced "
+                                    f"to {inflate_used} cells"
+                                )
+                            cur_path_world = path_result
                             if len(cur_path_world) > 1:
                                 cur_path_world = cur_path_world[1:]
                             # Skip frontiers that are too close (world distance)
@@ -898,6 +1016,24 @@ class ExploreMission(OffboardTakeoff):
                                     f"NEW GOAL #{n_goals} ({wx:.2f},{wy:.2f}) "
                                     f"score={sc:.2f} size={sz} pathlen={len(cur_path_world)}"
                                 )
+                elif cur_goal is not None and cur_path_world:
+                    # Periodic replan to current goal — adapt path to map updates
+                    # and try reduced inflation if current path is blocked.
+                    replan_result, replan_inflate = plan_progressive(
+                        arr, info,
+                        (self._pos_x, self._pos_y), cur_goal,
+                        unknown_penalty=self._unknown_penalty,
+                    )
+                    if replan_result is not None:
+                        if len(replan_result) > 1:
+                            replan_result = replan_result[1:]
+                        cur_path_world = replan_result
+                        cur_path_idx = 0
+                        if replan_inflate < self._inflate_cells:
+                            self._log(
+                                f"replan: narrow passage, inflation="
+                                f"{replan_inflate} cells"
+                            )
 
             # ---- collision recovery (overrides everything) ----
             if now < self._collision_active_until:
@@ -1041,7 +1177,7 @@ class ExploreMission(OffboardTakeoff):
                 time.sleep(0.1)
                 continue
 
-            # Plan A* to home
+            # Plan A* to home (progressive inflation for narrow passages)
             grid_msg = self._grid_msg
             path_world: List[Tuple[float, float]] = []
             if grid_msg is not None:
@@ -1049,15 +1185,13 @@ class ExploreMission(OffboardTakeoff):
                 arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(
                     info.height, info.width
                 )
-                inflated = inflate_occupancy(arr, self._inflate_cells)
-                sx, sy = world_to_grid(self._pos_x, self._pos_y, info)
-                gxg, gyg = world_to_grid(hx, hy, info)
-                clear_around(inflated, sx, sy, self._inflate_cells + 1)
-                clear_around(inflated, gxg, gyg, self._inflate_cells + 1)
-                p = astar(inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
-                if p is not None:
-                    p = smooth_path(inflated, p)
-                    path_world = [grid_to_world(x, y, info) for x, y in p]
+                rth_result, _ = plan_progressive(
+                    arr, info,
+                    (self._pos_x, self._pos_y), (hx, hy),
+                    unknown_penalty=self._unknown_penalty,
+                )
+                if rth_result is not None:
+                    path_world = rth_result
             if not path_world:
                 path_world = [(hx, hy)]
 

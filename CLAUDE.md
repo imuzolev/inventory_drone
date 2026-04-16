@@ -24,7 +24,7 @@ echo "$WSL_PASSWORD" | sudo -S <команда>   # пароль из перем
 colcon build --symlink-install
 
 # === Основной запуск (для демо и разработки) ===
-# Один fullscreen RViz2 (Gazebo Scene + Camera Down + Camera Side + SLAM 3D).
+# Один fullscreen RViz2 (Gazebo Scene + Camera Down + Camera Forward + SLAM 3D).
 # Никакого Gazebo GUI / triptych_viz / camera_viz / дефолтного RViz2.
 bash scripts/run_explore.sh [world]   # исследование + карта (Yamauchi frontier)
 bash scripts/run_goto.sh    [world]   # ручной goto (клик в RViz2) + RTH-кнопка

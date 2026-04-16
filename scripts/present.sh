@@ -3,7 +3,7 @@
 #
 # После запуска на экране остаются только:
 #   • одно окно presentation RViz2 с сохранённым layout'ом
-#     (Gazebo Scene + Camera Down + Camera Side слева, 3D SLAM-сцена справа)
+#     (Gazebo Scene + Camera Down + Camera Forward слева, 3D SLAM-сцена справа)
 # Gazebo GUI, default-RViz2, triptych_viz, camera_viz — не поднимаются вообще.
 #
 # Usage:  bash scripts/present.sh [world]
@@ -80,7 +80,7 @@ sleep 5
 # === 5. Start presentation viewer =============================================
 echo "=== Launching presentation viewer ==="
 # Python OpenCV viewer replaces RViz2 for presentation mode:
-#   • 2x2 grid: Gazebo Scene | Known Map / Camera Down | Camera Left
+#   • 2x2 grid: Gazebo Scene | Known Map / Camera Down | Camera Forward
 #   • Click on Known Map → navigate drone (publishes /clicked_point)
 #   • R key → RTH (publishes /drone/goto/rth)
 #   • No GLSL crashes, no dock layout issues

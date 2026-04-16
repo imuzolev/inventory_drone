@@ -59,8 +59,8 @@ sleep 2
 echo "[3] Starting ros_gz_bridge..."
 ros2 run ros_gz_bridge parameter_bridge \
     "/drone/perception/lidar/raw/points@sensor_msgs/msg/PointCloud2[gz.msgs.PointCloudPacked" \
-    "/drone/camera/side/image_raw@sensor_msgs/msg/Image[gz.msgs.Image" \
-    "/drone/camera/side/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo" \
+    "/drone/camera/forward/image_raw@sensor_msgs/msg/Image[gz.msgs.Image" \
+    "/drone/camera/forward/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo" \
     "/drone/camera/down/image_raw@sensor_msgs/msg/Image[gz.msgs.Image" \
     "/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock" &>/home/imuzolev/bridge.log &
 echo "  Bridge PID=$!"

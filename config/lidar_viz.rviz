@@ -51,11 +51,11 @@ Visualization Manager:
       Reference Frame: <Fixed Frame>
 
     - Class: rviz_default_plugins/Image
-      Name: Side Camera
+      Name: Forward Camera
       Enabled: true
       Value: true
       Topic:
-        Value: /drone/camera/side/image_raw
+        Value: /drone/camera/forward/image_raw
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -114,7 +114,7 @@ Window Geometry:
     collapsed: false
   Views:
     collapsed: true
-  Side Camera:
+  Forward Camera:
     collapsed: false
   Down Camera:
     collapsed: false

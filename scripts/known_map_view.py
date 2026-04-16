@@ -32,7 +32,7 @@ ICON_PATH = os.path.join(
     os.path.dirname(__file__), os.pardir,
     "simulation", "models", "drone_icon", "drone_icon.png",
 )
-ICON_SIZE_M = 1.0  # how large the icon appears on the map
+ICON_SIZE_M = 1.0   # visual icon size on map (not physical drone size)
 
 # ---------------------------------------------------------------------------
 # Colours (BGR)

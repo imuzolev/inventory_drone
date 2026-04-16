@@ -2,8 +2,8 @@
 """Live camera viewer for the drone's onboard cameras.
 
 Shows a single OpenCV window "Drone Cameras" with two side-by-side panels:
-  - left panel : /drone/camera/down/image_raw  (downward-facing, ArUco dock)
-  - right panel: /drone/camera/side/image_raw  (left-side, future QR scans)
+  - left panel : /drone/camera/down/image_raw    (downward-facing, ArUco dock)
+  - right panel: /drone/camera/forward/image_raw (forward-facing, flight direction)
 
 Panels auto-resize to a common height so streams of different resolutions
 still line up. Missing streams are replaced by a black placeholder with a
@@ -44,9 +44,9 @@ class CameraVizNode(Node):
         self._bridge = CvBridge()
         self._lock = threading.Lock()
         self._down: np.ndarray | None = None
-        self._side: np.ndarray | None = None
+        self._forward: np.ndarray | None = None
         self._t_down: float = 0.0
-        self._t_side: float = 0.0
+        self._t_forward: float = 0.0
 
         qos = QoSProfile(
             depth=2,
@@ -56,10 +56,10 @@ class CameraVizNode(Node):
         self.create_subscription(
             Image, "/drone/camera/down/image_raw", self._on_down, qos)
         self.create_subscription(
-            Image, "/drone/camera/side/image_raw", self._on_side, qos)
+            Image, "/drone/camera/forward/image_raw", self._on_forward, qos)
         self.get_logger().info(
             "camera_viz started: down=/drone/camera/down/image_raw "
-            "side=/drone/camera/side/image_raw"
+            "forward=/drone/camera/forward/image_raw"
         )
 
     def _decode(self, msg: Image) -> np.ndarray | None:
@@ -77,21 +77,21 @@ class CameraVizNode(Node):
             self._down = img
             self._t_down = time.monotonic()
 
-    def _on_side(self, msg: Image) -> None:
+    def _on_forward(self, msg: Image) -> None:
         img = self._decode(msg)
         if img is None:
             return
         with self._lock:
-            self._side = img
-            self._t_side = time.monotonic()
+            self._forward = img
+            self._t_forward = time.monotonic()
 
     def snapshot(self) -> tuple[np.ndarray | None, np.ndarray | None, float, float]:
         with self._lock:
             return (
                 None if self._down is None else self._down.copy(),
-                None if self._side is None else self._side.copy(),
+                None if self._forward is None else self._forward.copy(),
                 self._t_down,
-                self._t_side,
+                self._t_forward,
             )
 
 
@@ -143,21 +143,21 @@ def main() -> int:
 
     try:
         while not stop.is_set():
-            down, side, td, ts = node.snapshot()
+            down, forward, td, tf = node.snapshot()
             now = time.monotonic()
             age_d = (now - td) if td > 0.0 else None
-            age_s = (now - ts) if ts > 0.0 else None
+            age_f = (now - tf) if tf > 0.0 else None
 
             left = (
                 _resize_keep_aspect(down, PANEL_H)
                 if down is not None else _placeholder("no signal: down")
             )
             right = (
-                _resize_keep_aspect(side, PANEL_H)
-                if side is not None else _placeholder("no signal: side")
+                _resize_keep_aspect(forward, PANEL_H)
+                if forward is not None else _placeholder("no signal: forward")
             )
             left = _annotate(left, "DOWN (/drone/camera/down)", age_d)
-            right = _annotate(right, "SIDE (/drone/camera/side)", age_s)
+            right = _annotate(right, "FORWARD (/drone/camera/forward)", age_f)
 
             canvas = np.hstack([left, right])
             cv2.imshow(win, canvas)

@@ -57,12 +57,11 @@
       <child>lidar_link</child>
     </joint>
 
-    <!-- ============ SIDE Camera (barcode scanning, facing Y+ = left) ============ -->
-    <!-- Drone moves forward (+X), camera looks left at rack.
-         Forward pass → sees left rack. After 180° yaw → sees right rack.
-         Slight downward tilt (-0.1 rad ≈ -5.7°) to center on shelf QR codes. -->
-    <link name="camera_side_link">
-      <pose relative_to="base_link">0.0 0.06 -0.04 0 -0.1 1.5708</pose>
+    <!-- ============ FORWARD Camera (facing +X = forward along flight direction) ============ -->
+    <!-- Drone moves forward (+X), camera looks straight ahead.
+         Slight downward tilt (-0.1 rad ≈ -5.7°) to see obstacles/environment ahead. -->
+    <link name="camera_forward_link">
+      <pose relative_to="base_link">0.0 0.06 -0.04 0 -0.1 0</pose>
       <inertial>
         <mass>0.050</mass>
         <inertia>
@@ -73,9 +72,9 @@
         <geometry><box><size>0.02 0.04 0.04</size></box></geometry>
         <material><ambient>0.15 0.15 0.15 1</ambient><diffuse>0.2 0.2 0.2 1</diffuse></material>
       </visual>
-      <sensor name="camera_side" type="camera">
-        <gz_frame_id>camera_side_link</gz_frame_id>
-        <topic>/drone/camera/side/image_raw</topic>
+      <sensor name="camera_forward" type="camera">
+        <gz_frame_id>camera_forward_link</gz_frame_id>
+        <topic>/drone/camera/forward/image_raw</topic>
         <camera>
           <!-- 320x240 — match DOWN to keep Gazebo rendering budget balanced;
                at 640x480 Gazebo starved this camera and it froze while DOWN kept flowing.
@@ -96,9 +95,9 @@
         <visualize>false</visualize>
       </sensor>
     </link>
-    <joint name="camera_side_joint" type="fixed">
+    <joint name="camera_forward_joint" type="fixed">
       <parent>base_link</parent>
-      <child>camera_side_link</child>
+      <child>camera_forward_link</child>
     </joint>
 
     <!-- ============ DOWN Camera (ArUco dock landing) ============ -->

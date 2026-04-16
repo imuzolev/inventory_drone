@@ -7,7 +7,7 @@ Layout:
   |  (chase camera)  |  (click to nav)  |       SLAM Map           |
   |                  |  [DOC] button    |   (occupancy + lidar)    |
   +------------------+------------------+                          |
-  |  Camera - Down   |  Camera - Left   |                          |
+  |  Camera - Down   | Camera - Forward  |                          |
   |                  |                  |                          |
   +------------------+------------------+--------------------------+
 
@@ -68,7 +68,7 @@ TOPICS: dict[str, str] = {
     "chase": "/drone/camera/chase/image_raw",
     "map":   "/drone/known_map_view",
     "down":  "/drone/camera/down/image_raw",
-    "left":  "/drone/camera/side/image_raw",
+    "forward": "/drone/camera/forward/image_raw",
     "slam":  "/drone/slam_map_view",
 }
 
@@ -76,7 +76,7 @@ LABELS: dict[str, str] = {
     "chase": "Gazebo Scene",
     "map":   "Known Map",
     "down":  "Camera - Down",
-    "left":  "Camera - Left",
+    "forward": "Camera - Forward",
     "slam":  "",                   # slam_map_view.py draws its own label
 }
 
@@ -85,7 +85,7 @@ LEFT_CELLS = [
     ("chase", 0, 0),
     ("map",   0, 1),
     ("down",  1, 0),
-    ("left",  1, 1),
+    ("forward", 1, 1),
 ]
 
 # ---------------------------------------------------------------------------

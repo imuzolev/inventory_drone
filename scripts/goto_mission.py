@@ -59,10 +59,13 @@ from offboard_takeoff_via_twist_mux import OffboardTakeoff
 
 # Reuse planner utilities from exploration stack — no need to reinvent.
 from explore_mission import (
+    INFLATE_DESCENT,
     astar,
     clear_around,
     grid_to_world,
     inflate_occupancy,
+    path_min_clearance,
+    plan_progressive,
     smooth_path,
     world_to_grid,
 )
@@ -136,9 +139,18 @@ class GotoMission(OffboardTakeoff):
         self._collision_vec = (0.0, 0.0)
 
         # === PLANNER ===
-        self._inflate_cells = 3        # 15cm @ res 0.05 — same as explore
+        self._inflate_cells = 8        # 40cm @ res 0.05 = collision_range
+        self._inflate_descent = INFLATE_DESCENT  # [8,5,3,1,0] — progressive for narrow passages
         self._unknown_penalty = 2.0
         self._replan_period = 3.0      # seconds between A* replans while in motion
+
+        # === RETRY / STUCK DETECTION / REROUTE ===
+        self._max_unreachable_retries = 5   # retries before truly giving up
+        self._stuck_timeout = 10.0          # seconds without progress → add blocked zone & reroute
+        self._blocked_zones: List[Tuple[float, float]] = []  # world coords of stuck points
+        self._blocked_radius_m = 1.5        # radius of each blocked zone (metres)
+        self._max_blocked_zones = 8         # after this many zones, give up
+        self._min_path_clearance_m = 0.40   # reject paths closer to obstacles than this
 
         # === MISSION MODE / RTH ===
         # IDLE: no goal, hover. GOTO: flying user-clicked goal.
@@ -531,10 +543,39 @@ class GotoMission(OffboardTakeoff):
         )
 
     # ---- planning ----
+    def _stamp_blocked_zones(
+        self, grid: np.ndarray, info: "MapMetaData"  # noqa: F821
+    ) -> None:
+        """Paint blocked zones onto the occupancy grid as solid obstacles."""
+        if not self._blocked_zones:
+            return
+        res = info.resolution
+        h, w = grid.shape
+        for bx, by in self._blocked_zones:
+            cx, cy = world_to_grid(bx, by, info)
+            r_cells = max(1, int(self._blocked_radius_m / res))
+            for dy in range(-r_cells, r_cells + 1):
+                for dx in range(-r_cells, r_cells + 1):
+                    if dx * dx + dy * dy <= r_cells * r_cells:
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h:
+                            grid[ny, nx] = 100  # occupied
+
     def _plan_to_goal(
         self, gx: float, gy: float
     ) -> Tuple[Optional[List[Tuple[float, float]]], str]:
         """Plan a smoothed A* path from current pose to (gx,gy).
+
+        Uses progressive inflation descent: tries A* with decreasing inflation
+        radii (8 → 5 → 3 → 1 → 0 cells) so the drone can squeeze through narrow
+        passages when the full-clearance path is blocked.  Stamps blocked zones
+        (stuck points) as obstacles and retries without them if all routes are
+        cut off.
+
+        After planning, validates that the path has sufficient clearance from
+        obstacles.  If the path goes through a bottleneck narrower than
+        _min_path_clearance_m, marks the bottleneck as a blocked zone and
+        replans to find a wider alternative route.
 
         Returns (path_world, status). path_world is None when unreachable.
         status: 'ok' | 'unreachable' | 'no_map'
@@ -544,30 +585,98 @@ class GotoMission(OffboardTakeoff):
             return None, "no_map"
         info = grid_msg.info
         arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(info.height, info.width)
-        inflated = inflate_occupancy(arr, self._inflate_cells)
-        sx, sy = world_to_grid(self._pos_x, self._pos_y, info)
-        gxg, gyg = world_to_grid(gx, gy, info)
-        h, w = inflated.shape
-        if not (0 <= sx < w and 0 <= sy < h and 0 <= gxg < w and 0 <= gyg < h):
-            return None, "unreachable"
-        # Drone physically sits at (sx,sy) — clear inflation there so A* starts.
-        clear_around(inflated, sx, sy, self._inflate_cells + 1)
-        # Goal may also fall inside inflated cells after dense scanning.
-        clear_around(inflated, gxg, gyg, self._inflate_cells + 1)
 
-        path = astar(inflated, (sx, sy), (gxg, gyg), self._unknown_penalty)
-        if path is None:
-            # Retry without inflation — same fallback as explore_mission.
-            raw = inflate_occupancy(arr, 0)
-            clear_around(raw, sx, sy, 2)
-            clear_around(raw, gxg, gyg, 2)
-            path = astar(raw, (sx, sy), (gxg, gyg), self._unknown_penalty)
-            if path is None:
-                return None, "unreachable"
-            path = smooth_path(raw, path)
+        # Build blocked_zones in the format plan_progressive expects: (x, y, radius_m)
+        bz: Optional[List[Tuple[float, float, float]]] = None
+        if self._blocked_zones:
+            bz = [(bx, by, self._blocked_radius_m) for bx, by in self._blocked_zones]
+
+        path_world, inflate_used = plan_progressive(
+            arr, info,
+            (self._pos_x, self._pos_y), (gx, gy),
+            inflate_levels=self._inflate_descent,
+            unknown_penalty=self._unknown_penalty,
+            blocked_zones=bz,
+        )
+        if path_world is None:
+            return None, "unreachable"
+
+        # --- Clearance check: reject paths through bottlenecks too narrow ---
+        # Skip points near the drone (first ~1.5 m) — the drone is already
+        # there, so clearance at its position is irrelevant.  Only check the
+        # path AHEAD for genuinely narrow bottlenecks.
+        _skip_dist = 1.5
+        path_ahead = [
+            p for p in path_world
+            if math.hypot(p[0] - self._pos_x, p[1] - self._pos_y) > _skip_dist
+        ]
+        if path_ahead:
+            min_cl, bn_idx, bn_pos = path_min_clearance(arr, info, path_ahead)
         else:
-            path = smooth_path(inflated, path)
-        path_world = [grid_to_world(x, y, info) for x, y in path]
+            min_cl = 999.0  # path too short — skip clearance check
+            bn_idx, bn_pos = 0, (0.0, 0.0)
+        if min_cl < self._min_path_clearance_m:
+            self.get_logger().warn(
+                f"path bottleneck: clearance={min_cl:.2f}m < "
+                f"{self._min_path_clearance_m:.2f}m "
+                f"at ({bn_pos[0]:+.2f},{bn_pos[1]:+.2f}) idx={bn_idx} "
+                f"— blocking bottleneck and rerouting"
+            )
+            # Block the bottleneck so the replanner goes around
+            if not any(
+                math.hypot(bn_pos[0] - ex, bn_pos[1] - ey) < 0.5
+                for ex, ey in self._blocked_zones
+            ):
+                self._blocked_zones.append(bn_pos)
+            # Retry planning with the bottleneck blocked
+            bz2 = [(bx, by, self._blocked_radius_m) for bx, by in self._blocked_zones]
+            path2, inflate2 = plan_progressive(
+                arr, info,
+                (self._pos_x, self._pos_y), (gx, gy),
+                inflate_levels=self._inflate_descent,
+                unknown_penalty=self._unknown_penalty,
+                blocked_zones=bz2,
+            )
+            if path2 is not None:
+                path2_ahead = [
+                    p for p in path2
+                    if math.hypot(p[0] - self._pos_x, p[1] - self._pos_y) > _skip_dist
+                ]
+                min_cl2 = 999.0
+                bn_pos2 = (0.0, 0.0)
+                if path2_ahead:
+                    min_cl2, _, bn_pos2 = path_min_clearance(arr, info, path2_ahead)
+                if min_cl2 >= self._min_path_clearance_m:
+                    self.get_logger().info(
+                        f"reroute OK: clearance={min_cl2:.2f}m, "
+                        f"inflation={inflate2} cells"
+                    )
+                    return path2, "ok"
+                # Reroute is also narrow — block its bottleneck too and
+                # return unreachable so the stuck-detection / retry mechanism
+                # forces the planner to find a genuinely wide alternative.
+                if not any(
+                    math.hypot(bn_pos2[0] - ex, bn_pos2[1] - ey) < 0.5
+                    for ex, ey in self._blocked_zones
+                ):
+                    self._blocked_zones.append(bn_pos2)
+                self.get_logger().warn(
+                    f"reroute also narrow ({min_cl2:.2f}m) at "
+                    f"({bn_pos2[0]:+.2f},{bn_pos2[1]:+.2f}) "
+                    f"— blocking both bottlenecks, returning unreachable"
+                )
+                return None, "unreachable"
+            # Reroute failed entirely — keep first bottleneck blocked and
+            # return unreachable so the planner tries a different direction.
+            self.get_logger().warn(
+                "reroute failed — keeping bottleneck blocked, returning unreachable"
+            )
+            return None, "unreachable"
+
+        if inflate_used < self._inflate_cells:
+            self.get_logger().info(
+                f"narrow passage: inflation reduced to {inflate_used} cells"
+            )
         return path_world, "ok"
 
     # ---- precision landing (copied from explore_mission, kept in sync) ----
@@ -754,6 +863,10 @@ class GotoMission(OffboardTakeoff):
         last_plan_t = 0.0
         last_log = 0.0
         reached_announced = False
+        unreachable_retries = 0
+        # Stuck detection: track best distance to goal.
+        best_dist = float("inf")
+        last_progress_t = 0.0
         self._mode = "IDLE"
 
         while rclpy.ok():
@@ -777,6 +890,10 @@ class GotoMission(OffboardTakeoff):
                     cur_idx = 0
                     last_plan_t = 0.0  # force immediate plan
                     reached_announced = False
+                    unreachable_retries = 0
+                    best_dist = float("inf")
+                    last_progress_t = time.monotonic()
+                    self._blocked_zones.clear()
                     self._publish_goal_marker(hx, hy, state="active")
 
             # Collision recovery overrides everything (matches explore behaviour).
@@ -807,6 +924,10 @@ class GotoMission(OffboardTakeoff):
                 cur_idx = 0
                 last_plan_t = 0.0  # force immediate plan
                 reached_announced = False
+                unreachable_retries = 0
+                best_dist = float("inf")
+                last_progress_t = time.monotonic()
+                self._blocked_zones.clear()  # new goal → fresh slate
                 self._mode = "GOTO"
 
             if cur_goal is None:
@@ -825,6 +946,7 @@ class GotoMission(OffboardTakeoff):
                     self._publish_path([])  # clear path line
                     reached_announced = True
                     cur_path = []
+                    self._blocked_zones.clear()
                     if self._mode == "RTH":
                         # Hand off to precision-land. _precision_land runs the
                         # full descent + PX4 NAV_LAND + force-DISARM and blocks
@@ -854,6 +976,53 @@ class GotoMission(OffboardTakeoff):
                 time.sleep(0.1)
                 continue
 
+            # --- Stuck detection: no progress → add blocked zone & reroute ---
+            if cur_path and dist < best_dist - 0.15:
+                best_dist = dist
+                last_progress_t = now
+            if cur_path and (now - last_progress_t) > self._stuck_timeout:
+                if len(self._blocked_zones) >= self._max_blocked_zones:
+                    # Too many blocked zones — truly unreachable.
+                    self.get_logger().warn(
+                        f"stuck {self._max_blocked_zones} times — goal unreachable"
+                    )
+                    self._publish_goal_marker(gx, gy, state="unreachable")
+                    self._publish_path([])
+                    cur_goal = None
+                    cur_path = []
+                    self._blocked_zones.clear()
+                    unreachable_retries = 0
+                    self._mode = "IDLE"
+                    self._set_cmd(0.0, 0.0, self._alt_vd())
+                    time.sleep(0.1)
+                    continue
+                # Block the waypoint the drone is trying to reach (the
+                # bottleneck), not the drone's current hover position.  This
+                # forces the replanner to find a wider alternative route.
+                if cur_path and cur_idx < len(cur_path):
+                    bx, by = cur_path[cur_idx]
+                else:
+                    bx, by = self._pos_x, self._pos_y
+                # Avoid duplicating very close blocked zones
+                if not any(
+                    math.hypot(bx - ex, by - ey) < 0.5
+                    for ex, ey in self._blocked_zones
+                ):
+                    self._blocked_zones.append((bx, by))
+                else:
+                    # If the waypoint is already blocked, block current pos as fallback
+                    self._blocked_zones.append((self._pos_x, self._pos_y))
+                self.get_logger().warn(
+                    f"stuck → blocking ({bx:+.2f},{by:+.2f}), zone "
+                    f"#{len(self._blocked_zones)}/{self._max_blocked_zones}, "
+                    f"rerouting around bottleneck"
+                )
+                cur_path = []
+                cur_idx = 0
+                last_plan_t = 0.0
+                last_progress_t = now
+                best_dist = float("inf")
+
             # Replan periodically (or immediately on new goal).
             if (now - last_plan_t) >= self._replan_period or not cur_path:
                 last_plan_t = now
@@ -868,21 +1037,34 @@ class GotoMission(OffboardTakeoff):
                         )
                     cur_path = [(gx, gy)]
                     cur_idx = 0
+                    unreachable_retries = 0
                 elif status == "unreachable":
-                    tag = "RTH unreachable" if self._mode == "RTH" else "goal unreachable"
-                    self.get_logger().warn(
-                        f"{tag} ({gx:+.2f},{gy:+.2f}) — hovering"
-                    )
-                    self._publish_goal_marker(gx, gy, state="unreachable")
-                    self._publish_path([])
-                    cur_goal = None  # drop goal; wait for new click / new RTH
-                    cur_path = []
-                    # On RTH failure fall back to IDLE so operator can re-issue.
-                    self._mode = "IDLE"
+                    unreachable_retries += 1
+                    if unreachable_retries >= self._max_unreachable_retries:
+                        # Truly unreachable after all retries — give up.
+                        tag = "RTH unreachable" if self._mode == "RTH" else "goal unreachable"
+                        self.get_logger().warn(
+                            f"{tag} ({gx:+.2f},{gy:+.2f}) after "
+                            f"{unreachable_retries} retries — giving up"
+                        )
+                        self._publish_goal_marker(gx, gy, state="unreachable")
+                        self._publish_path([])
+                        cur_goal = None
+                        cur_path = []
+                        unreachable_retries = 0
+                        self._mode = "IDLE"
+                    else:
+                        # Keep goal, hover, retry next cycle (map may update).
+                        self.get_logger().info(
+                            f"path blocked to ({gx:+.2f},{gy:+.2f}), "
+                            f"retry {unreachable_retries}/{self._max_unreachable_retries} "
+                            f"— waiting for map update"
+                        )
                     self._set_cmd(0.0, 0.0, self._alt_vd())
                     time.sleep(0.1)
                     continue
                 else:  # ok
+                    unreachable_retries = 0
                     # Drop first point (that's where drone already sits).
                     if len(path_world) > 1:
                         path_world = path_world[1:]
@@ -924,6 +1106,7 @@ class GotoMission(OffboardTakeoff):
                 # Force replan after escape settles.
                 last_plan_t = 0.0
                 cur_path = []
+                last_progress_t = time.monotonic()  # reset stuck timer
                 time.sleep(0.1)
                 continue
 
