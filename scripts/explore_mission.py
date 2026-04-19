@@ -281,7 +281,19 @@ def smooth_path(inflated: np.ndarray, path: List[Tuple[int, int]]) -> List[Tuple
 # Progressive inflation planner — shared with goto_mission.py
 # ---------------------------------------------------------------------------
 
-INFLATE_DESCENT: List[int] = [8, 5, 3, 1, 0]
+# Drone footprint radius ≈ 0.25m (chassis legs at ±46°/±134° report within
+# 0.35m of the scanner). At the slam_toolbox default resolution (0.05m/cell)
+# the minimum physically-safe inflation is ceil(0.25 / 0.05) = 5 cells.
+#
+# Monotone clearance chain (controller never panics over a corridor the
+# planner thinks is safe):
+#     collision_range (0.40m) ≤ inflation_min (9 cells * 0.05 = 0.45m)
+#                              ≤ safety_near   (0.65m)
+#                              ≤ safety_far    (1.20m)
+# Iter13: iter12 still clipped at r=0.34 (prop tip ~11cm from wall).
+# Matched goto_mission chain: +5cm on collision_range, +1 cell inflation,
+# +10cm on safety_near, max_speed 0.50→0.40 (less tilt at escape).
+INFLATE_DESCENT: List[int] = [10, 9]
 
 
 def path_min_clearance(
@@ -405,7 +417,7 @@ class ExploreMission(OffboardTakeoff):
     def __init__(self, altitude: float, use_sim_time: bool) -> None:
         super().__init__(
             target_alt_m=altitude,
-            climb_speed_mps=0.5,
+            climb_speed_mps=0.8,
             settle_sec=8.0,
             command_period_sec=1.0,
             command_timeout_sec=30.0,
@@ -417,29 +429,38 @@ class ExploreMission(OffboardTakeoff):
         )
         self._altitude = altitude
 
-        # === SPEED PARAMS (slow and safe) ===
-        self._max_speed = 0.25          # max cruise speed (was 0.5)
-        self._min_speed = 0.05          # minimum creep speed near obstacles
-        self._return_speed = 0.20       # speed when returning home
+        # === SPEED PARAMS (faster, less timid near obstacles) ===
+        self._max_speed = 0.40          # iter13: 0.50 → 0.40 — less tilt, less prop-tip drift
+        self._min_speed = 0.20          # minimum creep speed near obstacles
+        self._return_speed = 0.30       # speed when returning home (iter 4b: 0.50 → 0.30 — escape vector can't catch up at 0.50)
 
         # === PURE PURSUIT ===
         self._lookahead = 1.5           # lookahead distance (was 0.8)
         self._reach_tol = 0.5           # goal reached tolerance
 
-        # === OBSTACLE AVOIDANCE (proportional) ===
-        self._safety_far = 2.0          # beyond this: full speed (was 1.5 — too late)
-        self._safety_near = 0.7         # below this: min speed + strong escape (was 0.5)
-        self._safety_half = math.radians(90.0)  # scan sector ±90°
+        # === OBSTACLE AVOIDANCE (proportional, less aggressive braking) ===
+        self._safety_far = 1.2          # beyond this: full speed
+        self._safety_near = 0.65        # iter13: was 0.55 — earlier repulsion
+        self._safety_half = math.radians(75.0)  # scan sector ±75° (was ±90° — narrower, less side-noise)
 
         # === COLLISION EMERGENCY ===
-        self._collision_range = 0.40    # hard stop + back-off threshold (was 0.25 — no time to react)
-        self._collision_speed = 0.15    # back-off speed (gentle)
-        self._collision_duration = 1.5  # back-off duration (was 1.0 — not enough)
+        # collision_range MUST be ≤ INFLATE_DESCENT[-1] * resolution so the
+        # controller never panics on corridors the planner considers clearable.
+        # Iter13: INFLATE_DESCENT=[10,9] at 0.05m/cell → narrow-passage margin 0.45m;
+        # collision_range=0.40 ≤ 0.45 ≤ safety_near=0.65. At r=0.40 emergency
+        # the x500 prop tip (0.23m from LiDAR) is 0.17m from wall — adequate
+        # margin for tilt/drift at cruise 0.40 m/s.
+        self._collision_range = 0.40    # iter13: was 0.35 — prop-tip clip margin
+        # iter12: 0.15 m/s × 1.0 s = 0.15 m travel — starting at r=0.20 this
+        # ends at r≈0.35 which still re-triggers collision on the next tick.
+        # 0.25 m/s × 2.0 s = 0.50 m clears the drone well past safety_near=0.55.
+        self._collision_speed = 0.25    # iter12: was 0.15 — escape faster
+        self._collision_duration = 2.0  # iter12: was 1.0 — longer back-off for real clearance
         self._collision_active_until = 0.0
         self._collision_vec = (0.0, 0.0)
 
-        # === PLANNER ===
-        self._inflate_cells = 8          # 40cm at 0.05 res = collision_range
+        # === PLANNER (allow narrower passages) ===
+        self._inflate_cells = 10         # iter13: 50cm at 0.05 res — matches INFLATE_DESCENT[0]
         self._min_cluster_cells = 12
         self._unknown_penalty = 2.0     # A* cost for unknown cells (5.0 was too high)
 
@@ -447,12 +468,66 @@ class ExploreMission(OffboardTakeoff):
         self._blacklist: List[Tuple[float, float, float]] = []
         self._blacklist_radius = 0.5    # reduced: 1.0 was too aggressive for small rooms
         self._blacklist_ttl = 45.0      # reduced: 90s blocked too many frontiers
+        self._blacklist_ttl_soft = 12.0 # short TTL for A*-fail; frontier may become reachable later
         self._min_path_dist = 0.15      # skip frontiers with path < 0.15m (was 0.3 — too aggressive)
+
+        # === BOTTLENECKS (hard-blocked regions around the drone's stuck pose) ===
+        # Blacklisting a frontier *goal* after ZONE-STUCK doesn't help: A* will
+        # route every alternate goal through the same narrow gap. Stamp the
+        # drone's stuck position as an obstacle in the planner grid so future
+        # A* calls avoid that pinch-point.
+        # Entry: (x, y, radius_m, t_expire).
+        self._stuck_bottlenecks: List[Tuple[float, float, float, float]] = []
+        # iter12: widen from 0.5 → 0.75. At 0.5 A* can still route within 0.25m
+        # of the collision point because inflation shrinks the blocked area.
+        # 0.75 ensures the next plan goes clearly around the pinch.
+        self._stuck_bottleneck_radius = 0.75
+        self._stuck_bottleneck_ttl = 60.0
+
+        # === TRIANGLE DETECTION ===
+        # If the drone has been stuck in the same ~1m zone >=3 times within 30s
+        # it's oscillating around an impassable region. Drop a bigger blocked
+        # zone over the triangle centroid so the next replan picks a frontier
+        # in a different direction instead of re-entering the pinch.
+        self._recent_stuck_events: List[Tuple[float, float, float]] = []
+        self._triangle_window = 30.0
+        self._triangle_radius = 1.0
+        self._triangle_min_events = 3
+        self._triangle_escape_radius = 1.5
+        self._triangle_escape_ttl = 120.0
+
+        # === ALTERNATIVE ROUTING ===
+        # When the best frontier is unreachable, try up to N-1 next-best frontiers
+        # in the SAME replan cycle. Gives the drone "alternative paths" to unknown
+        # zones — different frontiers often face the same unknown region from
+        # different sides, so if one side is blocked another may work.
+        self._max_alternatives = 6
+        # If all ranked frontiers failed A* this many cycles in a row, clear the
+        # soft blacklist so we retry everything once more before giving up.
+        self._retry_cleared_after_cycles = 3
 
         self._lock = threading.Lock()
         self._cmd_vn = 0.0
         self._cmd_ve = 0.0
         self._cmd_vd = 0.0
+        # Commanded NED yaw. NaN → PX4 holds current heading. Set to finite
+        # atan2(vE, vN) in the main goto/RTH loops so the drone points its
+        # nose along travel and the chassis LiDAR filter (±46°) doesn't sit
+        # across the travel axis.
+        self._cmd_yaw_ned = float("nan")
+        self._yaw_cmd_min_speed = 0.15
+        # Stop-turn-go: while current NED yaw differs from desired yaw by
+        # more than this tolerance, XY velocity is zeroed so the drone
+        # rotates in place first (see goto_mission.py for rationale).
+        self._yaw_align_tol = math.radians(20.0)
+
+        # Turn-escape: in narrow spaces prop-tip radius + collision_range
+        # exceeds the available free disk, so a pure turn-in-place triggers
+        # COLLISION and the rotation never finishes. When clearance drops
+        # below threshold during turning, drift away from the nearest wall
+        # while yaw keeps slewing toward the target direction.
+        self._turn_escape_clearance = 1.0
+        self._turn_escape_speed = 0.12
         self._exploration_done = False
 
         self._grid_msg: Optional[OccupancyGrid] = None
@@ -581,12 +656,16 @@ class ExploreMission(OffboardTakeoff):
     def publish_offboard_heartbeat(
         self, vx: float = 0.0, vy: float = 0.0, vz_ned: float = 0.0
     ) -> None:
+        yaw_ned = float("nan")
         if vx == 0.0 and vy == 0.0 and vz_ned == 0.0:
             with self._lock:
                 vx = self._cmd_vn
                 vy = self._cmd_ve
                 vz_ned = self._cmd_vd
-        super().publish_offboard_heartbeat(vx=vx, vy=vy, vz_ned=vz_ned)
+                yaw_ned = self._cmd_yaw_ned
+        super().publish_offboard_heartbeat(
+            vx=vx, vy=vy, vz_ned=vz_ned, yaw_ned=yaw_ned
+        )
 
     # ---- obstacle sensing ----
     def _get_scan_ranges_world(self) -> Optional[List[Tuple[float, float]]]:
@@ -604,9 +683,15 @@ class ExploreMission(OffboardTakeoff):
         return result
 
     def _compute_obstacle_velocity(
-        self, desired_vx_enu: float, desired_vy_enu: float
+        self, desired_vx_enu: float, desired_vy_enu: float,
+        repulse_gain: float = 1.0,
     ) -> Tuple[float, float, float, bool]:
         """Apply proportional obstacle avoidance.
+
+        repulse_gain: scale the side-repulsion term. When following a planned
+        path that already respects inflation (e.g. A\\* during RTH), pass 0.0
+        so the drone doesn't fight its own waypoint with a duplicate avoidance
+        force — that combo creates stable equilibria mid-flight.
 
         Returns (vx_enu, vy_enu, min_range_in_sector, is_emergency).
         """
@@ -668,6 +753,20 @@ class ExploreMission(OffboardTakeoff):
         if global_min < self._collision_range:
             return desired_vx_enu, desired_vy_enu, global_min, True
 
+        # Pre-collision warning (±180°): oblique entry into a narrow passage
+        # puts the closer wall OUTSIDE the ±safety_half forward sector, so the
+        # sector_min stays "inf" and the drone charges at max speed straight
+        # into the wall before the ±collision_range emergency trips.  Fold in
+        # the nearest obstacle from the full 360° scan whenever it's closer
+        # than safety_near, so both speed-scaling and repulsion treat the
+        # side-wall the same as a head-on obstacle.
+        if (
+            global_min < self._safety_near
+            and global_min < sector_min
+        ):
+            sector_min = global_min
+            closest_angle_body = global_min_angle
+
         # Proportional speed scaling based on sector_min
         if sector_min > self._safety_far:
             speed_factor = 1.0
@@ -688,7 +787,7 @@ class ExploreMission(OffboardTakeoff):
             obstacle_world = self._yaw + closest_angle_body
             t_repulse = 1.0 - max(0.0, (sector_min - self._safety_near) /
                                    max(self._safety_far - self._safety_near, 0.01))
-            repulse_strength = 0.25 * t_repulse  # was 0.15 — too weak near walls
+            repulse_strength = 0.25 * t_repulse * repulse_gain
             repulse_strength = max(0.0, min(0.25, repulse_strength))
             vx += -math.cos(obstacle_world) * repulse_strength
             vy += -math.sin(obstacle_world) * repulse_strength
@@ -734,13 +833,107 @@ class ExploreMission(OffboardTakeoff):
         # Escape = opposite direction, at gentle collision_speed
         ex = -math.cos(hit_world) * self._collision_speed
         ey = -math.sin(hit_world) * self._collision_speed
-        self._collision_active_until = time.monotonic() + self._collision_duration
+        now = time.monotonic()
+        self._collision_active_until = now + self._collision_duration
         self._collision_vec = (ex, ey)
+        # iter12: funnel collision through the same bookkeeping as ZONE-STUCK.
+        # _register_stuck_event adds the bottleneck AND counts toward triangle
+        # detection — so 3 collisions within 30s inside a 1m radius now trip
+        # TRIANGLE (1.5m escape bottleneck, 120s TTL) instead of looping
+        # indefinitely until 3 separate ZONE-STUCK events eventually fire.
+        triangle = self._register_stuck_event(now, self._pos_x, self._pos_y)
         self._log(
             f"COLLISION r={worst_r:.2f} angle_body={math.degrees(worst_angle):.1f}° "
             f"angle_world={math.degrees(hit_world):.1f}° "
-            f"→ escape vx={ex:.2f} vy={ey:.2f} for {self._collision_duration:.1f}s"
+            f"→ escape vx={ex:.2f} vy={ey:.2f} for {self._collision_duration:.1f}s "
+            f"[bottleneck @ ({self._pos_x:+.2f},{self._pos_y:+.2f}) "
+            f"r={self._stuck_bottleneck_radius:.1f}m ttl={self._stuck_bottleneck_ttl:.0f}s"
+            f"{' TRIANGLE' if triangle else ''}]"
         )
+
+    def _compute_turn_escape(self) -> Tuple[float, float, float]:
+        """While turning in place, drift away from the nearest wall if the
+        drone is cornered.
+
+        Returns (vn, ve, min_clearance). (0,0,min_clearance) when clearance
+        ≥ _turn_escape_clearance — normal turn-in-place is safe. Otherwise a
+        small velocity opposite the closest LiDAR hit so the drone rotates
+        AND slowly drifts into open space instead of colliding during yaw.
+        """
+        scan = self._scan
+        if scan is None or scan.angle_increment <= 0.0:
+            return 0.0, 0.0, float("inf")
+        rmin_valid = max(scan.range_min, 0.12)
+        ai = scan.angle_increment
+        _CHASSIS_ANGLES_DEG = [46.0, -46.0, 134.0, -134.0]
+        _CHASSIS_HALF_DEG = 8.0
+
+        def _is_chassis(angle_rad: float, r: float) -> bool:
+            if r > 0.35:
+                return False
+            deg = math.degrees(angle_rad)
+            for ca in _CHASSIS_ANGLES_DEG:
+                if abs(_normalize_angle_deg(deg - ca)) < _CHASSIS_HALF_DEG:
+                    return True
+            return False
+
+        worst_r = float("inf")
+        worst_angle = 0.0
+        for i, r in enumerate(scan.ranges):
+            angle_body = scan.angle_min + i * ai
+            if math.isfinite(r) and r >= rmin_valid and r < worst_r:
+                if not _is_chassis(angle_body, r):
+                    worst_r = r
+                    worst_angle = angle_body
+        if worst_r >= self._turn_escape_clearance:
+            return 0.0, 0.0, worst_r
+        hit_world = self._yaw + worst_angle
+        ex_enu = -math.cos(hit_world) * self._turn_escape_speed
+        ey_enu = -math.sin(hit_world) * self._turn_escape_speed
+        # ENU→NED: vN = ey_enu, vE = ex_enu
+        return ey_enu, ex_enu, worst_r
+
+    # ---- bottleneck / triangle bookkeeping ----
+    def _active_bottlenecks(
+        self, now: float
+    ) -> List[Tuple[float, float, float]]:
+        """Return live (x, y, radius_m) for plan_progressive; GC expired ones."""
+        self._stuck_bottlenecks = [
+            b for b in self._stuck_bottlenecks if b[3] > now
+        ]
+        return [(x, y, r) for (x, y, r, _t) in self._stuck_bottlenecks]
+
+    def _register_stuck_event(
+        self, now: float, x: float, y: float
+    ) -> bool:
+        """Record ZONE-STUCK; add bottleneck; return True on triangle detection."""
+        cutoff = now - self._triangle_window
+        self._recent_stuck_events = [
+            e for e in self._recent_stuck_events if e[2] > cutoff
+        ]
+        nearby = [
+            (ex, ey) for (ex, ey, _t) in self._recent_stuck_events
+            if math.hypot(ex - x, ey - y) < self._triangle_radius
+        ]
+        self._recent_stuck_events.append((x, y, now))
+        self._stuck_bottlenecks.append(
+            (x, y, self._stuck_bottleneck_radius,
+             now + self._stuck_bottleneck_ttl)
+        )
+        if len(nearby) + 1 < self._triangle_min_events:
+            return False
+        pts = nearby + [(x, y)]
+        cx = sum(p[0] for p in pts) / len(pts)
+        cy = sum(p[1] for p in pts) / len(pts)
+        self._stuck_bottlenecks.append(
+            (cx, cy, self._triangle_escape_radius,
+             now + self._triangle_escape_ttl)
+        )
+        self._log(
+            f"TRIANGLE @ ({cx:+.2f},{cy:+.2f}) r={self._triangle_escape_radius:.1f}m "
+            f"({len(pts)} stucks in {self._triangle_window:.0f}s)"
+        )
+        return True
 
     # ---- main planner ----
     def _planner_loop_outer(self) -> None:
@@ -760,11 +953,20 @@ class ExploreMission(OffboardTakeoff):
             time.sleep(0.2)
         return False
 
-    def _set_cmd(self, vn: float, ve: float, vd: float) -> None:
+    def _set_cmd(
+        self,
+        vn: float,
+        ve: float,
+        vd: float,
+        yaw_ned: float = float("nan"),
+    ) -> None:
+        """yaw_ned=NaN → hold current heading. Pass finite NED yaw to
+        command nose-to-motion in the main goto/RTH loops."""
         with self._lock:
             self._cmd_vn = vn
             self._cmd_ve = ve
             self._cmd_vd = vd
+            self._cmd_yaw_ned = yaw_ned
 
     def _alt_vd(self) -> float:
         err = self._altitude - self.current_altitude_m()
@@ -793,9 +995,12 @@ class ExploreMission(OffboardTakeoff):
         self._log(f"home=({self._home[0]:.2f},{self._home[1]:.2f}) "
                   f"pos=({self._pos_x:.2f},{self._pos_y:.2f})")
 
-        # Hold position for 3 seconds to let SLAM stabilize
-        self._log("stabilizing SLAM for 3 seconds...")
-        t_stable = time.monotonic() + 3.0
+        # Hold position for 10 seconds to let SLAM stabilize. 3s wasn't
+        # enough: the occupancy grid has too little known-free space, A*
+        # fails on first frontier, empty_cycles reaches 5 within 5s, and
+        # the mission terminates before the drone moves at all.
+        self._log("stabilizing SLAM for 10 seconds...")
+        t_stable = time.monotonic() + 10.0
         while rclpy.ok() and time.monotonic() < t_stable:
             self._set_cmd(0.0, 0.0, self._alt_vd())
             time.sleep(0.1)
@@ -814,10 +1019,20 @@ class ExploreMission(OffboardTakeoff):
         pose_log_fp = open("/tmp/explore_pose.log", "w", buffering=1)
         n_goals = 0
         skip_count = 0
+        # Set by triangle detection; next replan forbids descending inflation
+        # below self._inflate_cells so A* can't re-enter the narrow pinch.
+        force_max_inflation_next = False
 
-        REPLAN_PERIOD = 3.0      # replan every 3s (was 1.5 — too often)
-        STUCK_TIMEOUT = 20.0     # seconds before declaring stuck (was 15)
-        STUCK_MIN_PROGRESS = 0.3
+        REPLAN_PERIOD = 2.0      # replan every 2s (was 3.0 — react faster to stuck)
+        STUCK_TIMEOUT = 5.0      # seconds without progress → blacklist + replan (was 20.0)
+        STUCK_MIN_PROGRESS = 0.2 # need >=0.2m progress in STUCK_TIMEOUT (was 0.3)
+        # Position-stuck: if drone hasn't physically moved >ZONE_RADIUS in
+        # ZONE_TIMEOUT seconds while a goal is active → blacklist this goal.
+        # Reacts immediately (every loop tick), not only at replan boundaries.
+        ZONE_TIMEOUT = 5.0
+        ZONE_RADIUS = 0.30
+        zone_anchor_pos: Tuple[float, float] = (self._pos_x, self._pos_y)
+        zone_anchor_t = time.monotonic()
         last_plan_t = 0.0
 
         while rclpy.ok() and not self._exploration_done:
@@ -840,6 +1055,66 @@ class ExploreMission(OffboardTakeoff):
             arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(info.height, info.width)
             inflated = inflate_occupancy(arr, self._inflate_cells)
 
+            # Position-stuck zone tracker: drone moved out of anchor → reset.
+            if math.hypot(self._pos_x - zone_anchor_pos[0],
+                          self._pos_y - zone_anchor_pos[1]) > ZONE_RADIUS:
+                zone_anchor_pos = (self._pos_x, self._pos_y)
+                zone_anchor_t = now
+
+            # If we have a goal but haven't moved >ZONE_RADIUS for ZONE_TIMEOUT
+            # seconds → blacklist this goal and force immediate replan.
+            zone_stuck = (
+                cur_goal is not None
+                and now >= self._collision_active_until
+                and (now - zone_anchor_t) > ZONE_TIMEOUT
+            )
+            if zone_stuck:
+                triangle = self._register_stuck_event(
+                    now, self._pos_x, self._pos_y
+                )
+                # Only blacklist the goal if the drone is stuck NEAR it —
+                # i.e. physically at the destination and can't progress the
+                # last stretch. If stuck far away, the issue is the path/
+                # corridor; the goal itself (often the last remaining frontier
+                # cluster in a corner) must stay reachable, otherwise scoring
+                # filters it out and exploration terminates with corners
+                # unexplored. The bottleneck at stuck position (radius 0.5m,
+                # 60s TTL) forces A* to route around the pinch.
+                goal_dist = math.hypot(
+                    cur_goal[0] - self._pos_x,
+                    cur_goal[1] - self._pos_y,
+                )
+                near_goal = goal_dist < 1.5
+                # TRIANGLE (≥3 stucks in 30s at same centroid) means the goal
+                # is unreachable through ANY A*-planned corridor: even with
+                # new bottlenecks, the planner keeps finding paths the drone
+                # physically can't traverse. Blacklist the goal regardless of
+                # distance — scoring will pick a different cluster next cycle.
+                force_blacklist = triangle
+                do_blacklist = near_goal or force_blacklist
+                self._log(
+                    f"ZONE-STUCK {ZONE_TIMEOUT:.0f}s @ "
+                    f"({self._pos_x:.2f},{self._pos_y:.2f}) "
+                    f"goal=({cur_goal[0]:.2f},{cur_goal[1]:.2f}) "
+                    f"goal_dist={goal_dist:.2f} "
+                    f"→ bottleneck{'+blacklist' if do_blacklist else ''}+replan"
+                    + (" [TRIANGLE]" if triangle else "")
+                )
+                if do_blacklist:
+                    # TRIANGLE → hard TTL (45s), near_goal only → soft (12s).
+                    ttl = self._blacklist_ttl if force_blacklist \
+                        else self._blacklist_ttl_soft
+                    self._blacklist.append(
+                        (cur_goal[0], cur_goal[1], now + ttl)
+                    )
+                cur_goal = None
+                cur_path_world = []
+                zone_anchor_pos = (self._pos_x, self._pos_y)
+                zone_anchor_t = now
+                last_plan_t = 0.0  # force replan this cycle
+                if triangle:
+                    force_max_inflation_next = True
+
             need_replan = (now - last_plan_t) > REPLAN_PERIOD
             if cur_goal is None and (now - last_plan_t) > 1.0:
                 need_replan = True
@@ -855,6 +1130,7 @@ class ExploreMission(OffboardTakeoff):
                 clusters = cluster_frontiers(fmask, self._min_cluster_cells)
                 n_clusters = len(clusters)
                 self._blacklist = [b for b in self._blacklist if b[2] > now]
+                active_bottlenecks = self._active_bottlenecks(now)
 
                 scored = []
                 drone_gx, drone_gy = world_to_grid(self._pos_x, self._pos_y, info)
@@ -898,17 +1174,43 @@ class ExploreMission(OffboardTakeoff):
                         for bx, by, _ in self._blacklist
                     ):
                         continue
+                    # Skip frontiers inside an active bottleneck — A* would
+                    # fail on them and the cycle would just repeat.
+                    if any(
+                        math.hypot(wx - bx, wy - by) < br
+                        for (bx, by, br) in active_bottlenecks
+                    ):
+                        continue
                     d = math.hypot(wx - self._pos_x, wy - self._pos_y)
                     # Penalize very close frontiers (< 0.15m) — not worth the maneuver
                     if d < 0.15:
                         continue
-                    score = len(comp) / (d + 2.0)
+                    # Exp distance decay: size * exp(-d/2.0). Strong nearest-
+                    # neighbor bias → natural TSP-like sweep instead of diagonal
+                    # jumps between corners. Penalize >90° heading turn from
+                    # current motion direction to discourage zigzag / U-turns.
+                    base = len(comp) * math.exp(-d / 2.0)
+                    turn_mult = 1.0
+                    if cur_goal is not None:
+                        heading = math.atan2(
+                            cur_goal[1] - self._pos_y,
+                            cur_goal[0] - self._pos_x,
+                        )
+                        ang_to = math.atan2(wy - self._pos_y, wx - self._pos_x)
+                        dang = abs(_normalize_angle(ang_to - heading))
+                        # 0° → 1.0; 90° → 0.6; 180° → 0.3
+                        turn_mult = 0.3 + 0.7 * max(0.0, math.cos(dang / 2.0))
+                    score = base * turn_mult
                     scored.append((score, len(comp), wx, wy, cx_i, cy_i))
                 scored.sort(reverse=True)
                 if scored:
                     sc, sz, wx, wy, gx_c, gy_c = scored[0]
                     best_frontier = (wx, wy, sc, sz)
-                    self._log(f"best frontier: ({wx:.2f},{wy:.2f}) score={sc:.2f} size={sz} n_scored={len(scored)}")
+                    self._log(
+                        f"best frontier: ({wx:.2f},{wy:.2f}) score={sc:.2f} "
+                        f"size={sz} n_scored={len(scored)} "
+                        f"alts_available={min(len(scored), self._max_alternatives)}"
+                    )
                 else:
                     self._log(f"no scored frontiers (clusters={n_clusters} frontier_cells={fmask.sum()})")
 
@@ -932,89 +1234,186 @@ class ExploreMission(OffboardTakeoff):
                             (cur_goal[0], cur_goal[1], now + self._blacklist_ttl)
                         )
                         pick_new = True
-                    elif (
-                        best_frontier is not None
-                        and best_frontier[2] > 2.0 * cur_score
-                        and (now - last_replan_better_t) > 15.0
-                    ):
-                        self._log(f"much better frontier {best_frontier[2]:.2f} > 2*{cur_score:.2f}")
-                        last_replan_better_t = now
-                        pick_new = True
+                    # Goal stickiness: once committed, stay committed until the
+                    # goal is reached, A* fails, or ZONE-STUCK fires. Prior
+                    # "much better frontier × 2" rule caused diagonal crossings
+                    # between corners as cluster scores fluctuated.
 
                 if pick_new:
-                    if best_frontier is None:
+                    if not scored:
                         empty_cycles += 1
                         self._log(f"no valid frontier (empty_cycles={empty_cycles})")
                         cur_goal = None
                         cur_path_world = []
-                        if empty_cycles >= 5:
+                        # Before giving up: a stale soft-blacklist can hide the
+                        # last remaining frontier cluster (e.g. an unreached
+                        # corner whose goal was blacklisted on ZONE-STUCK).
+                        # Drop soft entries so the next cycle re-scores them.
+                        if empty_cycles >= self._retry_cleared_after_cycles:
+                            soft_cutoff = now + self._blacklist_ttl_soft + 1.0
+                            before = len(self._blacklist)
+                            self._blacklist = [
+                                b for b in self._blacklist if b[2] > soft_cutoff
+                            ]
+                            if len(self._blacklist) < before:
+                                self._log(
+                                    f"cleared {before - len(self._blacklist)} "
+                                    f"soft-blacklisted frontiers for retry"
+                                )
+                        if empty_cycles >= 15:
                             self._log("exploration finished — no frontiers")
                             break
                     else:
-                        wx, wy, sc, sz = best_frontier
-                        self._log(f"planning to frontier ({wx:.2f},{wy:.2f})")
-                        path_result, inflate_used = plan_progressive(
-                            arr, info,
-                            (self._pos_x, self._pos_y), (wx, wy),
-                            unknown_penalty=self._unknown_penalty,
+                        # Try up to N ranked frontiers in this cycle — when the
+                        # best is unreachable, next-best is usually a DIFFERENT
+                        # direction to the same unknown region (alternative path).
+                        picked = False
+                        n_tried = 0
+                        n_astar_failed = 0
+                        n_too_close = 0
+                        total_alts = min(len(scored), self._max_alternatives)
+                        ALT_SEARCH_TIMEOUT = 5.0
+                        t_alt_deadline = now + ALT_SEARCH_TIMEOUT
+                        # On triangle detection, forbid descending inflation
+                        # below _inflate_cells this replan — otherwise A* will
+                        # find the same narrow pinch again. One-shot: consumed
+                        # on entry, reset for future replans.
+                        alt_inflate_levels: Optional[List[int]] = (
+                            [self._inflate_cells] if force_max_inflation_next
+                            else None
                         )
-                        if path_result is None:
-                            self._log(
-                                f"A* failed to ({wx:.2f},{wy:.2f}) at all "
-                                f"inflation levels; blacklisting"
-                            )
-                            self._blacklist.append((wx, wy, now + self._blacklist_ttl))
-                            cur_goal = None
-                            cur_path_world = []
-                        else:
-                            if inflate_used < self._inflate_cells:
+                        force_max_inflation_next = False
+                        for alt_idx, (sc, sz, wx, wy, _gx, _gy) in enumerate(
+                            scored[: self._max_alternatives]
+                        ):
+                            if time.monotonic() > t_alt_deadline:
                                 self._log(
-                                    f"narrow passage: inflation reduced "
-                                    f"to {inflate_used} cells"
+                                    f"alt-search timeout (>{ALT_SEARCH_TIMEOUT:.0f}s) "
+                                    f"after {n_tried}/{total_alts} alts — blacklist & replan"
                                 )
-                            cur_path_world = path_result
-                            if len(cur_path_world) > 1:
-                                cur_path_world = cur_path_world[1:]
-                            # Skip frontiers that are too close (world distance)
-                            if len(cur_path_world) <= 1:
-                                # Smoothing collapsed path to 1 point — use direct distance
+                                if cur_goal is not None:
+                                    self._blacklist.append(
+                                        (cur_goal[0], cur_goal[1],
+                                         now + self._blacklist_ttl_soft)
+                                    )
+                                    cur_goal = None
+                                    cur_path_world = []
+                                break
+                            n_tried += 1
+                            self._log(
+                                f"planning alt {alt_idx+1}/{total_alts} "
+                                f"to ({wx:.2f},{wy:.2f}) score={sc:.2f}"
+                            )
+                            path_result, inflate_used = plan_progressive(
+                                arr, info,
+                                (self._pos_x, self._pos_y), (wx, wy),
+                                inflate_levels=alt_inflate_levels,
+                                unknown_penalty=self._unknown_penalty,
+                                blocked_zones=active_bottlenecks,
+                            )
+                            if path_result is None:
+                                n_astar_failed += 1
+                                self._log(
+                                    f"  A* failed to ({wx:.2f},{wy:.2f}); "
+                                    f"soft-blacklisting {self._blacklist_ttl_soft}s"
+                                )
+                                self._blacklist.append(
+                                    (wx, wy, now + self._blacklist_ttl_soft)
+                                )
+                                continue
+
+                            # Path found — validate length
+                            path_world_local = path_result
+                            if len(path_world_local) > 1:
+                                path_world_local = path_world_local[1:]
+                            if len(path_world_local) <= 1:
                                 path_dist = math.hypot(wx - self._pos_x, wy - self._pos_y)
                             else:
                                 path_dist = sum(
                                     math.hypot(
-                                        cur_path_world[i+1][0] - cur_path_world[i][0],
-                                        cur_path_world[i+1][1] - cur_path_world[i][1],
+                                        path_world_local[i+1][0] - path_world_local[i][0],
+                                        path_world_local[i+1][1] - path_world_local[i][1],
                                     )
-                                    for i in range(len(cur_path_world) - 1)
+                                    for i in range(len(path_world_local) - 1)
                                 )
                             if path_dist < self._min_path_dist:
+                                n_too_close += 1
                                 skip_count += 1
                                 self._log(
-                                    f"skip too-close frontier ({wx:.2f},{wy:.2f}) "
-                                    f"path_dist={path_dist:.2f}m < {self._min_path_dist}m "
-                                    f"(skip_count={skip_count})"
+                                    f"  skip too-close ({wx:.2f},{wy:.2f}) "
+                                    f"path_dist={path_dist:.2f}m (skip_count={skip_count})"
                                 )
                                 if skip_count >= 3:
-                                    self._log(f"blacklisting after {skip_count} skips")
-                                    self._blacklist.append((wx, wy, now + self._blacklist_ttl))
+                                    self._blacklist.append(
+                                        (wx, wy, now + self._blacklist_ttl)
+                                    )
                                     skip_count = 0
-                                cur_goal = None
-                                cur_path_world = []
-                            else:
-                                empty_cycles = 0
-                                skip_count = 0
-                                cur_path_idx = 0
-                                cur_goal = (wx, wy)
-                                cur_score = sc
-                                cur_goal_t = now
-                                last_progress_t = now
-                                last_progress_dist = math.hypot(
-                                    wx - self._pos_x, wy - self._pos_y
-                                )
-                                n_goals += 1
+                                continue  # try next alternative
+
+                            # Success — commit this frontier
+                            if inflate_used < self._inflate_cells:
                                 self._log(
-                                    f"NEW GOAL #{n_goals} ({wx:.2f},{wy:.2f}) "
-                                    f"score={sc:.2f} size={sz} pathlen={len(cur_path_world)}"
+                                    f"  narrow passage: inflation={inflate_used} cells"
+                                )
+                            cur_path_world = path_world_local
+                            empty_cycles = 0
+                            skip_count = 0
+                            cur_path_idx = 0
+                            cur_goal = (wx, wy)
+                            cur_score = sc
+                            cur_goal_t = now
+                            last_progress_t = now
+                            last_progress_dist = math.hypot(
+                                wx - self._pos_x, wy - self._pos_y
+                            )
+                            n_goals += 1
+                            self._log(
+                                f"NEW GOAL #{n_goals} ({wx:.2f},{wy:.2f}) "
+                                f"score={sc:.2f} size={sz} pathlen={len(cur_path_world)} "
+                                f"alt={alt_idx+1}/{n_tried}"
+                            )
+                            picked = True
+                            break  # stop iterating alternatives
+
+                        if not picked:
+                            cur_goal = None
+                            cur_path_world = []
+                            # Distinguish "no path exists" from "all frontiers
+                            # sit right on top of us" — only the former indicates
+                            # exploration is stalling.  If every candidate failed
+                            # purely because it was too close, the map will grow
+                            # on the next scan and new, farther frontiers will
+                            # appear; don't count that toward the finish gate.
+                            if n_astar_failed > 0:
+                                empty_cycles += 1
+                                self._log(
+                                    f"alternatives exhausted: {n_astar_failed} "
+                                    f"A*-fail, {n_too_close} too-close "
+                                    f"(empty_cycles={empty_cycles})"
+                                )
+                                if empty_cycles >= self._retry_cleared_after_cycles:
+                                    soft_cutoff = now + self._blacklist_ttl_soft + 1.0
+                                    before = len(self._blacklist)
+                                    self._blacklist = [
+                                        b for b in self._blacklist
+                                        if b[2] > soft_cutoff
+                                    ]
+                                    if len(self._blacklist) < before:
+                                        self._log(
+                                            f"cleared {before - len(self._blacklist)} "
+                                            f"soft-blacklisted frontiers for retry"
+                                        )
+                                if empty_cycles >= 15:
+                                    self._log(
+                                        "exploration finished — no reachable frontiers"
+                                    )
+                                    break
+                            else:
+                                # All candidates were too-close only — hover and
+                                # let SLAM grow the map.  No empty_cycles bump.
+                                self._log(
+                                    f"all {n_tried} candidates too-close; "
+                                    f"waiting for map to grow"
                                 )
                 elif cur_goal is not None and cur_path_world:
                     # Periodic replan to current goal — adapt path to map updates
@@ -1023,6 +1422,7 @@ class ExploreMission(OffboardTakeoff):
                         arr, info,
                         (self._pos_x, self._pos_y), cur_goal,
                         unknown_penalty=self._unknown_penalty,
+                        blocked_zones=active_bottlenecks,
                     )
                     if replan_result is not None:
                         if len(replan_result) > 1:
@@ -1036,15 +1436,27 @@ class ExploreMission(OffboardTakeoff):
                             )
 
             # ---- collision recovery (overrides everything) ----
+            # While this block is active the heartbeat thread uses the cmd we
+            # commit here (PX4 gets a deterministic hover/escape setpoint at
+            # ~20Hz).  We deliberately `continue` past the pure-pursuit block
+            # below so no stale goal-following can sneak a non-zero velocity
+            # through on the same tick the collision fired.
             if now < self._collision_active_until:
                 ex, ey = self._collision_vec
                 # Check if escape direction is also blocked — if so, stop
                 _, _, esc_sector, esc_emerg = self._compute_obstacle_velocity(ex, ey)
                 if esc_emerg or esc_sector < self._collision_range:
-                    # Escape blocked — hover in place instead of pushing into wall
+                    # Escape blocked on every side — hover in place AND drop
+                    # any cached goal/path so the post-recovery replan cannot
+                    # resume a route that was computed before the bottleneck
+                    # just registered by _trigger_collision_escape existed.
                     vn = 0.0
                     ve = 0.0
                     phase_str = "RECOVERY-HOLD"
+                    if cur_goal is not None or cur_path_world:
+                        cur_goal = None
+                        cur_path_world = []
+                        last_plan_t = 0.0  # force replan next tick
                 else:
                     vn = ey   # ENU→NED
                     ve = ex
@@ -1099,8 +1511,38 @@ class ExploreMission(OffboardTakeoff):
                 if is_emergency:
                     # Immediately stop, then set escape vector
                     self._set_cmd(0.0, 0.0, self._alt_vd())
+                    # iter12: blacklist the goal so we don't re-plan to the
+                    # same pinch immediately. Soft TTL (12s) by default; hard
+                    # TTL (45s) when this is a repeat collision within 10s
+                    # and within 2m — signals the goal is truly unreachable
+                    # from here and a different frontier must be tried.
+                    if cur_goal is not None:
+                        last_coll_t = getattr(self, "_last_coll_t", 0.0)
+                        last_coll_pos = getattr(self, "_last_coll_pos", None)
+                        is_repeat = (
+                            now - last_coll_t < 10.0
+                            and last_coll_pos is not None
+                            and math.hypot(
+                                last_coll_pos[0] - self._pos_x,
+                                last_coll_pos[1] - self._pos_y,
+                            ) < 2.0
+                        )
+                        ttl = (
+                            self._blacklist_ttl if is_repeat
+                            else self._blacklist_ttl_soft
+                        )
+                        self._blacklist.append(
+                            (cur_goal[0], cur_goal[1], now + ttl)
+                        )
+                        self._log(
+                            f"collision near goal ({cur_goal[0]:.2f},{cur_goal[1]:.2f}), "
+                            f"blacklisted {ttl:.0f}s{' [REPEAT]' if is_repeat else ''}, will replan"
+                        )
+                    else:
+                        self._log("collision, no goal")
+                    self._last_coll_t = now
+                    self._last_coll_pos = (self._pos_x, self._pos_y)
                     self._trigger_collision_escape()
-                    self._log(f"collision near goal ({cur_goal[0]:.2f},{cur_goal[1]:.2f}), will replan" if cur_goal else "collision, no goal")
                     cur_goal = None
                     cur_path_world = []
                     last_progress_t = now
@@ -1111,7 +1553,25 @@ class ExploreMission(OffboardTakeoff):
                 vn = vy_enu
                 ve = vx_enu
 
-            self._set_cmd(vn, ve, self._alt_vd())
+            # Point nose along motion direction (NED yaw = atan2(vE, vN)) so
+            # the chassis LiDAR filter (±46°) doesn't sit across the travel
+            # axis. Skip when near-still to avoid spin-in-place on noise.
+            speed_ne = math.hypot(vn, ve)
+            if speed_ne > self._yaw_cmd_min_speed:
+                yaw_cmd = math.atan2(ve, vn)
+                # Stop-turn-go: rotate in place while yaw error is large.
+                yaw_err = _normalize_angle(yaw_cmd - self._yaw_ned)
+                if abs(yaw_err) > self._yaw_align_tol:
+                    esc_vn, esc_ve, esc_clear = self._compute_turn_escape()
+                    if esc_vn != 0.0 or esc_ve != 0.0:
+                        vn = esc_vn
+                        ve = esc_ve
+                    else:
+                        vn = 0.0
+                        ve = 0.0
+            else:
+                yaw_cmd = float("nan")
+            self._set_cmd(vn, ve, self._alt_vd(), yaw_ned=yaw_cmd)
 
             if now - last_log >= 1.0:
                 last_log = now
@@ -1151,12 +1611,26 @@ class ExploreMission(OffboardTakeoff):
         t_end = time.monotonic() + 120.0
         self._log(f"RTH to ({hx:.2f},{hy:.2f})")
         last_log = 0.0
+        # Stuck detector: if dist doesn't drop > 0.5m within 10s the drone is
+        # caught in an A*-vs-repulsion equilibrium. Break early so precision-
+        # land fallback triggers without waiting the full 120s timeout.
+        stuck_anchor_t = time.monotonic()
+        stuck_anchor_dist = math.hypot(hx - self._pos_x, hy - self._pos_y)
 
         while rclpy.ok() and time.monotonic() < t_end:
             now = time.monotonic()
             dx = hx - self._pos_x
             dy = hy - self._pos_y
             dist = math.hypot(dx, dy)
+            if (stuck_anchor_dist - dist) > 0.5:
+                stuck_anchor_t = now
+                stuck_anchor_dist = dist
+            elif (now - stuck_anchor_t) > 10.0:
+                self._log(
+                    f"RTH stuck @ dist={dist:.2f} — repulsion equilibrium; "
+                    f"aborting RTH, handing off to precision-land"
+                )
+                break
             if dist < 0.5:
                 self._log(f"home reached, dist={dist:.2f}")
                 # Hover for 3 seconds at home
@@ -1180,6 +1654,7 @@ class ExploreMission(OffboardTakeoff):
             # Plan A* to home (progressive inflation for narrow passages)
             grid_msg = self._grid_msg
             path_world: List[Tuple[float, float]] = []
+            path_from_astar = False
             if grid_msg is not None:
                 info = grid_msg.info
                 arr = np.asarray(grid_msg.data, dtype=np.int8).reshape(
@@ -1189,9 +1664,11 @@ class ExploreMission(OffboardTakeoff):
                     arr, info,
                     (self._pos_x, self._pos_y), (hx, hy),
                     unknown_penalty=self._unknown_penalty,
+                    blocked_zones=self._active_bottlenecks(time.monotonic()),
                 )
                 if rth_result is not None:
                     path_world = rth_result
+                    path_from_astar = True
             if not path_world:
                 path_world = [(hx, hy)]
 
@@ -1212,9 +1689,18 @@ class ExploreMission(OffboardTakeoff):
                 vx_enu = vx_enu / norm * speed
                 vy_enu = vy_enu / norm * speed
 
-            # Apply obstacle avoidance during return too
+            # Apply obstacle avoidance during return too. With a valid A*
+            # path the inflation already covers static geometry, but control
+            # drift (~0.05m) + tilt at cruise (~0.05m) still put the drone
+            # inside the collision_range if repulsion is fully disabled.
+            # Use REDUCED repulsion (gain 0.35) — enough to steer away from
+            # close walls, not enough to create stable equilibrium that
+            # cancels the A* lookahead.
+            rth_repulse_gain = 0.35 if path_from_astar else 1.0
             vx_enu, vy_enu, sector_min, is_emergency = \
-                self._compute_obstacle_velocity(vx_enu, vy_enu)
+                self._compute_obstacle_velocity(
+                    vx_enu, vy_enu, repulse_gain=rth_repulse_gain
+                )
             if is_emergency:
                 self._set_cmd(0.0, 0.0, self._alt_vd())
                 self._trigger_collision_escape()
@@ -1223,7 +1709,22 @@ class ExploreMission(OffboardTakeoff):
 
             vn = vy_enu
             ve = vx_enu
-            self._set_cmd(vn, ve, self._alt_vd())
+            # Same nose-to-motion + stop-turn-go as the main explore loop.
+            speed_ne = math.hypot(vn, ve)
+            if speed_ne > self._yaw_cmd_min_speed:
+                yaw_cmd = math.atan2(ve, vn)
+                yaw_err = _normalize_angle(yaw_cmd - self._yaw_ned)
+                if abs(yaw_err) > self._yaw_align_tol:
+                    esc_vn, esc_ve, _esc_clear = self._compute_turn_escape()
+                    if esc_vn != 0.0 or esc_ve != 0.0:
+                        vn = esc_vn
+                        ve = esc_ve
+                    else:
+                        vn = 0.0
+                        ve = 0.0
+            else:
+                yaw_cmd = float("nan")
+            self._set_cmd(vn, ve, self._alt_vd(), yaw_ned=yaw_cmd)
 
             if now - last_log >= 2.0:
                 last_log = now

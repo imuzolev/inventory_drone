@@ -121,26 +121,69 @@ class GotoMission(OffboardTakeoff):
         self._altitude = altitude
 
         # === CONTROL PARAMS ===
-        self._max_speed = 0.4          # horizontal cap (faster than explore's 0.25 — no frontiers to sweep)
-        self._min_speed = 0.05         # creep speed near obstacles
+        # iter 5: 0.80 → 0.50 — user reports the drone wobbles at 0.80;
+        # lower cruise gives the pure-pursuit + obstacle-avoidance loop room
+        # to settle without oscillating around the path.
+        self._max_speed = 0.50
+        self._min_speed = 0.20         # creep speed near obstacles
         self._reach_tol = 0.20         # goal reached tolerance (m)
         self._lookahead = 1.5          # pure-pursuit lookahead (m)
 
-        # === OBSTACLE AVOIDANCE (copied from explore_mission) ===
-        self._safety_far = 2.0
-        self._safety_near = 0.7
+        # === MOVE STATE MACHINE (stop-turn-go + post-turn settle + ramp) ===
+        # idle    — hover, no active command
+        # turning — |yaw_err| > align_tol, vn=ve=0, only yaw command
+        # settling — yaw just aligned, hold vn=ve=0 for _post_turn_settle_sec
+        #            so attitude stabilises before translation starts
+        # moving  — linear ramp of velocity from 0 to 1.0 over _ramp_sec,
+        #            so takeoff from standstill is gradual, not snap-to-max
+        self._move_state = "idle"
+        self._settle_start_t: Optional[float] = None
+        self._move_start_t: Optional[float] = None
+        # iter 6: 0.5s → 1.5s — user wants more time for attitude to settle
+        # after the turn-in-place before translation begins.
+        self._post_turn_settle_sec = 1.5
+        self._ramp_sec = 1.5
+
+        # === YAW SLEW-RATE LIMIT ===
+        # We don't feed PX4 a raw atan2(vE,vN) setpoint anymore — instead we
+        # slew-limit it at _yaw_rate_max so the drone turns gently. 30°/s is
+        # slower than PX4's default MPC_YAWRAUTO_MAX (~45°/s). No PX4 param
+        # change needed; the slewed setpoint is always ahead of the drone by
+        # at most yaw_rate_max*dt, so PX4's controller never "races".
+        self._yaw_rate_max = math.radians(30.0)
+        self._prev_yaw_cmd: Optional[float] = None
+        self._prev_yaw_t: Optional[float] = None
+        # Near the goal, stop recomputing yaw so the drone doesn't spin to
+        # chase tiny direction jitter when it's about to hover. PX4 holds
+        # the last finite yaw setpoint while we send NaN.
+        self._no_yaw_zone_m = 0.8
+
+        # === OBSTACLE AVOIDANCE ===
+        # iter 6: widened buffers after collisions still happened at 0.40 /
+        # 0.70. Earlier slowdown gives PX4 time to brake against inertia.
+        self._safety_far = 2.5
+        self._safety_near = 0.8
         self._safety_half = math.radians(90.0)
 
-        # === COLLISION EMERGENCY (copied from explore_mission) ===
-        self._collision_range = 0.40
-        self._collision_speed = 0.15
-        self._collision_duration = 1.5
+        # === COLLISION EMERGENCY ===
+        # iter 6: 0.40→0.45 (earlier trigger), 0.15→0.30 (stronger push),
+        # 1.5→2.0s (longer escape window). Old escape distance (0.15·1.5 =
+        # 0.22m) was less than the penetration we observed in logs (0.28m+).
+        self._collision_range = 0.45
+        self._collision_speed = 0.30
+        self._collision_duration = 2.0
         self._collision_active_until = 0.0
         self._collision_vec = (0.0, 0.0)
 
         # === PLANNER ===
-        self._inflate_cells = 8        # 40cm @ res 0.05 = collision_range
-        self._inflate_descent = INFLATE_DESCENT  # [8,5,3,1,0] — progressive for narrow passages
+        # Monotone clearance chain (iter 6):
+        #     collision_range (0.45m)
+        #       ≤ inflation_min (10 cells * 0.05 = 0.50m)
+        #       ≤ safety_near    (0.80m)
+        # Wider inflation forces A* further from walls so pure-pursuit
+        # tracking error can't push the drone into collision_range.
+        self._inflate_cells = 11         # 55cm @ res 0.05
+        self._inflate_descent = [11, 10]  # 55cm → 50cm, both ≥ collision_range
         self._unknown_penalty = 2.0
         self._replan_period = 3.0      # seconds between A* replans while in motion
 
@@ -150,7 +193,7 @@ class GotoMission(OffboardTakeoff):
         self._blocked_zones: List[Tuple[float, float]] = []  # world coords of stuck points
         self._blocked_radius_m = 1.5        # radius of each blocked zone (metres)
         self._max_blocked_zones = 8         # after this many zones, give up
-        self._min_path_clearance_m = 0.40   # reject paths closer to obstacles than this
+        self._min_path_clearance_m = 0.45   # iter 6: 0.40→0.45, matches collision_range
 
         # === MISSION MODE / RTH ===
         # IDLE: no goal, hover. GOTO: flying user-clicked goal.
@@ -179,10 +222,32 @@ class GotoMission(OffboardTakeoff):
         self._aruco_detected: bool = False
 
         # Shared cmd (planner thread writes; heartbeat reads under lock).
+        # _cmd_yaw_ned = NaN means "hold current heading"; PX4 rotates to this
+        # yaw when finite. Set it in the main goto loop so the drone points
+        # its nose along the travel direction (avoids diagonal-width collisions
+        # from the chassis LiDAR filter at ±46°).
         self._lock = threading.Lock()
         self._cmd_vn = 0.0
         self._cmd_ve = 0.0
         self._cmd_vd = 0.0
+        self._cmd_yaw_ned = float("nan")
+        # Below this planar speed we don't command a yaw — prevents spinning
+        # in place on noise / hover / precision-land lateral corrections.
+        self._yaw_cmd_min_speed = 0.15
+        # Stop-turn-go: while current NED yaw differs from desired yaw by
+        # more than this tolerance, XY velocity is zeroed so the drone
+        # rotates in place first. Prevents diagonal motion during the turn
+        # (the chassis LiDAR ±46° filter hides close obstacles on that axis).
+        self._yaw_align_tol = math.radians(20.0)
+
+        # Turn-escape: in a narrow corridor the drone's prop-tip radius
+        # (~0.23m) plus collision_range exceeds the available clearance, so a
+        # pure turn-in-place triggers repeated COLLISION and the drone can
+        # never complete the rotation. When min clearance drops below this
+        # threshold during turning, drift gently in the direction of the
+        # largest free sector while yaw keeps slewing toward the target.
+        self._turn_escape_clearance = 1.0
+        self._turn_escape_speed = 0.12
 
         # Pose from TF map → base_link.
         self._pos_x = 0.0
@@ -416,19 +481,54 @@ class GotoMission(OffboardTakeoff):
     def publish_offboard_heartbeat(
         self, vx: float = 0.0, vy: float = 0.0, vz_ned: float = 0.0
     ) -> None:
+        yaw_ned = float("nan")
         if vx == 0.0 and vy == 0.0 and vz_ned == 0.0:
             with self._lock:
                 vx = self._cmd_vn
                 vy = self._cmd_ve
                 vz_ned = self._cmd_vd
-        super().publish_offboard_heartbeat(vx=vx, vy=vy, vz_ned=vz_ned)
+                yaw_ned = self._cmd_yaw_ned
+        super().publish_offboard_heartbeat(
+            vx=vx, vy=vy, vz_ned=vz_ned, yaw_ned=yaw_ned
+        )
+
+    def _slew_yaw(self, desired_ned: float) -> float:
+        """Rate-limit the yaw setpoint so PX4 rotates at <= _yaw_rate_max.
+
+        On first use (or after a gap > 0.5s of inactivity) we re-seed from
+        the drone's current NED yaw so the setpoint doesn't jump.
+        """
+        now = time.monotonic()
+        if (self._prev_yaw_cmd is None
+                or not math.isfinite(self._prev_yaw_cmd)
+                or self._prev_yaw_t is None
+                or (now - self._prev_yaw_t) > 0.5):
+            self._prev_yaw_cmd = self._yaw_ned
+            self._prev_yaw_t = now
+            return self._prev_yaw_cmd
+        dt = max(0.01, now - self._prev_yaw_t)
+        self._prev_yaw_t = now
+        err = _normalize_angle(desired_ned - self._prev_yaw_cmd)
+        max_step = self._yaw_rate_max * dt
+        step = max(-max_step, min(max_step, err))
+        self._prev_yaw_cmd = _normalize_angle(self._prev_yaw_cmd + step)
+        return self._prev_yaw_cmd
 
     # ---- control helpers ----
-    def _set_cmd(self, vn: float, ve: float, vd: float) -> None:
+    def _set_cmd(
+        self,
+        vn: float,
+        ve: float,
+        vd: float,
+        yaw_ned: float = float("nan"),
+    ) -> None:
+        """yaw_ned=NaN → hold current heading. Pass a finite NED yaw to
+        command the nose-to-motion direction in the main goto loop."""
         with self._lock:
             self._cmd_vn = vn
             self._cmd_ve = ve
             self._cmd_vd = vd
+            self._cmd_yaw_ned = yaw_ned
 
     def _alt_vd(self) -> float:
         err = self._altitude - self.current_altitude_m()
@@ -541,6 +641,36 @@ class GotoMission(OffboardTakeoff):
             f"COLLISION r={worst_r:.2f} angle_body={math.degrees(worst_angle):.1f}° "
             f"→ escape vx={ex:.2f} vy={ey:.2f} for {self._collision_duration:.1f}s"
         )
+
+    def _compute_turn_escape(self) -> Tuple[float, float, float]:
+        """While turning in place, drift away from the nearest wall if the
+        drone is cornered.
+
+        Returns (vn, ve, min_clearance). Returns (0,0,min_clearance) when
+        min clearance ≥ _turn_escape_clearance (normal turn-in-place is safe);
+        otherwise a small velocity opposite the closest LiDAR hit so the
+        drone rotates AND slowly drifts into open space.
+        """
+        scan = self._scan
+        if scan is None or scan.angle_increment <= 0.0:
+            return 0.0, 0.0, float("inf")
+        rmin_valid = max(scan.range_min, 0.12)
+        ai = scan.angle_increment
+        worst_r = float("inf")
+        worst_angle = 0.0
+        for i, r in enumerate(scan.ranges):
+            angle_body = scan.angle_min + i * ai
+            if math.isfinite(r) and r >= rmin_valid and r < worst_r:
+                if not _is_chassis_ray(angle_body, r):
+                    worst_r = r
+                    worst_angle = angle_body
+        if worst_r >= self._turn_escape_clearance:
+            return 0.0, 0.0, worst_r
+        hit_world = self._yaw + worst_angle
+        ex_enu = -math.cos(hit_world) * self._turn_escape_speed
+        ey_enu = -math.sin(hit_world) * self._turn_escape_speed
+        # ENU→NED: vN = ey_enu, vE = ex_enu
+        return ey_enu, ex_enu, worst_r
 
     # ---- planning ----
     def _stamp_blocked_zones(
@@ -894,6 +1024,10 @@ class GotoMission(OffboardTakeoff):
                     best_dist = float("inf")
                     last_progress_t = time.monotonic()
                     self._blocked_zones.clear()
+                    # Fresh turn-settle-ramp on RTH engage.
+                    self._move_state = "idle"
+                    self._settle_start_t = None
+                    self._move_start_t = None
                     self._publish_goal_marker(hx, hy, state="active")
 
             # Collision recovery overrides everything (matches explore behaviour).
@@ -928,6 +1062,13 @@ class GotoMission(OffboardTakeoff):
                 best_dist = float("inf")
                 last_progress_t = time.monotonic()
                 self._blocked_zones.clear()  # new goal → fresh slate
+                # Fresh turn-settle-ramp on each new goal — so the drone
+                # always turns first, then settles, then ramps up.
+                self._move_state = "idle"
+                self._settle_start_t = None
+                self._move_start_t = None
+                self._prev_yaw_cmd = None
+                self._prev_yaw_t = None
                 self._mode = "GOTO"
 
             if cur_goal is None:
@@ -1107,12 +1248,92 @@ class GotoMission(OffboardTakeoff):
                 last_plan_t = 0.0
                 cur_path = []
                 last_progress_t = time.monotonic()  # reset stuck timer
+                # After escape, restart the turn-settle-ramp sequence.
+                self._move_state = "idle"
+                self._settle_start_t = None
+                self._move_start_t = None
+                self._prev_yaw_cmd = None
+                self._prev_yaw_t = None
                 time.sleep(0.1)
                 continue
 
             vn = vy_enu  # NED north
             ve = vx_enu  # NED east
-            self._set_cmd(vn, ve, self._alt_vd())
+            # Stop-turn-go + post-turn settle + speed ramp + slew yaw.
+            # States:
+            #   turning  — rotate in place, vn=ve=0
+            #   settling — yaw aligned, hold still for _post_turn_settle_sec
+            #   moving   — translate with linear ramp 0→1 over _ramp_sec
+            # Within _no_yaw_zone_m of the goal we stop commanding yaw (NaN)
+            # so the drone keeps its current heading while finishing the
+            # approach — prevents last-metre spinning caused by direction
+            # jitter as dist→0.
+            speed_ne = math.hypot(vn, ve)
+            near_goal = dist < self._no_yaw_zone_m
+            if speed_ne > self._yaw_cmd_min_speed and not near_goal:
+                desired_yaw = math.atan2(ve, vn)
+                # State machine uses the *actual* drone yaw error, so we wait
+                # for the vehicle to physically rotate, not just the setpoint.
+                yaw_err = _normalize_angle(desired_yaw - self._yaw_ned)
+                if abs(yaw_err) > self._yaw_align_tol:
+                    if self._move_state != "turning":
+                        self._move_state = "turning"
+                        self._settle_start_t = None
+                        self._move_start_t = None
+                    esc_vn, esc_ve, esc_clear = self._compute_turn_escape()
+                    if esc_vn != 0.0 or esc_ve != 0.0:
+                        vn = esc_vn
+                        ve = esc_ve
+                        if now - last_log >= 1.0:
+                            self.get_logger().info(
+                                f"turn-escape: clearance={esc_clear:.2f}m < "
+                                f"{self._turn_escape_clearance:.2f}m → "
+                                f"drift vN={vn:+.2f} vE={ve:+.2f} while rotating"
+                            )
+                    else:
+                        vn = 0.0
+                        ve = 0.0
+                else:
+                    if self._move_state == "turning":
+                        self._move_state = "settling"
+                        self._settle_start_t = now
+                        vn = 0.0
+                        ve = 0.0
+                    elif self._move_state == "settling":
+                        if (self._settle_start_t is None or
+                                (now - self._settle_start_t)
+                                < self._post_turn_settle_sec):
+                            vn = 0.0
+                            ve = 0.0
+                        else:
+                            self._move_state = "moving"
+                            self._move_start_t = now
+                            vn = 0.0  # first tick of moving: ramp=0
+                            ve = 0.0
+                    elif self._move_state == "moving":
+                        elapsed = (now - self._move_start_t
+                                   if self._move_start_t is not None else 0.0)
+                        ramp = max(0.0, min(1.0, elapsed / self._ramp_sec))
+                        vn *= ramp
+                        ve *= ramp
+                    else:  # 'idle'
+                        self._move_state = "moving"
+                        self._move_start_t = now
+                        vn = 0.0
+                        ve = 0.0
+                # Slew-limit the yaw setpoint so PX4 turns at <= yaw_rate_max.
+                yaw_ned = self._slew_yaw(desired_yaw)
+            else:
+                # No active yaw command (near goal or slow). Reset slew state
+                # and move state so next engagement is fresh.
+                yaw_ned = float("nan")
+                self._prev_yaw_cmd = None
+                self._prev_yaw_t = None
+                if self._move_state != "idle" and speed_ne <= self._yaw_cmd_min_speed:
+                    self._move_state = "idle"
+                    self._settle_start_t = None
+                    self._move_start_t = None
+            self._set_cmd(vn, ve, self._alt_vd(), yaw_ned=yaw_ned)
 
             if now - last_log >= 1.0:
                 last_log = now
