@@ -1132,7 +1132,9 @@ class ExploreMission(OffboardTakeoff):
                 self._blacklist = [b for b in self._blacklist if b[2] > now]
                 active_bottlenecks = self._active_bottlenecks(now)
 
-                scored = []
+                # Collect valid candidates first (geometry + filters),
+                # then order them via greedy NN-tour (TSP heuristic).
+                candidates: List[Tuple[int, float, float, int, int]] = []
                 drone_gx, drone_gy = world_to_grid(self._pos_x, self._pos_y, info)
                 for comp in clusters:
                     # For large clusters: pick the farthest free cell from drone
@@ -1185,24 +1187,45 @@ class ExploreMission(OffboardTakeoff):
                     # Penalize very close frontiers (< 0.15m) — not worth the maneuver
                     if d < 0.15:
                         continue
-                    # Exp distance decay: size * exp(-d/2.0). Strong nearest-
-                    # neighbor bias → natural TSP-like sweep instead of diagonal
-                    # jumps between corners. Penalize >90° heading turn from
-                    # current motion direction to discourage zigzag / U-turns.
-                    base = len(comp) * math.exp(-d / 2.0)
-                    turn_mult = 1.0
-                    if cur_goal is not None:
-                        heading = math.atan2(
-                            cur_goal[1] - self._pos_y,
-                            cur_goal[0] - self._pos_x,
-                        )
-                        ang_to = math.atan2(wy - self._pos_y, wx - self._pos_x)
-                        dang = abs(_normalize_angle(ang_to - heading))
-                        # 0° → 1.0; 90° → 0.6; 180° → 0.3
-                        turn_mult = 0.3 + 0.7 * max(0.0, math.cos(dang / 2.0))
-                    score = base * turn_mult
-                    scored.append((score, len(comp), wx, wy, cx_i, cy_i))
-                scored.sort(reverse=True)
+                    candidates.append((len(comp), wx, wy, cx_i, cy_i))
+
+                # Greedy nearest-neighbor TSP tour through all candidates
+                # starting from the drone's real pose+heading. This produces a
+                # coherent sweep (no corner-to-corner jumps) and replaces the
+                # prior local exp(-d) scoring which was globally inconsistent.
+                #   cost = dist * (1 + TURN_ALPHA * dang / pi) / log1p(size)
+                # - dist   : Euclidean from last tour point to candidate
+                # - dang   : heading change (0 = keep going straight)
+                # - size   : log-scaled bonus for large clusters (mild)
+                # After picking a candidate, heading updates to the leg just
+                # travelled so the next leg continues the sweep direction.
+                TURN_ALPHA = 2.0  # 180° turn triples base cost
+                scored: List[Tuple[float, int, float, float, int, int]] = []
+                remaining = list(candidates)
+                tour_x, tour_y = self._pos_x, self._pos_y
+                tour_heading = self._yaw
+                while remaining:
+                    best_i = -1
+                    best_cost = float("inf")
+                    for i, (sz_i, wx_i, wy_i, _, _) in enumerate(remaining):
+                        dx_i = wx_i - tour_x
+                        dy_i = wy_i - tour_y
+                        d_i = math.hypot(dx_i, dy_i)
+                        ang_to_i = math.atan2(dy_i, dx_i) if d_i > 1e-6 else tour_heading
+                        dang_i = abs(_normalize_angle(ang_to_i - tour_heading))
+                        turn_mult_i = 1.0 + TURN_ALPHA * (dang_i / math.pi)
+                        size_bonus_i = max(1.0, math.log1p(sz_i))
+                        cost_i = (d_i * turn_mult_i) / size_bonus_i
+                        if cost_i < best_cost:
+                            best_cost = cost_i
+                            best_i = i
+                    sz_p, wx_p, wy_p, cx_p, cy_p = remaining.pop(best_i)
+                    # Tour-rank "score" (earlier = higher) for log compatibility
+                    tour_rank = float(len(candidates) - len(scored))
+                    scored.append((tour_rank, sz_p, wx_p, wy_p, cx_p, cy_p))
+                    if math.hypot(wx_p - tour_x, wy_p - tour_y) > 1e-6:
+                        tour_heading = math.atan2(wy_p - tour_y, wx_p - tour_x)
+                    tour_x, tour_y = wx_p, wy_p
                 if scored:
                     sc, sz, wx, wy, gx_c, gy_c = scored[0]
                     best_frontier = (wx, wy, sc, sz)
@@ -1594,7 +1617,20 @@ class ExploreMission(OffboardTakeoff):
             time.sleep(0.1)
 
         self._log("returning home")
-        self._return_home()
+        # Dock is the only sanctioned landing spot — retry RTH up to 2 passes
+        # if the first ends far from home (equilibrium, map gaps, collisions).
+        for rth_attempt in range(1, 3):
+            self._return_home()
+            if self._home is None:
+                break
+            dist_h = math.hypot(
+                self._home[0] - self._pos_x, self._home[1] - self._pos_y
+            )
+            if dist_h < 1.0:
+                break
+            self._log(
+                f"RTH pass {rth_attempt} ended {dist_h:.2f}m from home — retrying"
+            )
         self._save_map_and_home()
         # Precision landing on the ArUco dock marker
         self._precision_land()
@@ -1608,14 +1644,17 @@ class ExploreMission(OffboardTakeoff):
         if self._home is None:
             return
         hx, hy = self._home[0], self._home[1]
-        t_end = time.monotonic() + 120.0
+        t_end = time.monotonic() + 180.0
         self._log(f"RTH to ({hx:.2f},{hy:.2f})")
         last_log = 0.0
         # Stuck detector: if dist doesn't drop > 0.5m within 10s the drone is
-        # caught in an A*-vs-repulsion equilibrium. Break early so precision-
-        # land fallback triggers without waiting the full 120s timeout.
+        # caught in an A*-vs-repulsion equilibrium. Execute a perpendicular
+        # escape nudge (alternating sides) and keep trying — dock is the only
+        # sanctioned landing spot, so we do not hand off mid-map.
         stuck_anchor_t = time.monotonic()
         stuck_anchor_dist = math.hypot(hx - self._pos_x, hy - self._pos_y)
+        escape_count = 0
+        max_escapes = 4
 
         while rclpy.ok() and time.monotonic() < t_end:
             now = time.monotonic()
@@ -1625,12 +1664,32 @@ class ExploreMission(OffboardTakeoff):
             if (stuck_anchor_dist - dist) > 0.5:
                 stuck_anchor_t = now
                 stuck_anchor_dist = dist
+                escape_count = 0  # progress resumed — reset escape budget
             elif (now - stuck_anchor_t) > 10.0:
+                escape_count += 1
+                if escape_count > max_escapes:
+                    self._log(
+                        f"RTH stuck @ dist={dist:.2f} — {max_escapes} escapes "
+                        f"exhausted, giving up; fallback will reposition"
+                    )
+                    break
+                side = 1.0 if (escape_count % 2 == 1) else -1.0
+                home_ang = math.atan2(dy, dx)
+                perp_ang = home_ang + side * math.pi / 2.0
                 self._log(
-                    f"RTH stuck @ dist={dist:.2f} — repulsion equilibrium; "
-                    f"aborting RTH, handing off to precision-land"
+                    f"RTH stuck @ dist={dist:.2f} — escape {escape_count}/"
+                    f"{max_escapes} perpendicular side={int(side)}"
                 )
-                break
+                t_esc = time.monotonic() + 2.0
+                esc_v = 0.3
+                while rclpy.ok() and time.monotonic() < t_esc:
+                    vn_esc = esc_v * math.sin(perp_ang)
+                    ve_esc = esc_v * math.cos(perp_ang)
+                    self._set_cmd(vn_esc, ve_esc, self._alt_vd())
+                    time.sleep(0.1)
+                stuck_anchor_t = time.monotonic()
+                stuck_anchor_dist = math.hypot(hx - self._pos_x, hy - self._pos_y)
+                continue
             if dist < 0.5:
                 self._log(f"home reached, dist={dist:.2f}")
                 # Hover for 3 seconds at home
@@ -1785,7 +1844,21 @@ class ExploreMission(OffboardTakeoff):
                 self._set_cmd(0.0, 0.0, self._alt_vd())
                 prev_ex = prev_ey = prev_t = None  # reset D-term on dropout
                 if not saw_marker_at_least_once and (now - t_start) > 10.0:
-                    self._log("precision-land: no marker after 10s → plain LAND")
+                    # Before plain LAND: ensure we are over the dock XY. If
+                    # RTH ended early (equilibrium), landing here would leave
+                    # the drone stranded mid-map. Re-run RTH as a safety net.
+                    if self._home is not None:
+                        dist_h = math.hypot(
+                            self._home[0] - self._pos_x,
+                            self._home[1] - self._pos_y,
+                        )
+                        if dist_h > 1.0:
+                            self._log(
+                                f"precision-land: no marker, off-dock by "
+                                f"{dist_h:.2f}m — re-running RTH before LAND"
+                            )
+                            self._return_home()
+                    self._log("precision-land: no marker → LAND at home XY")
                     break
                 time.sleep(0.1)
                 continue
