@@ -12,7 +12,9 @@
 
 Дата последнего обновления: **2026-04-20**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`2c15a1f`** — `ue5: update PROGRESS after task03 setup — build succeeded, awaiting user Play gate`.
+HEAD commit: **`7313218`** — `ue5: obsidian auto-update pipeline — hooks + schtasks + decision records`.
+
+> **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
 ---
 
@@ -51,6 +53,7 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 6. **Перезапуск без спроса разрешён** в активной разработке (memory: `feedback_restart_autonomy`). Destructive-actions (`git reset --hard`, `--no-verify`, удаление веток) — всегда с подтверждением.
 7. **Не маскировать ошибки.** `|| true`, пустые catch, `--ignore-errors` — только если явно оправдано и описано в коммите.
 8. **Спрашивать пользователя в трёх случаях:** (a) фреймворк/карта не подходит, (b) перед любым деструктивным действием вне репо, (c) перед merge в `main` на Task 12.
+9. **`ACTIVE_TASK.md` обновлять всегда.** После любого коммита — править «HEAD commit», таблицу прогресса, раздел «Что уже сделано». После gate — менять «Где мы находимся». Это не рутина, это контракт с пользователем (он смотрит только сюда).
 
 ---
 
@@ -87,6 +90,13 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 - ❗ `.uplugin` манифесты legacy плагинов сохранены в `ue5/legacy_backup/` с инструкциями по восстановлению
 
 **Все артефакты зафиксированы в коммитах `bb5db0e` и `2c15a1f`.**
+
+### Инфраструктура (не связана с Task 3, коммит `7313218`)
+- ❗ Obsidian auto-update pipeline собран: `SessionStart` + `Stop` хуки (`.claude/hooks/obsidian_*.py`), `.claude/settings.json` их регистрирует
+- ❗ Windows Task Scheduler: `DroneObsidianDailyRollup` (23:30 daily) и `DroneObsidianWeeklyRollup` (Sun 22:45) — независимые от Claude-сессии
+- ❗ 2 Decision records за 2026-04: Cosys-AirSim selection, Blocks в git через LFS
+- ❗ Memory обновлена: `project_windows_python`, `project_obsidian_pipeline`
+- Подробности — в `docs/knowledge/Daily/2026-04-20.md`
 
 ---
 
