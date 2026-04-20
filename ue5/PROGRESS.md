@@ -33,7 +33,14 @@
   - ✅ **Sanity-gate пройден** через Python API (`ue5/scripts/ue5_simpleflight_smoke.py`): takeoff → z=2.26m, forward 1 m/s × 3s → x=2.12m, land, disarm. SimpleFlight + Cosys-AirSim API (TCP 41451) работают.
   - ⚠️ Gotcha: старый `settings.json` был в `C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/` (SettingsVersion 1.2) — AirSim подхватывал его раньше нашего. Забэкаплен и убран. `Documents/AirSim/settings.json` синхронизирован с `ue5/Blocks/settings.json` (PX4Multirotor).
   - Commits `bb5db0e` (setup) + `2c15a1f` (progress) + финальный task03-done commit, tag `ue5-task03-done`
-- [ ] **Task 4** — PX4 SITL + AirSim bridge (WSL ↔ Windows)
+- [x] **Task 4** — PX4 SITL + AirSim bridge (WSL ↔ Windows)
+  - ✅ WSL2 mirrored networking активирован (`C:/Users/Иван/.wslconfig` → `networkingMode=mirrored`, `hostAddressLoopback=true`). Bidirectional 127.0.0.1 проверен в обе стороны (Windows→WSL и WSL→Windows).
+  - ✅ `ue5/scripts/ue5_px4_sitl.sh` — запускает PX4 SITL (`make px4_sitl_default none_iris`) c `PX4_SIM_HOSTNAME=localhost`. Убивает предыдущие SITL перед стартом.
+  - ✅ `ue5/scripts/ue5_task04_gate.py` — 60s watchdog через AirSim Python API (z drift / velocity / NaN / disconnect).
+  - ✅ **Gate пройден:** UE (game mode) + PX4 SITL через tmux → `Simulator connected on TCP port 4560` → `commander takeoff` → дрон поднялся на 2.55 m (NED z=-2.55). `listener vehicle_local_position`: `xy_valid/z_valid/v_xy_valid/v_z_valid=True`, `dist_bottom=2.59m`. 60s hover: z drift 0.140m (бюджет 1.5), |v|max 0.083 m/s (бюджет 1.0).
+  - ⚠️ Gotcha: PX4 `make ... none_iris` создаёт интерактивный `pxh>` shell → запускать через tmux, команды отправлять `tmux send-keys -t px4 'commander takeoff' Enter`. FIFO stdin не работает (EOF закрывает make).
+  - ⚠️ Gotcha: параметр `COM_OBL_ACT` удалён из `settings.json` и `Documents/AirSim/settings.json` — PX4 не знает о нём, в логах был `ERROR [mavlink] Unknown param name: COM_OBL_ACT`. Функционально не влиял, но шумел.
+  - Tag: `ue5-task04-done`
 - [ ] **Task 5** — AirSim ROS 2 wrapper (топики + TF)
 - [ ] **Task 6** — Topic & frame remapping (КРИТИЧНО)
 - [ ] **Task 7** — Импорт купленной карты в AirSim-проект

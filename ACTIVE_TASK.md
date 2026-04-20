@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 3 DONE — sanity пройден через Python API (takeoff → forward → land, все позиции совпали с ожидаемыми). Начинаем Task 4: PX4 SITL ↔ AirSim MAVLink-мост (TCP 4560 из WSL).**
+**Task 4 DONE — PX4 SITL ↔ AirSim MAVLink-мост работает через WSL2 mirrored networking. `commander takeoff` → дрон в UE поднялся на 2.55m, 60s hover стабильный (z drift 0.14m, |v|max 0.08 m/s). Начинаем Task 5: AirSim ROS 2 wrapper (собрать `airsim_ros_pkgs` для Humble в WSL).**
 
 Дата последнего обновления: **2026-04-20**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`52cffd9`** — `ue5: fully-automated launcher for -game mode (no clicks)`.
+HEAD commit: **обновится после коммита task04-done** (формат `ue5: task04 done — PX4 SITL ↔ AirSim bridge working`).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -27,9 +27,9 @@ HEAD commit: **`52cffd9`** — `ue5: fully-automated launcher for -game mode (no
    ```bash
    git branch --show-current    # должно быть ue5-migration
    git log --oneline -8         # последние коммиты с префиксом ue5:
-   git tag -l 'ue5-*'           # теги выполненных задач
+   git tag -l 'ue5-*'           # теги выполненных задач (ожидается task00..task04 done)
    ```
-5. Спросить пользователя: **«Ты запустил UE Editor и проверил Play? Если да — прикрепи скриншот или скажи ок, я закрываю Task 3 и иду на Task 4.»** Не двигайся на Task 4 без явного ответа.
+5. Начать Task 5 (AirSim ROS 2 wrapper). Task 4 уже закрыт реальным полётом — пересматривать не надо.
 
 ---
 
@@ -65,8 +65,8 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 1 | Выбор фреймворка — Cosys-AirSim 5.2-v3.3 | ✅ DONE (`ue5-task01-done`) |
 | 2 | Инвентаризация карты `factory.umap` | ✅ DONE (частично — скриншоты перенесены в T3 gate) |
 | 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ✅ DONE (`ue5-task03-done`, Python API sanity) |
-| 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ⏳ IN PROGRESS (NEXT) |
-| 5 | AirSim ROS 2 wrapper (топики + TF) | ⬜ |
+| 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ✅ DONE (`ue5-task04-done`, mirrored net + commander takeoff) |
+| 5 | AirSim ROS 2 wrapper (топики + TF) | ⏳ IN PROGRESS (NEXT) |
 | 6 | Topic & frame remapping (**критично для совместимости**) | ⬜ |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
 | 8 | Запуск SLAM поверх UE5 | ⬜ |
@@ -75,6 +75,36 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
 | 13 | Документация и хэндовер | ⬜ |
+
+---
+
+## Что уже сделано автоматически в Task 4 (не пересоздавать!)
+
+- ❗ **WSL2 mirrored networking** включён через `C:/Users/Иван/.wslconfig` (добавлены `networkingMode=mirrored` и секция `[experimental] hostAddressLoopback=true`). После `wsl --shutdown` bidirectional `127.0.0.1` работает: Windows→WSL и WSL→Windows.
+- ❗ `ue5/scripts/ue5_px4_sitl.sh` — запуск PX4 SITL (`make px4_sitl_default none_iris`) с `PX4_SIM_HOSTNAME=localhost`.
+- ❗ `ue5/scripts/ue5_task04_gate.py` — автоматический 60s watchdog (z drift, |v|, NaN).
+- ❗ `settings.json` (в `ue5/Blocks/` и `Documents/AirSim/`): удалён неверный `COM_OBL_ACT` (PX4 не знает такого параметра → лог-шум).
+- ❗ **Gate пройден реальным полётом** (2026-04-20): UE -game + PX4 через tmux → `commander takeoff` → z=-2.55m, `vehicle_local_position` все valid=True, 60s hover z-drift 0.14m.
+
+**Запуск Task 4 стека (для справки):**
+```bash
+# 1. UE
+bash ue5/scripts/ue5_launch_game.sh            # ждёт пока 127.0.0.1:41451 не готов
+
+# 2. PX4 в tmux (интерактивный pxh>)
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
+  tmux new-session -d -s px4 'bash /mnt/c/CORTEXIS/Drone_new_method/ue5/scripts/ue5_px4_sitl.sh 2>&1 | tee /mnt/c/CORTEXIS/Drone_new_method/ue5/logs/px4.log'"
+
+# 3. Команды в PX4
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "tmux send-keys -t px4 'commander takeoff' Enter"
+
+# 4. Проверка полёта
+py -3 ue5/scripts/ue5_task04_gate.py           # 60s watchdog
+
+# 5. Стоп
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "tmux send-keys -t px4 'commander land' Enter; sleep 8; tmux kill-session -t px4"
+bash ue5/scripts/ue5_stop.sh                   # UE
+```
 
 ---
 
