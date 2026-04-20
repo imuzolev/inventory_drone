@@ -137,9 +137,8 @@ class SlamMapView(Node):
         self._scan: LaserScan | None = None
         self._path: list[tuple[float, float]] = []
 
-        # Trail
+        # Trail — unbounded, survives from start to end of mission.
         self._trail: list[tuple[float, float]] = []
-        self._max_trail = 800
 
         # Drone icon
         icon_px = max(1, int(ICON_SIZE_M * PX_PER_M))
@@ -277,9 +276,12 @@ class SlamMapView(Node):
 
         # --- Trail ---
         if has_pose:
-            self._trail.append((dx, dy))
-            if len(self._trail) > self._max_trail:
-                self._trail = self._trail[-self._max_trail:]
+            # Append only on meaningful motion (≥1 cm) so the unbounded trail
+            # stays lightweight over a full mission.
+            if not self._trail or math.hypot(
+                dx - self._trail[-1][0], dy - self._trail[-1][1]
+            ) > 0.01:
+                self._trail.append((dx, dy))
             if len(self._trail) > 1:
                 pts = [self._w2px(wx, wy, vx, vy) for wx, wy in self._trail]
                 arr = np.array(pts, dtype=np.int32)

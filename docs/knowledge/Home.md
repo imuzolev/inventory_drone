@@ -15,6 +15,9 @@ tags: [home]
 - [[Loop 2 - Inspection]] — считывание штрихкодов
 - [[Loop 3 - Relocalization]] — знает где он
 
+### Миссии (Phase 0 MVP — работает)
+- [[Explore and Goto Missions]] — frontier exploration + A* goto + RTH + ArUco precision-land
+
 ### Ноды
 | Нода | Контур | Статус |
 |------|--------|--------|
@@ -34,6 +37,10 @@ tags: [home]
 
 ### Ошибки
 - [[ERR-010]] — Rack Follower осцилляции
+
+### Daily
+- [[2026-04-18]] — Phase 0 MVP: Explore + Goto + RTH + Precision-land замкнуты
+- [[2026-04-14]] — настройка knowledge base
 
 ## Навигация
 - `Ctrl+O` — быстрый переход к заметке

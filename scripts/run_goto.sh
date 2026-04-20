@@ -7,14 +7,32 @@
 # /goal_pose) — дрон летит. Кнопка Doc-station на тулбаре → RTH.
 # Закрытие RViz2 (или Ctrl+C) гасит весь стек.
 #
-# Usage:  bash scripts/run_goto.sh [world] [-- <extra args for goto_mission>]
-#   world — simple_room (default) | warehouse_phase0
+# Usage:  bash scripts/run_goto.sh [world] [--record] [-- <extra args for goto_mission>]
+#   world    — simple_room (default) | warehouse_phase0
+#   --record — record presentation viewer to recordings/goto_DDMM_HHMM.mp4
 
 set -eo pipefail
 
 PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
 WORLD_NAME="${1:-simple_room}"
 shift || true
+
+PRESENT_FLAGS=()
+while [[ "${1:-}" == --* ]]; do
+    case "${1}" in
+        --record=*)
+            PRESENT_FLAGS+=("$1") ; shift ;;
+        --record)
+            # Bare --record: auto-name recordings/goto_DDMM_HHMM.mp4. Use
+            # --record=PATH form (single token) because present.sh only
+            # forwards one --record* argument.
+            mkdir -p "${PROJECT_ROOT}/recordings"
+            REC_PATH="${PROJECT_ROOT}/recordings/goto_$(date +%d%m_%H%M).mp4"
+            PRESENT_FLAGS+=("--record=${REC_PATH}") ; shift ;;
+        --) shift ; break ;;
+        *) break ;;
+    esac
+done
 if [ "${1:-}" = "--" ]; then shift; fi
 EXTRA_ARGS=("$@")
 
@@ -30,7 +48,7 @@ echo "=== run_goto.sh — world=${WORLD_NAME} ==="
 echo "    log: ${LOG}"
 
 # --- 1. Presentation stack в фоне ---
-bash "${PROJECT_ROOT}/scripts/present.sh" "${WORLD_NAME}" > "${LOG}" 2>&1 &
+bash "${PROJECT_ROOT}/scripts/present.sh" "${WORLD_NAME}" "${PRESENT_FLAGS[@]}" > "${LOG}" 2>&1 &
 PRESENT_PID=$!
 
 cleanup() {

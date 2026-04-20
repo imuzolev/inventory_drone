@@ -15,6 +15,13 @@ set -eo pipefail
 
 PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
 WORLD_NAME="${1:-simple_room}"
+shift || true
+RECORD_FLAG=""
+for arg in "$@"; do
+    case "$arg" in
+        --record*) RECORD_FLAG="$arg" ;;
+    esac
+done
 RVIZ_CFG="${PROJECT_ROOT}/config/presentation.rviz"
 LAUNCH_PY="${PROJECT_ROOT}/src/bringup/drone_bringup/launch/presentation.launch.py"
 
@@ -85,7 +92,7 @@ echo "=== Launching presentation viewer ==="
 #   • R key → RTH (publishes /drone/goto/rth)
 #   • No GLSL crashes, no dock layout issues
 python3 "${PROJECT_ROOT}/scripts/presentation_viewer.py" \
-    --use-sim-time \
+    --use-sim-time ${RECORD_FLAG} \
     > /tmp/present_viewer.log 2>&1 &
 VIEWER_PID=$!
 PIDS+=("$VIEWER_PID")

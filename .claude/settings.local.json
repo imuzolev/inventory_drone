@@ -14,7 +14,15 @@
       "Bash(python /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)",
       "Bash(py -3 -c \":*)",
       "Bash(py -3 -m py_compile /c/cortexis/drone_new_method/src/navigation/nav2_config/launch/nav2.launch.py)",
-      "Bash(py -3 -m py_compile /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)"
+      "Bash(py -3 -m py_compile /c/cortexis/drone_new_method/src/navigation/nav2_config/maps/generate_map.py)",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'pkill -9 -f \"px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view|explore_mission|goto_mission\" 2>/dev/null; rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null; echo done')",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'cd /mnt/c/CORTEXIS/Drone_new_method && bash scripts/present.sh simple_room')",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'pkill -9 -f \"px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view|explore_mission|goto_mission|make\" 2>/dev/null; rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null; echo done')",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'pkill -9 -f \"px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|presentation_viewer|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view|explore_mission|goto_mission|make\" 2>/dev/null; rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null; echo cleanup done')",
+      "Bash(timeout 150 bash -c 'while true; do *)",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'cat /tmp/present_viewer.log 2>/dev/null | head -20')",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'pkill -9 -f \"px4_sitl|px4-default|gz sim|MicroXRCEAgent|parameter_bridge|slam_toolbox|rviz2|presentation_viewer|triptych_viz|camera_viz|scan_level_filter|gt_to_tf|gt_to_px4_vio|gt_world_publisher|aruco_detector_node|drone_icon_marker|known_map_view|slam_map_view|explore_mission|goto_mission|make\" 2>/dev/null; rm -f /tmp/px4_sitl* /tmp/px4-* /tmp/px4_lock* 2>/dev/null; sleep 2; echo cleanup done')",
+      "Bash(wsl -d Ubuntu-22.04 -u imuzolev -- bash -c 'source /opt/ros/humble/setup.bash && export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp && ros2 topic list 2>/dev/null | grep slam_map')"
     ]
   }
 }

@@ -245,9 +245,9 @@ class KnownMapView(Node):
         icon_size = m2px(ICON_SIZE_M)
         self.icon_bgr, self.icon_alpha = load_drone_icon(icon_size)
 
-        # Trail history
+        # Trail history — unbounded, drops consecutive duplicates to keep
+        # the buffer small (whole mission: ~1–2k unique pixel points).
         self.trail: list[tuple[int, int]] = []
-        self.max_trail = 600
 
         self.timer = self.create_timer(0.1, self._tick)  # 10 Hz
         self.get_logger().info(
@@ -275,10 +275,10 @@ class KnownMapView(Node):
 
         if has_pose:
             px, py = w2px(dx, dy)
-            # Add to trail
-            self.trail.append((px, py))
-            if len(self.trail) > self.max_trail:
-                self.trail = self.trail[-self.max_trail:]
+            # Append only when drone moved ≥ 1 px — trail survives from start
+            # to end (takeoff → RTH → land) without being trimmed.
+            if not self.trail or self.trail[-1] != (px, py):
+                self.trail.append((px, py))
 
             # Draw trail
             if len(self.trail) > 1:

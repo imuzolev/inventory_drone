@@ -151,8 +151,18 @@ class OffboardTakeoff(Node):
     def current_altitude_m(self) -> float:
         return -self._z_ned_m
 
-    def publish_offboard_heartbeat(self, vx: float = 0.0, vy: float = 0.0, vz_ned: float = 0.0) -> None:
-        """Publish OffboardControlMode + TrajectorySetpoint (velocity mode)."""
+    def publish_offboard_heartbeat(
+        self,
+        vx: float = 0.0,
+        vy: float = 0.0,
+        vz_ned: float = 0.0,
+        yaw_ned: float = float("nan"),
+    ) -> None:
+        """Publish OffboardControlMode + TrajectorySetpoint (velocity mode).
+
+        yaw_ned=NaN → PX4 holds current heading (default, backwards-compatible).
+        Pass a finite value to command the drone to point its nose at that yaw.
+        """
         ocm = OffboardControlMode()
         ocm.timestamp = self.get_clock().now().nanoseconds // 1000
         ocm.position = False
@@ -166,7 +176,7 @@ class OffboardTakeoff(Node):
         sp.timestamp = ocm.timestamp
         sp.position = [float("nan"), float("nan"), float("nan")]
         sp.velocity = [vx, vy, vz_ned]
-        sp.yaw = float("nan")
+        sp.yaw = float(yaw_ned)
         sp.yawspeed = 0.0
         self._setpoint_pub.publish(sp)
 

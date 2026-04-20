@@ -2,6 +2,64 @@
 
 ---
 
+## 2026-04-18 — Фаза 0 Explore + Goto: полный цикл работает
+
+**Итоговый статус:** два основных сценария Phase 0 MVP выполняются end-to-end в Gazebo (simple_room, PX4 SITL, slam_toolbox, WSL2). Обе миссии запускаются одной командой, отрисовываются в едином presentation RViz2 и стабильно завершаются precision-landing на ArUco-док.
+
+### Explore Mission — `scripts/explore_mission.py` (1506 строк)
+
+**Запуск:** `bash scripts/run_explore.sh [simple_room|warehouse_phase0]`
+
+| Блок | Решение |
+|------|---------|
+| Frontier detection | Yamauchi 1997: free-ячейки соседние с unknown → BFS-кластеризация, отбрасываем кластеры < `min_cluster_cells` |
+| Scoring | `size / (euclidean_dist + 1.5)` — баланс «большая перспективная зона» vs «близко» |
+| Planner | A* 8-connected, inflated occupancy (3 ячейки = 15см safety margin), unknown traversable с ×3 cost penalty |
+| Path smoothing | Line-of-sight shortcutting |
+| Follower | Pure-pursuit с proportional obstacle avoidance по `/scan`; скорость скейлится от расстояния до препятствия (не бинарный switch) |
+| Safety | `collision_range=0.40м`, `safety_near/far=0.7/2.0м`, `repulsive=0.25`, плавный back-off вместо full-speed escape |
+| Hysteresis | Удерживаем текущую цель до reached / unreachable / stuck / «much-better» альтернативы |
+| Конец исследования | 3 пустых цикла → A* до home → сохранение 238×238 карты → hover |
+
+**Подтверждённый прогон (2026-04-15, simple_room):** 4 цели (3 reached, 1 stuck-blacklisted), min расстояние до стены **0.74м**, **0 emergency collisions**, RTH вернулся в home с ошибкой **0.50м**, карта 238×238 сохранена.
+
+### Goto Mission — `scripts/goto_mission.py` (1145 строк)
+
+**Запуск:** `bash scripts/run_goto.sh [simple_room|warehouse_phase0]` → взлёт → клик `Publish Point` в RViz2 → дрон летит.
+
+| Блок | Решение |
+|------|---------|
+| Утилиты планировщика | Переиспользованы из `explore_mission.py` (`inflate_occupancy`, `astar`, `smooth_path`, `clear_around`, `plan_progressive`, `path_min_clearance`) — гарантированная консистентность путей |
+| Progressive inflation | Descent 8→5→3→1→0 ячеек с clearance validation (e6cbc8d). Когда bottleneck < 0.40м, блокируются и оригинал, и reroute, чтобы A* нашёл действительно широкий альтернативный путь |
+| Stuck detection | 10с без прогресса → добавляем blocked zone → reroute |
+| Follower | Pure-pursuit lookahead 1.5м, replan каждые 3с, скейлинг скорости у цели, emergency collision escape |
+| Визуализация | `nav_msgs/Path` зелёной линией; маркер цели — yellow (active) / green (reached) / red (unreachable) |
+| RTH | Кастомный RViz2-plugin `src/navigation/rth_rviz_tool` — кнопка «Doc-station» на тулбаре → `/drone/goto/rth` (`std_msgs/Empty`) → A*-путь до home + precision-landing |
+
+**Precision landing (ArUco):** детектор `aruco_detector` на `/drone/camera/down`, DICT_4X4_50 id=0, PD-контроллер (Kp=0.9, Kd=0.5), continuous descent масштабируется от lateral error (0 м/с при err≥0.40м, полный descent при err=0), NAV_LAND срабатывает на 0.45м AGL, force-disarm (param2=21196) при AGL<0.15м стабильно 1.5с.
+
+**Подтверждённый прогон:** exploration → RTH → landing сходится к lateral error **1.6см**, время посадки ~10с (было ~70с до PD+continuous descent).
+
+### Presentation Viewer — единое окно для демо
+
+Один fullscreen RViz2 (`config/presentation.rviz`): Gazebo chase-camera (bridged ROS Image), SLAM Map 3D + LaserScan + planned Path + goal marker, Camera Down, Camera Forward. Gazebo GUI / triptych / camera_viz / дефолтный RViz2 подавлены. SLAM Map: иконка дрона, fog-of-war (неизвестное серым), LiDAR как точки а не лучи (7483bb8).
+
+### Инфраструктура, без которой ничего не работает
+
+- `gt_to_px4_vio.py` — sim-clock VIO injection (иначе PX4 EKF отбрасывает все сообщения, см. запись 2026-04-08).
+- `gt_to_tf.py` — VIO-hack: TF для slam_toolbox там, где featureless simple_room не даёт визуального сопровождения.
+- `pc2_to_scan.py` — кастомный PointCloud2→LaserScan (штатный MessageFilter TF-lag в PX4 sim).
+- `twist_mux` каналы: safety (100) / barcode (50) / rack (30) / **goto-explore через `/drone/safety/cmd_vel`** (100 в миссии).
+
+### Вердикт
+
+**PASS — MVP Phase 0 (Explore → Map → Goto → RTH → Precision-Land) замкнут.**
+Следующий шаг: повторить связку в `warehouse_phase0` мире (проход 18м) и подключить barcode_scanner поверх goto-маршрутов (Phase 1).
+
+**Ключевые файлы:** `scripts/explore_mission.py`, `scripts/goto_mission.py`, `scripts/run_explore.sh`, `scripts/run_goto.sh`, `scripts/present.sh`, `src/navigation/rth_rviz_tool/`, `src/perception/aruco_detector/`, `config/presentation.rviz`, `simulation/models/aruco_dock/`, `simulation/models/x500_warehouse/` (camera_chase).
+
+---
+
 ## 2026-04-08 — PX4 OFFBOARD takeoff восстановлен (VIO injection fix)
 
 **Проблема (HANDOFF_2026-04-07.md):** дрон не взлетает в OFFBOARD; стек запускается, но WP0 Takeoff висит на alt=0.03м все 8с, далее WP1 показывает EKF teleport 0.05→5.36м.

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import signal
+import subprocess
 import time
 
 import cv2
@@ -286,6 +287,8 @@ class PresentationViewer(Node):
 
 # ======================================================================
 def main() -> None:
+    import os
+
     parser = argparse.ArgumentParser(description="Drone presentation viewer")
     parser.add_argument(
         "--use-sim-time", action="store_true", default=False,
@@ -294,6 +297,10 @@ def main() -> None:
     parser.add_argument(
         "--no-fullscreen", action="store_true", default=False,
         help="Start in windowed mode (default: fullscreen)",
+    )
+    parser.add_argument(
+        "--record", metavar="PATH", nargs="?", const="",
+        help="Record viewer to MP4 (default: recordings/explore_TIMESTAMP.mp4)",
     )
     args = parser.parse_args()
 
@@ -314,6 +321,34 @@ def main() -> None:
     fullscreen = not args.no_fullscreen
     shutdown = False
 
+    # Video recording setup — pipe raw BGR frames to ffmpeg → H.264 MP4
+    ffmpeg_proc: subprocess.Popen | None = None
+    rec_path = ""
+    if args.record is not None:
+        rec_path = args.record
+        if not rec_path:
+            ts = time.strftime("%Y%m%d_%H%M%S")
+            rec_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "recordings",
+            )
+            os.makedirs(rec_dir, exist_ok=True)
+            rec_path = os.path.join(rec_dir, f"explore_{ts}.mp4")
+        ffmpeg_proc = subprocess.Popen(
+            [
+                "ffmpeg", "-y",
+                "-f", "rawvideo", "-vcodec", "rawvideo",
+                "-pix_fmt", "bgr24", "-s", f"{TOTAL_W}x{TOTAL_H}", "-r", "30",
+                "-i", "-",
+                "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+                "-pix_fmt", "yuv420p",
+                rec_path,
+            ],
+            stdin=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        print(f"[recorder] Writing to {rec_path}", flush=True)
+
     def _sig_handler(sig: int, frame: object) -> None:
         nonlocal shutdown
         shutdown = True
@@ -330,6 +365,11 @@ def main() -> None:
 
             frame = node.compose()
             cv2.imshow(win_name, frame)
+            if ffmpeg_proc is not None and ffmpeg_proc.stdin:
+                try:
+                    ffmpeg_proc.stdin.write(frame.tobytes())
+                except BrokenPipeError:
+                    ffmpeg_proc = None
 
             key = cv2.waitKey(10) & 0xFF
             if key == 27 or key == ord("q"):
@@ -341,6 +381,11 @@ def main() -> None:
                     cv2.WINDOW_FULLSCREEN if fullscreen else cv2.WINDOW_NORMAL,
                 )
     finally:
+        if ffmpeg_proc is not None:
+            if ffmpeg_proc.stdin:
+                ffmpeg_proc.stdin.close()
+            ffmpeg_proc.wait()
+            print(f"[recorder] Saved: {rec_path}", flush=True)
         cv2.destroyAllWindows()
         node.destroy_node()
         rclpy.shutdown()
