@@ -12,7 +12,7 @@
 
 Дата последнего обновления: **2026-04-20**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`7313218`** — `ue5: obsidian auto-update pipeline — hooks + schtasks + decision records`.
+HEAD commit: **`40bd65e`** — `ue5: ACTIVE_TASK.md — single source of truth for tasks`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
