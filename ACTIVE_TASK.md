@@ -1,343 +1,173 @@
-# ACTIVE TASK: Дрон не может развернуться в узком пространстве (nose-to-motion goto)
+# ACTIVE TASK: Миграция симуляции Gazebo → Unreal Engine 5.2 + Cosys-AirSim
 
-## Статус: FIXED, требует проверки в симуляторе — 2026-04-19
-
-### Симптом
-В goto-миссии с включённым nose-to-motion yaw (iter 6: stop-turn-go + slew 30°/с + settle 1.5с + safety buffers 0.45/0.80/0.50) **в узком пространстве пользователь задал цель в противоположном направлении — дрон не смог развернуться**. Залип в turning-стадии: вращение в стеснённой зоне триггерит collision_range=0.45м от близкой стены (кончики пропеллеров расходятся по диагонали при повороте, LiDAR видит стену в любом из четырёх секторов), escape отталкивает, далее снова попытка повернуть — снова collision.
-
-### Корневая гипотеза
-`_yaw_align_tol = 20°` + stop-turn-go зануляет XY velocity при большой yaw-ошибке. Но сам поворот на месте в узкой зоне невозможен без риска: 0.45 м collision trigger + prop-tip radius ~0.23 м означает минимальный свободный диск для разворота ≥ (0.45 + 0.23) × 2 = 1.36 м. В узких проходах такой зоны просто нет.
-
-### Фикс (iter 7 — «pivot while drifting away from nearest wall»)
-Выбран гибрид вариантов #1/#3: вращение на месте **всегда** остаётся (yaw продолжает слюироваться к desired), но во время turning-стадии добавлен детектор узкого пространства. Если min clearance вокруг дрона < 1.0 м — вместо чистого `vn=ve=0` выдаётся малая escape-скорость 0.12 м/с **противоположно ближайшему препятствию** (а не слепо «назад по yaw» — нос может быть направлен в стену). Дрон одновременно крутится к цели и отползает в открытое пространство, пока clearance не вырастет; тогда возвращается к чистому stop-turn-go.
-
-### Изменения в коде
-- `scripts/goto_mission.py`:
-  - Параметры: `self._turn_escape_clearance = 1.0`, `self._turn_escape_speed = 0.12`.
-  - Метод `_compute_turn_escape()` — сканирует LiDAR, фильтрует chassis-лучи, возвращает `(vn, ve, min_clearance)`. Возвращает `(0,0,clearance)` если `min_clearance ≥ threshold`.
-  - В main loop (turning-ветка stop-turn-go): вызов `_compute_turn_escape()` вместо жёсткого `vn=ve=0`. Лог `turn-escape: clearance=X.XXm → drift vN=… vE=…`.
-- `scripts/explore_mission.py`:
-  - Те же параметры + метод `_compute_turn_escape()` (с локальным chassis-filter).
-  - Правка в двух местах: main explore loop (строка ~1514) и RTH loop (строка ~1662).
-
-### Критерий успеха
-Прогон в `simple_room`: дрон получает goto-цель в противоположном направлении в узком коридоре → одновременно крутится и отползает вбок от ближайшей стены → завершает разворот без COLLISION → идёт к цели.
-
-### Команда проверки
-```bash
-bash scripts/run_goto.sh simple_room
-# В RViz2: Publish Point в противоположном направлении от носа дрона, в зоне < 1.5м от стены.
-# Ожидаемо: в логе сообщения `turn-escape: clearance=…m → drift vN=… vE=…`, 0 COLLISION.
-```
-
-### Если снова COLLISION
-- Поднять `_turn_escape_speed` с 0.12 до 0.18 (быстрее отползает).
-- Поднять `_turn_escape_clearance` с 1.0 до 1.2 (раньше активируется).
-- Если отползает в конфликт с A*-путём — ослабить `_collision_range` только в turning-стадии (rules out ping-pong escape-vs-repulsion).
-
-### Реф
-- Параметры iter 6 (без фикса): `_max_speed=0.50, _yaw_rate_max=30°/с, _post_turn_settle_sec=1.5, _yaw_align_tol=20°, _collision_range=0.45, _safety_near=0.80, _inflate_descent=[11,10], _min_path_clearance_m=0.45`.
-- iter 7 добавляет: `_turn_escape_clearance=1.0, _turn_escape_speed=0.12`.
+> **Читай этот файл первым.** Он — точка входа для нового агента. Обновляется после каждого gate / значимого изменения статуса.
+>
+> **Язык общения с пользователем:** всегда русский.
 
 ---
 
-# PREV TASK: Устранение столкновений дрона с препятствиями (RTH-фаза и неудачный planner-bootstrap)
+## Где мы находимся прямо сейчас — одной фразой
 
-## Статус: TODO — 2026-04-19 (iter11 в прогоне)
+**Task 3 setup завершён автоматически. Ждём, пока пользователь откроет UE Editor, нажмёт Play, подтвердит что дрон летает и сделает скриншот. Без этого visual-gate'а нельзя переходить к Task 4.**
 
-### Симптом
-После фикса структурного облёта (iter6-8: exp-scoring, sticky goal, TRIANGLE-blacklist, repulse_gain во время RTH) прогон iter9 показал **4 COLLISION подряд во время RTH** в SE-секторе (`r=0.35, 0.33, 0.33, 0.24` за 7 с). Причина — полный `repulse_gain=0.0` в RTH: A\* строит путь с клиренсом ровно `INFLATE_DESCENT[0] * res = 9 * 0.05 = 0.45 м`, но drift одометрии (~0.02 м) + tilt на скорости 0.30 м/с (~0.05 м) + управленческий overshoot съедают клиренс до ~0.24 м → пропеллер чиркает стену.
-
-Iter10 вскрыл второй баг: **planner bootstrap fail** — SLAM стабилизировался 3 с, затем A\* не смог найти путь к первому frontier-у 5 раз подряд за 5 с (`empty_cycles ≥ 5` → `exploration finished — no reachable frontiers`) и миссия закрылась сразу после взлёта. Дрон взлетел → сел, не двигаясь с места.
-
-### Хронология итераций
-| Итер. | Ключевое изменение | COLLISION | NEW GOALs | Итог |
-|-------|-------------------|-----------|-----------|------|
-| 7 (iter7) | `repulse_gain=1.0` (default) в RTH | 0 | 42 (livelock TRIANGLE) | ⛔ livelock, не завершилось |
-| 8 (iter8) | `repulse_gain=0.0` + TRIANGLE-blacklist | 0 | 12 | ✅ clean mission, RTH 7.12→0.51 м |
-| 9 (iter9) | то же | **4** в RTH | 10 | ⛔ пропеллер чиркает в SE |
-| 10 (iter10) | `repulse_gain=0.35` + SLAM-stab 3 с | — | 0 (не взлетел в режим) | ⛔ planner bootstrap fail |
-| 11 (iter11) | SLAM-stab `3→10 с`, `empty_cycles ≥ 5 → ≥ 15` | TBD | TBD | в прогоне |
-
-### Сделано в iter11
-`scripts/explore_mission.py`:
-1. Компромиссный `rth_repulse_gain = 0.35` при валидном A\* (вместо `0.0`). Max боковое repulsion ≈ `0.25 * 0.35 = 0.09 м/с` — достаточно чтобы сдвинуться от стены, недостаточно для устойчивого равновесия.
-2. Стабилизация SLAM перед первым планированием: `3 с → 10 с` — даёт occupancy-grid заполниться достаточным free-space для A\*.
-3. Порог отказа от миссии: `empty_cycles ≥ 5 → ≥ 15` в обеих ветках (no-scored-frontiers и alt-exhausted). Убирает ложное завершение при timing race с SLAM.
-
-### Критерий успеха (iter11)
-Прогон `bash scripts/run_explore.sh simple_room --record`:
-- **0 COLLISION** за всю миссию (как в iter8).
-- **NEW GOAL ≥ 8** (не нулевой, как в iter10).
-- **RTH достигает HOME** (`dist < 0.5 м` или чистый `RTH stuck` с последующим precision-land).
-- Референс: сохранить как `recordings/ref_iter11_slam10s_rth035_<timestamp>.mp4`.
-
-### Если iter11 снова с COLLISION в RTH
-- Попробовать `rth_repulse_gain = 0.5` (компромисс ближе к полной repulsion).
-- Либо поднять `INFLATE_DESCENT[0]` c 9 до 10 cells (0.45 → 0.50 м) — даст запас на drift.
-- Либо снизить `_return_speed` с 0.30 до 0.20 м/с — меньше tilt, меньше drift.
-
-### Если iter11 снова с bootstrap fail
-- Поднять стабилизацию SLAM с 10 до 15 с.
-- Либо снизить `unknown_penalty` для первого планирования (A\* сможет рисковать через unknown).
-
-### Файлы к правке
-- `scripts/explore_mission.py` — `rth_repulse_gain`, `t_stable`, `empty_cycles` пороги.
-- `recordings/*.mp4` текущего прогона — сохранить как `recordings/ref_iter11_<timestamp>.mp4`.
+Дата последнего обновления: **2026-04-20**.
+Ветка: **`ue5-migration`** (НЕ main).
+HEAD commit: **`2c15a1f`** — `ue5: update PROGRESS after task03 setup — build succeeded, awaiting user Play gate`.
 
 ---
 
-## Предыдущая активная задача (DONE): Фикс — дрон летает по треугольнику
+## Первое, что делает новый агент
 
-## Статус: DONE — 2026-04-19 (итерация 5c, покрытие всех 4 углов)
+1. Прочесть полностью этот файл (ACTIVE_TASK.md).
+2. Прочесть `ue5/PROGRESS.md` — текущий чеклист по 14 задачам плана.
+3. Прочесть `PLAN_UE5_MIGRATION.md` — детальные критерии приёмки по каждой задаче.
+4. Проверить git state:
+   ```bash
+   git branch --show-current    # должно быть ue5-migration
+   git log --oneline -8         # последние коммиты с префиксом ue5:
+   git tag -l 'ue5-*'           # теги выполненных задач
+   ```
+5. Спросить пользователя: **«Ты запустил UE Editor и проверил Play? Если да — прикрепи скриншот или скажи ок, я закрываю Task 3 и иду на Task 4.»** Не двигайся на Task 4 без явного ответа.
 
-### Итоговые цифры (simple_room --record)
-| Метрика            | Baseline | Итер. 3 | Итер. 4b | Итер. 5c |
-|--------------------|----------|---------|----------|----------|
-| cruise м/с         | 0.30     | 0.30    | 0.50     | **0.50** |
-| RTH м/с            | 0.20     | 0.20    | 0.30     | **0.30** |
-| ZONE-STUCK         | 6        | 2       | 1        | **2**    |
-| COLLISION          | —        | 0       | 0        | **0** ✅ |
-| NEW GOAL           | 11       | 6       | 5        | **5**    |
-| explore time, сек  | ~180     | 181     | 92       | **135**  |
-| 4 угла пройдены    | —        | —       | ✗ (SE)   | **✓ все** ✅ |
-| precision-land     | —        | ArUco 2.1 см | ArUco 1.1 см | **ArUco ✓** |
+---
 
-**Итерация 5c** устраняет недолёт до дальних углов. В 4b дрон перезаключал
-goal на «much better» frontier на полпути к NW (score hysteresis сравнивал
-текущий `cur_score` замороженный с момента пика с live-score ближней
-frontier → ложное переключение на farther goal); также ZONE-STUCK
-безусловно блэклистил goal на 45 с — если это последний frontier, миссия
-закрывалась досрочно. Фиксы:
-1. ZONE-STUCK блэклистит goal только если `goal_dist < 1.5 м` (bottleneck
-   на stuck-позиции сам по себе прерывает зацикливание A*). TTL — soft 12 с.
-2. На `no scored frontiers` + `empty_cycles ≥ 3` мягкий блэклист очищается
-   до объявления «exploration finished» — даёт последнюю попытку
-   дотянуться до оставшейся frontier.
-3. «Much better» переключение теперь:
-   - live-rescore `cur_score` по scored-frontiers в радиусе 2 м от
-     текущего goal (clusters усыхают, центроид дрейфует);
-   - запрет переключения, если новый goal не ближе текущего
-     (`new_dist < 0.9 * dist_cur`).
+## Что это за миграция — контекст
 
-**Итерация 4** (cruise 0.60 / RTH 0.50) показала, что на RTH при 0.50 м/с
-контрольный escape-вектор не успевает увести дрон от стены — 7 COLLISION
-подряд в одной точке (`(-5.13, -1.40)`) с angle_body≈±180° (стена сзади,
-escape толкает в её направлении). **Итерация 4b** (cruise 0.50 /
-RTH 0.30) устранила loop: 0 COLLISION при сохранении ~2× ускорения
-относительно baseline (92 с vs 181 с).
+Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mission.py`, `goto_mission.py`). Но картинка простая, для презентаций (LinkedIn, инвесторы) нужна реалистичная визуализация. У пользователя есть **UE 5.2 проект `Blocks` с картой склада `factory.umap`** — legacy прошлого UE-подхода, куда сейчас ставим **Cosys-AirSim 5.2-v3.3** как bridge между UE5 и нашим PX4+ROS 2 стеком.
 
-Все ZONE-STUCK в итерации 3 отработаны корректно: bottleneck зарегистрирован,
-дрон ушёл в противоположный сегмент без повторного захода в ту же 1-метровую
-зону. Критерий из п.5 исходного плана выполнен **без физических контактов**.
+**Принцип миграции:** Gazebo-стек НЕ ТРОГАТЬ. UE-стек разворачивается в ветке `ue5-migration`, с новыми скриптами с префиксом `ue5_`. Топики и TF-фреймы делаются **1:1 идентичными** Gazebo-контракту — чтобы `explore_mission.py`, `goto_mission.py`, SLAM и RViz2 не отличали один симулятор от другого.
 
-Референсные записи:
-- `recordings/ref_fix1_residual_bug_20260419_061648.mp4` — треугольник
-  (итерация 1, остаточный баг).
-- `recordings/ref_fix2_propeller_clip_20260419_063348.mp4` — 3× COLLISION
-  в `(-4.83, -0.79)` (итерация 2, новый баг propeller-clip).
-- `recordings/ref_fix3_clearance_20260419_064755.mp4` — чистый прогон,
-  итерация 3 (baseline speed).
-- `recordings/ref_iter4b_speed_20260419_070436.mp4` — итерация 4b
-  (cruise 0.50 / RTH 0.30, ~2× ускорение), но SE-угол не посещён.
-- `recordings/ref_iter5c_all_corners_20260419_073146.mp4` — **финальный
-  прогон**, итерация 5c (все 4 угла пройдены, 0 COLLISION).
+**Детали по всем решениям:** `PLAN_UE5_MIGRATION.md` (14 задач с gate-ами).
 
+---
 
-## Обновление от 2026-04-19 (после второй итерации фикса) — НОВЫЙ БАГ
+## Правила выполнения — НЕ НАРУШАТЬ
 
-### Симптом
-Дрон **на вылете из узкого препятствия краем лопасти врезался в
-препятствие**. Треугольника нет, ZONE-STUCK=1, emergency-сектор
-детектит стену корректно, но **физический габарит дрона (tip-to-tip
-пропеллеров) больше, чем клиренс, который оставляет A\* и контроллер**.
+1. **Gate-контроль: не переходить к следующей задаче пока не пройден критерий приёмки текущей.** Gate = реальный вывод (живой топик, взлетающий дрон, видео, метрики), не «код написан». Формулировки gate'ов — в `PLAN_UE5_MIGRATION.md`.
+2. **Один коммит на задачу.** Формат: `ue5: taskNN <короткое описание>`. Тег: `ue5-taskNN-done`. Если задача большая — можно делить на суб-коммиты с суффиксом (`task03-setup`, `task03-verified`).
+3. **Gazebo-стек неприкосновенен.** Никаких правок в `simulation/`, `scripts/run_*.sh` без префикса `ue5_`, в существующих launch-файлах. Всё UE-новое живёт в `ue5/` или в `scripts/ue5_*.sh`.
+4. **Топики/TF — 1:1 Gazebo контракт.** LiDAR на `/drone/perception/lidar/raw`, камеры на `/drone/camera/{forward,down}/image_raw`, фреймы `base_link`, `lidar_link`, `camera_forward_link`, `camera_down_link`, `odom`, `map`. Любое расхождение — блокер.
+5. **Язык с пользователем — русский.** Никаких «проверим», «сейчас сделаем» — только по факту что сделано.
+6. **Перезапуск без спроса разрешён** в активной разработке (memory: `feedback_restart_autonomy`). Destructive-actions (`git reset --hard`, `--no-verify`, удаление веток) — всегда с подтверждением.
+7. **Не маскировать ошибки.** `|| true`, пустые catch, `--ignore-errors` — только если явно оправдано и описано в коммите.
+8. **Спрашивать пользователя в трёх случаях:** (a) фреймворк/карта не подходит, (b) перед любым деструктивным действием вне репо, (c) перед merge в `main` на Task 12.
 
-### Геометрический расчёт (x500)
-- Prop span (tip-to-tip по диагонали): ~0.46 м → **tip-радиус ~0.23 м**.
-- Запас на крен при боковом уходе/emergency (tilt 15° на скорости 0.30
-  м/с × высота 0.12 м от центра масс до props): ~0.03–0.05 м.
-- Запас на drift/latency одометрии (20 Гц, скорость до 0.30 м/с): ~0.02 м.
-- **Итого минимальный безопасный клиренс от центра дрона до стены ≥ 0.30 м,
-  целевой ≥ 0.35–0.40 м.**
+---
 
-### Почему текущих констант не хватает
-Сейчас (после итерации 2):
-- `_inflate_cells = 6` → A\* оставляет 6 × 0.05 = **0.30 м** (ровно минимум).
-- `_collision_range = 0.25` м — hard-stop срабатывает ПОСЛЕ того, как
-  край пропеллера уже в 0.02–0.05 м от стены.
-- `_safety_near = 0.40` м — репульсия слабая, не хватает, чтобы за
-  один такт контроллера (50 мс) увести дрон на недостающие 5–10 см.
+## Прогресс по задачам (выжимка из `ue5/PROGRESS.md`)
 
-На вылете из узкого прохода дрон немного сносит вбок (боковой ветер от
-собственного downwash у стены, P-controller overshoot) — и кончик лопасти
-чиркает по препятствию.
+| # | Задача | Статус |
+|---|---|---|
+| 0 | Подготовка ветки и бэкап | ✅ DONE (`ue5-task00-done`) |
+| 1 | Выбор фреймворка — Cosys-AirSim 5.2-v3.3 | ✅ DONE (`ue5-task01-done`) |
+| 2 | Инвентаризация карты `factory.umap` | ✅ DONE (частично — скриншоты перенесены в T3 gate) |
+| 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ⏳ SETUP DONE, **ждёт визуального gate от пользователя** |
+| 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ⬜ NEXT |
+| 5 | AirSim ROS 2 wrapper (топики + TF) | ⬜ |
+| 6 | Topic & frame remapping (**критично для совместимости**) | ⬜ |
+| 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
+| 8 | Запуск SLAM поверх UE5 | ⬜ |
+| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
+| 10 | E2E миссия EXPLORE в UE5 | ⬜ |
+| 11 | E2E миссия GOTO в UE5 | ⬜ |
+| 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
+| 13 | Документация и хэндовер | ⬜ |
 
-### Сделано в итерации 3 (клиренс расширен)
-Сохранена монотонная цепочка
-`collision_range ≤ inflation_min ≤ safety_near ≤ safety_far`.
+---
 
-`scripts/explore_mission.py`:
-1. `INFLATE_DESCENT = [9, 8]` (было `[6, 5]`) — минимум 0.40 м клиренса
-   в A\*, 0.45 м на первой итерации.
-2. `self._collision_range = 0.35` (было `0.25`) — hard-stop до касания
-   лопастью.
-3. `self._safety_near = 0.55` (было `0.40`) — расширенная репульсия.
-4. `self._inflate_cells = 9` (было `6`) — соответствует
-   `INFLATE_DESCENT[0]`.
-5. `_safety_far = 1.20` — без изменений.
+## Что уже сделано автоматически в Task 3 (не пересоздавать!)
 
-`scripts/goto_mission.py` (монотонная цепочка сохранена, consistent wider):
-6. `self._inflate_descent = [10, 9]` (было `[8, 7]`) — 0.50 → 0.45 м.
-7. `self._inflate_cells = 10` (было `8`) — 0.50 м.
-8. `_collision_range = 0.40` и `_safety_near = 0.70` — без изменений
-   (и так консервативнее explore).
+- ❗ Legacy плагины удалены: Microsoft AirSim v1.8.1 (685 MB), ProjectAirSim_BACKUP (4.2 GB), build artifacts
+- ❗ Проект Blocks перемещён из `C:\Users\Иван\Documents\Unreal Projects\Blocks\` **в репо** `ue5/Blocks/`
+- ❗ Git LFS активирован; `.gitattributes` в `ue5/Blocks/` маршрутизирует `.uasset`/`.umap`/`.dll` и др. через LFS
+- ❗ Cosys-AirSim source склонирован в `ue5/Cosys-AirSim/` (в `.gitignore`, нужен для ROS 2 wrapper на Task 5)
+- ❗ Precompiled plugin распакован в `ue5/Blocks/Plugins/AirSim/` (969 MB, `.pdb` выброшены)
+- ❗ `ue5/Blocks/settings.json` переписан под **PX4Multirotor + 32ch LiDAR (720×32×10Hz) + 2 камеры (forward -5.73°, down -90°, 320×240)**, соответствует `simulation/models/x500_warehouse/model.sdf`
+- ❗ `BlocksEditor` успешно пересобран с Cosys-AirSim (51 сек, exit 0)
+- ❗ `.uplugin` манифесты legacy плагинов сохранены в `ue5/legacy_backup/` с инструкциями по восстановлению
 
-### Референс бага
-- `recordings/ref_fix2_propeller_clip_20260419_063348.mp4` — итерация 2,
-  3 COLLISION в точке `(-4.83, -0.79)` при выходе из узкого прохода
-  (пропеллер чиркает стену).
-- Лог: `/tmp/explore_mission.log` в момент прогона показал
-  `COLLISION r=0.17 / 0.20 / 0.13` последовательно за 7 секунд.
+**Все артефакты зафиксированы в коммитах `bb5db0e` и `2c15a1f`.**
 
-### Критерий регрессии
-`bash scripts/run_explore.sh simple_room --record` → ожидаем 0 COLLISION,
-0 физических контактов дрона с препятствиями. Если дрон застревает из-за
-слишком широкого inflation (комната simple\_room имеет проходы меньше
-0.80 м между мебелью) — откатить `INFLATE_DESCENT` до `[8, 7]` и
-компенсировать за счёт `_collision_range`/`_safety_near`.
+---
 
-### Файлы к правке
-- `scripts/explore_mission.py` — константы в начале класса + `INFLATE_DESCENT`.
-- `scripts/goto_mission.py` — те же константы, свой `_inflate_descent`.
-- `recordings/*.mp4` текущего прогона — сохранить как
-  `recordings/ref_fix2_propeller_clip_<timestamp>.mp4`.
+## Что осталось в Task 3 — только руками пользователя
 
-## Обновление от 2026-04-19 (после первой итерации фикса)
+**Полный текст gate'а пользователю** (скопирован из последнего сообщения, можно показать снова если он не помнит):
 
-### Что сделано
-`scripts/explore_mission.py`:
-1. `INFLATE_DESCENT = [5, 4]` (было `[5, 3, 2, 1, 0]`) — минимум 20 см inflation,
-   A\* больше не планирует через гарантированно непроходимые щели.
-2. Поля `self._stuck_bottlenecks` + `self._active_bottlenecks(now)` — зона
-   вокруг физической позиции дрона на момент ZONE-STUCK (radius 0.5 м, TTL 60 с)
-   попадает в `blocked_zones=` всех трёх вызовов `plan_progressive` (alt-search,
-   periodic replan, RTH).
-3. `self._register_stuck_event(...)` — детект треугольника: 3+ стака за 30 с
-   в радиусе 1 м → большой блокер на центроиде (radius 1.5 м, TTL 120 с) +
-   одноразовый флаг `force_max_inflation_next`.
-4. Пре-фильтр frontier-кандидатов, попадающих внутрь активного bottleneck.
+1. Открыть проект в UE Editor:
+   ```
+   "C:\Program Files\Epic Games\UE_5.2\Engine\Binaries\Win64\UnrealEditor.exe" "C:\CORTEXIS\Drone_new_method\ue5\Blocks\Blocks.uproject"
+   ```
+2. Если появится "Missing Modules / Rebuild?" — Yes (не должно, уже собрали).
+3. File → Open Level → `Content/BlocksMap.umap` (стандартный Blocks для sanity, **не** factory — её трогаем в Task 7).
+4. Нажать Play (Alt+P).
+5. Проверить что дрон появился и управляется с клавиатуры (W/A/S/D, стрелки, пробел).
+6. Скриншот → `C:\CORTEXIS\Drone_new_method\ue5\map_screenshots\ue5_blocks_test.png`.
+7. Сообщить «ок» или приложить скриншот.
 
-### Результат тестового прогона (`bash scripts/run_explore.sh simple_room --record`, 190 с)
-- ZONE-STUCK = **1** (было 6 за 2 мин) — единственный @ `(4.93,-3.34)`;
-  после стака дрон ушёл на `(-2.78, 0.45)` (≈8.6 м), в ту же 1-метровую зону
-  не возвращался → критерий из п. 5 этого файла **выполнен**.
-- TRIANGLE = 0 (не понадобился, базовый bottleneck справился).
-- NEW GOAL = 8 (было 11), narrow passage = 0, COLLISION = 0 в логе.
+**После «ок» от пользователя:**
+- Создать тег `ue5-task03-done` (окончательный, вместо промежуточного `ue5-task03-setup-done`).
+- Обновить `ue5/PROGRESS.md`: T3 → `[x]`.
+- Обновить этот файл (`ACTIVE_TASK.md`): «Текущая задача — Task 4».
+- Коммит `ue5: task03 done — UE Blocks verified by user`.
+- Перейти к Task 4 (PX4 SITL bridge).
 
-### НОВЫЙ БАГ (обнаружен во время того же прогона)
-**Симптом:** дрон всё равно влетел в узкое место, **физически врезался** и
-после столкновения пошли хаотичные движения (визуал в презентации).
+**Если пользователь скажет, что Play не работает / crash / дрон не появился:**
+- Попросить последние 30 строк UE Output Log или crash dialog.
+- Типичные проблемы: (a) плагин AirSim не enabled в `.uproject` — проверить, (b) settings.json не прочитан — переместить копию в `%USERPROFILE%\Documents\AirSim\settings.json`, (c) Win firewall блокирует TCP 4560 — для Play без PX4 это не критично, только для Task 4.
 
-**Почему фикс не сработал здесь:**
-- `_compute_obstacle_velocity` детектит препятствие **только в секторе
-  ±75° вокруг desired-направления** (`self._safety_half = radians(75)`).
-  Если дрон на скорости 0.30 м/с заходит в проход с косым углом,
-  стены прохода могут быть за пределами этого сектора → emergency не
-  триггерится, репульсия отсутствует.
-- `_collision_range = 0.28 м` и `_safety_near = 0.4 м` — обе величины
-  МЕНЬШЕ `INFLATE_DESCENT[-1] * res = 4 * 0.05 = 0.20 м`. Это значит:
-  A\* может построить путь с клиренсом ровно 20 см, а avoidance
-  начинает реагировать только на 28-40 см → зазор «avoidance видит, но
-  уже поздно» vs «avoidance не видит, потому что за сектором».
-- После столкновения `_trigger_collision_escape` ищет escape по
-  глобально-ближайшей точке и толкает на `0.15 м/с` 1 секунду; если
-  дрон зажат стеной с нескольких сторон — `RECOVERY-HOLD` зависает,
-  в это время PX4 продолжает слать последние setpoint → возможна
-  паразитная накрутка angular rates.
+---
 
-### TODO — следующая итерация
-1. **Расширить сектор обнаружения под скорость:** `safety_half` должен
-   быть ≥ половина углового размера пути пролёта; либо отдельный
-   «тонкий» сектор ±180° на дистанции < 0.5 м для pre-collision warning.
-2. **Согласовать константы:** `_collision_range`, `_safety_near`,
-   `INFLATE_DESCENT[-1] * resolution` должны образовывать монотонную
-   цепочку `collision_range ≤ inflation_min ≤ safety_near`. Сейчас
-   `0.28 ≤ 0.20 ≤ 0.40` — порядок нарушен, планировщик «оптимистичнее»
-   контроллера.
-3. **Hard-block после коллизии:** не только ZONE-STUCK, но и само
-   срабатывание `_trigger_collision_escape` должно добавлять
-   `(self._pos_x, self._pos_y, 0.5)` в `self._stuck_bottlenecks`, иначе
-   при повторном планировании A\* построит тот же маршрут в ту же
-   стенку.
-4. **Проверить, что PX4 переходит в hover при `RECOVERY-HOLD`**
-   (cmd=0,0,0 шлётся корректно) — сейчас возможен race между
-   collision_active_until и следующим replan, из-за которого дрон
-   дёргается.
-5. **Записать видео новой итерации** — сохранить текущий `recordings/*.mp4`
-   как референс «фикс №1, остаточный баг» для сравнения с следующей
-   итерацией.
+## Ключевые файлы — карта репозитория
 
-## Статус (оригинальный): TODO — 2026-04-19
+### Корневые документы
+- `ACTIVE_TASK.md` — **этот файл**, точка входа
+- `PLAN_UE5_MIGRATION.md` — полный план (14 задач + gate-критерии)
+- `CLAUDE.md`, `CONTEXT.md` — правила проекта, архитектура, safety rules (Gazebo-часть)
+- `PLAN_EXPLORE_AND_NAV.md` — старый план (Gazebo), **не трогать**
 
-## Контекст
+### Артефакты UE5 миграции (`ue5/`)
+- `ue5/PROGRESS.md` — чеклист по всем 14 задачам с commit hashes
+- `ue5/FRAMEWORK_DECISION.md` — обоснование выбора Cosys-AirSim (Task 1)
+- `ue5/MAP_INVENTORY.md` — что в `factory.umap` и legacy-эксперименты (Task 2)
+- `ue5/Blocks/` — UE проект **В РЕПО** (через LFS)
+  - `ue5/Blocks/Blocks.uproject`
+  - `ue5/Blocks/settings.json` + `SETTINGS_NOTES.md` (PX4Multirotor + 32ch LiDAR)
+  - `ue5/Blocks/Content/warehouse/maps/factory.umap` — целевая карта (Task 7)
+  - `ue5/Blocks/Plugins/AirSim/` — Cosys-AirSim плагин (in repo, LFS)
+- `ue5/Cosys-AirSim/` — исходники (gitignored, 1.3 GB)
+- `ue5/legacy_backup/` — `.uplugin` манифесты удалённых плагинов + инструкции
 
-Запуск `bash scripts/run_explore.sh simple_room` (запись: `recordings/explore_20260419_055636.mp4`,
-скриншот: `image.png`).
+### Gazebo-стек (НЕ ТРОГАТЬ в UE-миграции)
+- `simulation/` — Gazebo миры, x500_warehouse модель
+- `src/` — ROS 2 пакеты (этих изменять нельзя)
+- `scripts/run_explore.sh`, `scripts/run_goto.sh`, `scripts/present.sh` — Gazebo workflow
+- `scripts/explore_mission.py`, `scripts/goto_mission.py` — **миссии, которые должны работать поверх UE5 без изменений** (обеспечивается Task 6)
 
-Дрон взлетел, исследовал начальную область и **застрял в режиме «треугольника»** в зоне
-~`(0, 1)` ENU: переключал goals 11 раз за 2 минуты, ZONE-STUCK-5s срабатывал 6 раз
-(`(0.64,0.94)` → `(0.59,0.90)` → `(0.50,1.02)` → `(-0.01,1.71)` → `(-0.03,1.75)` → `(-0.25,1.05)`).
+---
 
-**Корневая причина (из визуала viewer):** между объектами в SLAM Map проходы шириной ~30–50 см.
-После недавних правок:
-- `_inflate_cells = 5` (25 см inflation),
-- `_collision_range = 0.28` (28 см hard-stop),
-- `INFLATE_DESCENT = [5, 3, 2, 1, 0]`.
+## Правила коммуникации с пользователем
 
-Даже с минимальным inflation=0 A* иногда находит путь — но `_compute_obstacle_velocity`
-включает emergency при scan < 28 см и сразу делает back-off. Drone уходит → frontier
-переоценивается с другой стороны → A* строит путь через тот же узкий проход → опять emergency.
-Получается замкнутый «треугольный» цикл вокруг непроходимой зоны.
+- Русский, без emoji (если не запрошено).
+- Короткие конкретные сообщения. Если gate — явно пиши «🛑 GATE — жду от тебя X».
+- При вопросе пользователю формулируй **конкретные варианты**, не «что думаешь».
+- После каждого коммита — 1-2 строки: что сделано, commit hash, tag. Не пересказывать что было видно в diff'е.
+- Memory `feedback_real_results.md`: пользователь хочет **работающие скрипты с реальным выводом**, а не теоретические рассуждения.
+- Memory `feedback_simulator_testing.md`: задача **не DONE** без проверки в симуляторе.
 
-## Что нужно сделать (для фикса)
+---
 
-### 1. Геометрический анализ дрона vs прохода
-- Измерить реальный габарит x500 в Gazebo (по footprint, не по bounding box).
-  - В `simulation/models/x500_warehouse/model.sdf` — найти collision/visual радиус.
-  - Сравнить с `INFLATE_DESCENT[-1] * resolution` (сейчас `0 * 0.05 = 0` — A* пускает через 1 cell ≈ 5 см, что нереально).
-- Установить **минимальный inflation = ceil(drone_radius / resolution)**, не меньше.
+## Если новый агент попал сюда после длинного перерыва
 
-### 2. Hard-block регионы вместо blacklist точек
-Текущий blacklist отмечает ТОЧКУ frontier (radius `_blacklist_radius=0.5м`). Но дрон
-застревает не на frontier, а на **узком проходе по пути** к нему. Нужно:
-- При ZONE-STUCK сохранять не координаты goal, а **координаты bottleneck'а** (точку, где
-  дрон физически застрял + ±0.5м зону).
-- Этот bottleneck использовать как `blocked_zones` в `plan_progressive` —
-  тогда A* не будет строить альтернативные маршруты через ту же щель.
+1. `git status` — посмотреть незакоммиченное.
+2. `git log --oneline -10` — последние действия.
+3. Прочесть `PROGRESS.md` — конкретно какая задача в `[~]` (in progress).
+4. Если видно что статус в этом файле устарел (`HEAD commit` не совпадает с фактическим `git log -1`) — обновить этот файл в первую очередь.
+5. Спросить пользователя, продолжаем ли UE-миграцию или есть приоритетный переключатель.
 
-### 3. Передача bottleneck в `plan_progressive`
-Сигнатура уже принимает `blocked_zones: List[(x, y, radius_m)]`. Сейчас в explore_mission
-он не используется — нужно:
-- Завести `self._stuck_bottlenecks: List[(x, y, t_expire)]` (TTL ~60с).
-- При ZONE-STUCK добавлять `(self._pos_x, self._pos_y, 0.5)` в этот список.
-- Передавать активные (не истёкшие) bottleneck'и в `plan_progressive(..., blocked_zones=...)`
-  при каждом replan.
+---
 
-### 4. Распознать «дрон в треугольнике»
-Если за окно ~30с дрон побывал в одной и той же зоне (radius ~1м) >2 раз — повышать
-`_inflate_cells` обратно до `INFLATE_DESCENT[0]` для следующего replan и **выбирать
-противоположное направление** (max угловое расстояние от центра треугольника).
+## Архив — предыдущие ACTIVE_TASK
 
-### 5. Регрессионный тест
-- Запустить `bash scripts/run_explore.sh simple_room --record` после фикса.
-- Критерий успеха: **0 повторов одной и той же зоны** в течение 60с после первого
-  ZONE-STUCK. Дрон должен либо реально пройти через узкий проход, либо насовсем
-  отказаться от этой области и улететь к другой frontier.
-
-## Файлы
-
-- `scripts/explore_mission.py` — основная логика (planner_loop, _compute_obstacle_velocity, plan_progressive).
-- `scripts/goto_mission.py` — проверить, что фикс не ломает ручной режим.
-- `simulation/models/x500_warehouse/model.sdf` — реальный габарит дрона.
-- `recordings/explore_20260419_055636.mp4` — референсное видео багa.
-- `image.png` — скриншот треугольника.
+- `2026-04-19`: [turn-escape в узких пространствах + RTH collision fix] — работа над iter7-11 `explore_mission.py` и `goto_mission.py`. Перекрыто UE-миграцией, изменения уже в `main` (коммиты `f68635a`, `1f8ff5d`, `1d6e996`, `e6cbc8d`).
+- Прошлые ACTIVE_TASK целиком можно восстановить из git: `git show f68635a^:ACTIVE_TASK.md`.
