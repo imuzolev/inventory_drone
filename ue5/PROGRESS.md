@@ -41,7 +41,18 @@
   - ⚠️ Gotcha: PX4 `make ... none_iris` создаёт интерактивный `pxh>` shell → запускать через tmux, команды отправлять `tmux send-keys -t px4 'commander takeoff' Enter`. FIFO stdin не работает (EOF закрывает make).
   - ⚠️ Gotcha: параметр `COM_OBL_ACT` удалён из `settings.json` и `Documents/AirSim/settings.json` — PX4 не знает о нём, в логах был `ERROR [mavlink] Unknown param name: COM_OBL_ACT`. Функционально не влиял, но шумел.
   - Tag: `ue5-task04-done`
-- [ ] **Task 5** — AirSim ROS 2 wrapper (топики + TF)
+- [x] **Task 5** — AirSim ROS 2 wrapper (топики + TF)
+  - ✅ `airsim_ros_pkgs` + `airsim_interfaces` собраны в `ue5/Cosys-AirSim/ros2/` (colcon, `-DCMAKE_BUILD_TYPE=Release`). Зависимости: rpclib 2.3.0 в `external/rpclib/`, Eigen 3.4.0 в `AirLib/deps/eigen3/`, apt: `ros-humble-mavros-msgs`, `ros-humble-geographic-msgs`.
+  - ✅ CycloneDDS unicast-only конфиг: `ue5/config/cyclonedds_loopback.xml` (`AllowMulticast=false`, peer=localhost, interface=lo). Без него `ros2 topic list` висит на WSL2 mirrored net.
+  - ✅ Launcher: `ue5/scripts/ue5_airsim_node.sh` — экспортирует `RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` + `CYCLONEDDS_URI`, source workspace, запускает `airsim_node` с консервативными таймерами.
+  - ✅ **Gate пройден (20.04.26 12:25):**
+    - `ros2 topic list` → 20 айрсим-топиков (`/airsim_node/PX4/odom_local`, `/imu/Imu`, `/lidar/points/Lidar1`, `/forward_Scene/image`, `/down_Scene/image`, …) + `/tf`, `/tf_static`
+    - Частоты 20s сэмплирование: odom=100.15 Hz, imu=100.05 Hz, tf=100 Hz, lidar=1.30 Hz, forward cam=2.00 Hz, down cam=2.00 Hz. odom внутри gate-диапазона 30–100 Hz.
+    - `ros2 run tf2_ros tf2_echo world PX4/odom_local` — при `commander takeoff` показывает z≈2.5m, обновляется каждый тик. TF дерево: `world → PX4 (static) → PX4/odom_local → {Lidar1, forward_body, down_body, …}`.
+  - ⚠️ Gotcha: `airsim_ros_wrapper.cpp` создавал таймеры img/lidar/gpulidar/echo на sub-nodes (`nh_img_`, `nh_lidar_`, …), но `airsim_node.cpp` добавляет в MultiThreadedExecutor только `nh_` → таймеры не срабатывали, lidar/cameras публиковали 0 Hz. Патч (4 строки) → `ue5/patches/cosys_airsim_timer_fix.patch`. Исходники в `.gitignore`, при переклоне Cosys-AirSim применять патч заново.
+  - ⚠️ Gotcha: slow RPC (`simGetImages` ~500ms, `getLidarData` ~750ms) + Reentrant callback group → concurrent-saturation при высоких частотах. Безопасные значения: `update_airsim_img_response=0.5` (2 Hz), `update_lidar=0.1` (эффективно ~1-2 Hz), `update_airsim_control=0.01` (100 Hz odom/IMU).
+  - ⚠️ Gotcha: Vehicle называется `PX4` (из settings.json), а не `Drone1` как в плане → топики `/airsim_node/PX4/...`, TF `world → PX4`.
+  - Tag: `ue5-task05-done`
 - [ ] **Task 6** — Topic & frame remapping (КРИТИЧНО)
 - [ ] **Task 7** — Импорт купленной карты в AirSim-проект
 - [ ] **Task 8** — SLAM (slam_toolbox / FAST-LIO2) поверх UE5
@@ -65,6 +76,7 @@
 
 ## Риски в активном отслеживании
 
-1. **ROS 2 Humble vs Iron** — Cosys-AirSim официально тестирует Iron. Smoke-test на Task 5.
+1. ~~**ROS 2 Humble vs Iron**~~ — снят на Task 5: собрался и работает на Humble после патча таймеров.
 2. **CPU LiDAR** — GPU LiDAR не поддерживается для Multirotor. Нагрузка CPU на Task 6.
-3. **PX4 Lockstep / TCP bind** — открытые issues. Проверится на Task 4.
+3. ~~**PX4 Lockstep / TCP bind**~~ — снят на Task 4: lockstep стабилен, `Simulator connected on TCP port 4560`.
+4. **Низкая частота LiDAR/камер** — Task 5 показал ~1-2 Hz вместо 10 Hz из-за медленных RPC. На Task 6 проверить хватает ли это для SLAM / навигации, иначе профилировать.

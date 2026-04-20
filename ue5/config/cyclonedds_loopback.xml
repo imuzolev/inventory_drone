@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!--
+  CycloneDDS unicast-only config for WSL2 mirrored networking.
+
+  Multicast discovery on WSL2 "mirrored" mode is unreliable (loopback-only
+  interface shows UP but multicast packets don't round-trip), so both
+  ros2 CLI and our own subscribers sit forever "waiting for publisher".
+
+  This config disables multicast entirely and pins discovery to lo+localhost.
+
+  Usage:
+    export CYCLONEDDS_URI=file:///mnt/c/CORTEXIS/Drone_new_method/ue5/config/cyclonedds_loopback.xml
+-->
+<CycloneDDS xmlns="https://cdds.io/config"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+            xsi:schemaLocation="https://cdds.io/config https://raw.githubusercontent.com/eclipse-cyclonedds/cyclonedds/master/etc/cyclonedds.xsd">
+  <Domain id="any">
+    <General>
+      <AllowMulticast>false</AllowMulticast>
+      <Interfaces>
+        <NetworkInterface name="lo" multicast="false"/>
+      </Interfaces>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <Peers>
+        <Peer address="localhost"/>
+      </Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

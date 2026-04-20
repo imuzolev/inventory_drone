@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 4 DONE — PX4 SITL ↔ AirSim MAVLink-мост работает через WSL2 mirrored networking. `commander takeoff` → дрон в UE поднялся на 2.55m, 60s hover стабильный (z drift 0.14m, |v|max 0.08 m/s). Начинаем Task 5: AirSim ROS 2 wrapper (собрать `airsim_ros_pkgs` для Humble в WSL).**
+**Task 5 DONE — `airsim_ros_pkgs` собран и запущен на ROS 2 Humble. После takeoff: odom/imu/tf 100 Hz, lidar/cameras публикуют (после патча таймеров в wrapper), `tf2_echo world PX4/odom_local` показывает z≈2.5m и обновляется. Следующая задача — Task 6: ремап топиков/фреймов на Gazebo-контракт (`/drone/perception/lidar/raw`, `/drone/camera/{forward,down}/image_raw`, `base_link`).**
 
-Дата последнего обновления: **20.04.26 11:26**.
+Дата последнего обновления: **20.04.26 12:25**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`08965d8`** — `ue5: task04 done — PX4 SITL ↔ AirSim bridge working`.
+HEAD commit: **`08965d8`** — `ue5: task04 done — PX4 SITL ↔ AirSim bridge working` (коммит task05 будет следующим).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -29,7 +29,7 @@ HEAD commit: **`08965d8`** — `ue5: task04 done — PX4 SITL ↔ AirSim bridge 
    git log --oneline -8         # последние коммиты с префиксом ue5:
    git tag -l 'ue5-*'           # теги выполненных задач (ожидается task00..task04 done)
    ```
-5. Начать Task 5 (AirSim ROS 2 wrapper). Task 4 уже закрыт реальным полётом — пересматривать не надо.
+5. Начать Task 6 (topic/frame remapping). Task 5 закрыт — `airsim_node` собран, топики публикуют, TF работает. Пересматривать не надо.
 
 ---
 
@@ -66,8 +66,8 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 2 | Инвентаризация карты `factory.umap` | ✅ DONE (частично — скриншоты перенесены в T3 gate) |
 | 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ✅ DONE (`ue5-task03-done`, Python API sanity) |
 | 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ✅ DONE (`ue5-task04-done`, mirrored net + commander takeoff) |
-| 5 | AirSim ROS 2 wrapper (топики + TF) | ⏳ IN PROGRESS (NEXT) |
-| 6 | Topic & frame remapping (**критично для совместимости**) | ⬜ |
+| 5 | AirSim ROS 2 wrapper (топики + TF) | ✅ DONE (`ue5-task05-done`, odom 100 Hz + TF + 20 топиков) |
+| 6 | Topic & frame remapping (**критично для совместимости**) | ⏳ NEXT |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
 | 8 | Запуск SLAM поверх UE5 | ⬜ |
 | 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
@@ -75,6 +75,45 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
 | 13 | Документация и хэндовер | ⬜ |
+
+---
+
+## Что уже сделано автоматически в Task 5 (не пересоздавать!)
+
+- ❗ **`airsim_ros_pkgs` + `airsim_interfaces` собраны** — colcon в `ue5/Cosys-AirSim/ros2/` (не в отдельном `~/airsim_ros_ws` — `CMakeLists.txt` ожидает in-tree layout `<root>/ros2/src/airsim_ros_pkgs` с `AIRSIM_ROOT=../../../`). `colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release`.
+- ❗ Зависимости: `ros-humble-mavros-msgs`, `ros-humble-geographic-msgs` (apt), rpclib 2.3.0 в `ue5/Cosys-AirSim/external/rpclib/`, Eigen 3.4.0 в `ue5/Cosys-AirSim/AirLib/deps/eigen3/`.
+- ❗ **Патч Cosys-AirSim wrapper**: `ue5/patches/cosys_airsim_timer_fix.patch` — 4 строки в `ros2/src/airsim_ros_pkgs/src/airsim_ros_wrapper.cpp`. Без него lidar/cameras не публикуют (таймеры на sub-nodes, executor только main node). Применять после переклона: `cd ue5/Cosys-AirSim && git apply ../patches/cosys_airsim_timer_fix.patch`.
+- ❗ **CycloneDDS unicast config**: `ue5/config/cyclonedds_loopback.xml`. Обязательно на WSL2 mirrored networking — иначе `ros2 topic list` висит бесконечно (multicast discovery не работает).
+- ❗ **Launcher**: `ue5/scripts/ue5_airsim_node.sh`. Экспортирует RMW=cyclonedds + CYCLONEDDS_URI, source `/opt/ros/humble` + workspace, `ros2 run airsim_ros_pkgs airsim_node` с консервативными таймерами (img 2 Hz, lidar 10 Hz нагрузка, control 100 Hz).
+- ❗ **Gate пройден (20.04.26 12:25)**:
+  - `ros2 topic list` → 20 `/airsim_node/PX4/...` топиков + `/tf` + `/tf_static`.
+  - Частоты: odom=100.15 Hz, imu=100.05 Hz, tf=100 Hz, lidar=1.30 Hz, forward=2.00 Hz, down=2.00 Hz.
+  - `ros2 run tf2_ros tf2_echo world PX4/odom_local` при takeoff → z≈2.5m, обновляется.
+
+**Запуск Task 5 стека (для справки):**
+```bash
+# 1. UE (должен быть в Play)
+bash ue5/scripts/ue5_launch_game.sh
+
+# 2. PX4 SITL в tmux
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
+  tmux new-session -d -s px4 'bash /mnt/c/CORTEXIS/Drone_new_method/ue5/scripts/ue5_px4_sitl.sh > /tmp/px4.log 2>&1'"
+
+# 3. airsim_node в отдельном tmux
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
+  tmux new-session -d -s ros 'bash /mnt/c/CORTEXIS/Drone_new_method/ue5/scripts/ue5_airsim_node.sh > /tmp/airsim_node.log 2>&1'"
+
+# 4. Проверка
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
+  export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; \
+  export CYCLONEDDS_URI=file:///mnt/c/CORTEXIS/Drone_new_method/ue5/config/cyclonedds_loopback.xml; \
+  source /opt/ros/humble/setup.bash; \
+  source /mnt/c/CORTEXIS/Drone_new_method/ue5/Cosys-AirSim/ros2/install/setup.bash; \
+  ros2 topic list --no-daemon | grep airsim"
+
+# 5. Стоп
+wsl -d Ubuntu-22.04 -u imuzolev bash -lc "tmux kill-session -t ros; tmux kill-session -t px4"
+```
 
 ---
 

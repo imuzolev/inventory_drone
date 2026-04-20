@@ -1,0 +1,37 @@
+diff --git a/ros2/src/airsim_ros_pkgs/src/airsim_ros_wrapper.cpp b/ros2/src/airsim_ros_pkgs/src/airsim_ros_wrapper.cpp
+index a0adea9..be45258 100755
+--- a/ros2/src/airsim_ros_pkgs/src/airsim_ros_wrapper.cpp
++++ b/ros2/src/airsim_ros_pkgs/src/airsim_ros_wrapper.cpp
+@@ -417,7 +417,7 @@ void AirsimROSWrapper::create_ros_pubs_from_settings_json()
+         double update_airsim_img_response_every_n_sec;
+         nh_->get_parameter("update_airsim_img_response_every_n_sec", update_airsim_img_response_every_n_sec);
+ 
+-        airsim_img_response_timer_ = nh_img_->create_wall_timer(std::chrono::duration<double>(update_airsim_img_response_every_n_sec), std::bind(&AirsimROSWrapper::img_response_timer_cb, this), cb_);
++        airsim_img_response_timer_ = nh_->create_wall_timer(std::chrono::duration<double>(update_airsim_img_response_every_n_sec), std::bind(&AirsimROSWrapper::img_response_timer_cb, this), cb_);
+         is_used_img_timer_cb_queue_ = true;
+     }
+ 
+@@ -425,20 +425,20 @@ void AirsimROSWrapper::create_ros_pubs_from_settings_json()
+     if (lidar_cnt > 0) {
+         double update_lidar_every_n_sec;
+         nh_->get_parameter("update_lidar_every_n_sec", update_lidar_every_n_sec);
+-        airsim_lidar_update_timer_ = nh_lidar_->create_wall_timer(std::chrono::duration<double>(update_lidar_every_n_sec), std::bind(&AirsimROSWrapper::lidar_timer_cb, this), cb_);
++        airsim_lidar_update_timer_ = nh_->create_wall_timer(std::chrono::duration<double>(update_lidar_every_n_sec), std::bind(&AirsimROSWrapper::lidar_timer_cb, this), cb_);
+         is_used_lidar_timer_cb_queue_ = true;
+     }
+     if (gpulidar_cnt > 0) {
+         double update_gpulidar_every_n_sec;
+         nh_->get_parameter("update_gpulidar_every_n_sec", update_gpulidar_every_n_sec);
+-        airsim_gpulidar_update_timer_ = nh_gpulidar_->create_wall_timer(std::chrono::duration<double>(update_gpulidar_every_n_sec), std::bind(&AirsimROSWrapper::gpulidar_timer_cb, this), cb_);
++        airsim_gpulidar_update_timer_ = nh_->create_wall_timer(std::chrono::duration<double>(update_gpulidar_every_n_sec), std::bind(&AirsimROSWrapper::gpulidar_timer_cb, this), cb_);
+         is_used_gpulidar_timer_cb_queue_ = true;
+     }
+ 
+     if (echo_cnt > 0) {
+         double update_echo_every_n_sec;
+         nh_->get_parameter("update_echo_every_n_sec", update_echo_every_n_sec);
+-        airsim_echo_update_timer_ = nh_echo_->create_wall_timer(std::chrono::duration<double>(update_echo_every_n_sec), std::bind(&AirsimROSWrapper::echo_timer_cb, this), cb_);
++        airsim_echo_update_timer_ = nh_->create_wall_timer(std::chrono::duration<double>(update_echo_every_n_sec), std::bind(&AirsimROSWrapper::echo_timer_cb, this), cb_);
+         is_used_echo_timer_cb_queue_ = true;
+     }
+ 
