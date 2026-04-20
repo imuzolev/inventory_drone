@@ -54,3 +54,5 @@ rosbags/
 
 # Mission logs
 /tmp/explore_*.log
+ue5/logs/
+image*.png
