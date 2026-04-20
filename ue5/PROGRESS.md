@@ -18,15 +18,20 @@
   - Детали: `ue5/FRAMEWORK_DECISION.md`
   - Commit `5590f26`, tag `ue5-task01-done`
 
-- [~] **Task 2** — Инвентаризация карты склада
-  - Путь: `C:\Users\Иван\Documents\Unreal Projects\Blocks`, карта — `Content/warehouse/maps/factory.umap`
-  - UE 5.2 подтверждено, ассеты склада (стеллажи/коробки/паллеты/погрузчик) на месте
-  - Контекст: проект — legacy прошлого UE-подхода; ценное — карта + ассеты, плагин и settings заменяемы
+- [x] **Task 2** — Инвентаризация карты склада (частично — скриншоты на Task 3 gate)
+  - Целевая карта: `Content/warehouse/maps/factory.umap` в UE 5.2 проекте
   - Детали: `ue5/MAP_INVENTORY.md`
-  - ⚠️ Отложено до Task 3 (требует UE Editor): размеры уровня, коллизии, скриншоты
-  - ⚠️ Открытый вопрос пользователю: замена Microsoft AirSim v1.8.1 → Cosys-AirSim 5.2-v3.3
+  - Commit `9eac52c`, tag `ue5-task02-done`
 
-- [ ] **Task 3** — Установка UE 5.2 + Cosys-AirSim, сборка тестового Blocks
+- [~] **Task 3** — Установка UE 5.2 + Cosys-AirSim, сборка тестового Blocks
+  - ✅ Legacy Microsoft AirSim + ProjectAirSim удалены; .uplugin манифесты в `ue5/legacy_backup/`
+  - ✅ Blocks перемещён в `ue5/Blocks/` (с 6.9 GB до 1.8 GB, LFS tracking через `.gitattributes`)
+  - ✅ Cosys-AirSim 5.2.1 склонирован в `ue5/Cosys-AirSim/` (gitignored; нужен для ROS 2 wrapper источников на Task 5)
+  - ✅ Precompiled plugin `AirSim_plugin_Windows_52_33` (295 MB zip) распакован в `ue5/Blocks/Plugins/AirSim/` (969 MB без .pdb)
+  - ✅ `settings.json` переписан под PX4Multirotor + 32ch LiDAR + 2 камеры (соответствует x500_warehouse контракту). Notes: `ue5/Blocks/SETTINGS_NOTES.md`
+  - ✅ `BlocksEditor` успешно пересобран с Cosys-AirSim за 51 сек (`UnrealEditor-AirSim.dll` готов)
+  - Commit `bb5db0e`, tag `ue5-task03-setup-done`
+  - ⏳ **ОЖИДАЕТ ПОЛЬЗОВАТЕЛЯ: Play in Editor + takeoff** (визуальный gate, нельзя автоматизировать)
 - [ ] **Task 4** — PX4 SITL + AirSim bridge (WSL ↔ Windows)
 - [ ] **Task 5** — AirSim ROS 2 wrapper (топики + TF)
 - [ ] **Task 6** — Topic & frame remapping (КРИТИЧНО)
