@@ -23,15 +23,16 @@
   - Детали: `ue5/MAP_INVENTORY.md`
   - Commit `9eac52c`, tag `ue5-task02-done`
 
-- [~] **Task 3** — Установка UE 5.2 + Cosys-AirSim, сборка тестового Blocks
+- [x] **Task 3** — Установка UE 5.2 + Cosys-AirSim, сборка тестового Blocks
   - ✅ Legacy Microsoft AirSim + ProjectAirSim удалены; .uplugin манифесты в `ue5/legacy_backup/`
   - ✅ Blocks перемещён в `ue5/Blocks/` (с 6.9 GB до 1.8 GB, LFS tracking через `.gitattributes`)
   - ✅ Cosys-AirSim 5.2.1 склонирован в `ue5/Cosys-AirSim/` (gitignored; нужен для ROS 2 wrapper источников на Task 5)
   - ✅ Precompiled plugin `AirSim_plugin_Windows_52_33` (295 MB zip) распакован в `ue5/Blocks/Plugins/AirSim/` (969 MB без .pdb)
   - ✅ `settings.json` переписан под PX4Multirotor + 32ch LiDAR + 2 камеры (соответствует x500_warehouse контракту). Notes: `ue5/Blocks/SETTINGS_NOTES.md`
   - ✅ `BlocksEditor` успешно пересобран с Cosys-AirSim за 51 сек (`UnrealEditor-AirSim.dll` готов)
-  - Commit `bb5db0e`, tag `ue5-task03-setup-done`
-  - ⏳ **ОЖИДАЕТ ПОЛЬЗОВАТЕЛЯ: Play in Editor + takeoff** (визуальный gate, нельзя автоматизировать)
+  - ✅ **Sanity-gate пройден** через Python API (`ue5/scripts/ue5_simpleflight_smoke.py`): takeoff → z=2.26m, forward 1 m/s × 3s → x=2.12m, land, disarm. SimpleFlight + Cosys-AirSim API (TCP 41451) работают.
+  - ⚠️ Gotcha: старый `settings.json` был в `C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/` (SettingsVersion 1.2) — AirSim подхватывал его раньше нашего. Забэкаплен и убран. `Documents/AirSim/settings.json` синхронизирован с `ue5/Blocks/settings.json` (PX4Multirotor).
+  - Commits `bb5db0e` (setup) + `2c15a1f` (progress) + финальный task03-done commit, tag `ue5-task03-done`
 - [ ] **Task 4** — PX4 SITL + AirSim bridge (WSL ↔ Windows)
 - [ ] **Task 5** — AirSim ROS 2 wrapper (топики + TF)
 - [ ] **Task 6** — Topic & frame remapping (КРИТИЧНО)

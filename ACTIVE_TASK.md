@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 3 setup завершён автоматически. Ждём, пока пользователь откроет UE Editor, нажмёт Play, подтвердит что дрон летает и сделает скриншот. Без этого visual-gate'а нельзя переходить к Task 4.**
+**Task 3 DONE — sanity пройден через Python API (takeoff → forward → land, все позиции совпали с ожидаемыми). Начинаем Task 4: PX4 SITL ↔ AirSim MAVLink-мост (TCP 4560 из WSL).**
 
 Дата последнего обновления: **2026-04-20**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`40bd65e`** — `ue5: ACTIVE_TASK.md — single source of truth for tasks`.
+HEAD commit: обновить после коммита ниже.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -64,8 +64,8 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 0 | Подготовка ветки и бэкап | ✅ DONE (`ue5-task00-done`) |
 | 1 | Выбор фреймворка — Cosys-AirSim 5.2-v3.3 | ✅ DONE (`ue5-task01-done`) |
 | 2 | Инвентаризация карты `factory.umap` | ✅ DONE (частично — скриншоты перенесены в T3 gate) |
-| 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ⏳ SETUP DONE, **ждёт визуального gate от пользователя** |
-| 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ⬜ NEXT |
+| 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ✅ DONE (`ue5-task03-done`, Python API sanity) |
+| 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ⏳ IN PROGRESS (NEXT) |
 | 5 | AirSim ROS 2 wrapper (топики + TF) | ⬜ |
 | 6 | Topic & frame remapping (**критично для совместимости**) | ⬜ |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
@@ -100,31 +100,22 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 
 ---
 
-## Что осталось в Task 3 — только руками пользователя
+## Task 3 — как был закрыт (справочно)
 
-**Полный текст gate'а пользователю** (скопирован из последнего сообщения, можно показать снова если он не помнит):
+**Первоначальный gate был WASD в Play** — это ОШИБКА в формулировке: AirSim SimpleFlight не управляется WASD, keymap другой (`Page Up/Down` для thrust, стрелки для pitch/roll). На ноуте пользователя нет PgUp/PgDn → переформулировали gate на **Python API smoke-test** (что заодно подтверждает канал AirSim↔Python, нужный на Task 5).
 
-1. Открыть проект в UE Editor:
-   ```
-   "C:\Program Files\Epic Games\UE_5.2\Engine\Binaries\Win64\UnrealEditor.exe" "C:\CORTEXIS\Drone_new_method\ue5\Blocks\Blocks.uproject"
-   ```
-2. Если появится "Missing Modules / Rebuild?" — Yes (не должно, уже собрали).
-3. File → Open Level → `Content/BlocksMap.umap` (стандартный Blocks для sanity, **не** factory — её трогаем в Task 7).
-4. Нажать Play (Alt+P).
-5. Проверить что дрон появился и управляется с клавиатуры (W/A/S/D, стрелки, пробел).
-6. Скриншот → `C:\CORTEXIS\Drone_new_method\ue5\map_screenshots\ue5_blocks_test.png`.
-7. Сообщить «ок» или приложить скриншот.
+**Итоговый gate (пройден 2026-04-20):**
+- `ue5/scripts/ue5_simpleflight_smoke.py` запущен при активном Play → всё 7 шагов:
+  - Connect to 127.0.0.1:41451 ✓
+  - takeoff → z=2.26m ✓
+  - moveByVelocity(1 м/с forward, 3s) → x=2.12m ✓
+  - land + disarm + releaseApiControl ✓
+- Пакет: `py -3 -m pip install cosysairsim` (игнорировать warning про tornado — косметический).
 
-**После «ок» от пользователя:**
-- Создать тег `ue5-task03-done` (окончательный, вместо промежуточного `ue5-task03-setup-done`).
-- Обновить `ue5/PROGRESS.md`: T3 → `[x]`.
-- Обновить этот файл (`ACTIVE_TASK.md`): «Текущая задача — Task 4».
-- Коммит `ue5: task03 done — UE Blocks verified by user`.
-- Перейти к Task 4 (PX4 SITL bridge).
-
-**Если пользователь скажет, что Play не работает / crash / дрон не появился:**
-- Попросить последние 30 строк UE Output Log или crash dialog.
-- Типичные проблемы: (a) плагин AirSim не enabled в `.uproject` — проверить, (b) settings.json не прочитан — переместить копию в `%USERPROFILE%\Documents\AirSim\settings.json`, (c) Win firewall блокирует TCP 4560 — для Play без PX4 это не критично, только для Task 4.
+**Обнаруженные gotchas (полезно на Task 4+):**
+1. AirSim на старте создаёт дефолтный `settings.json` в `C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/` если его нет ни в одной из стандартных locations. Этот дефолт — SettingsVersion 1.2, несовместим с Cosys-AirSim 2.0 → overlay warning "newer version / older settings".
+2. Приоритет загрузки (эмпирически): `Documents/AirSim/settings.json` → `Engine/Binaries/Win64/settings.json` → project dir. Для надёжности положили идентичные копии в **Documents** и **project dir** (`ue5/Blocks/`).
+3. Sanity test через AirSim Python API — стандарт для всех последующих gate'ов. Не тратить время на клавиатурный контроль.
 
 ---
 
