@@ -17,6 +17,9 @@ __pycache__/
 
 # Claude local worktrees (duplicate checkouts; do not version)
 .claude/worktrees/
+.claude/scheduled_tasks.lock
+.claude/scheduled_tasks.json
+.claude/hooks/*.log
 
 # IDE / editor
 .idea/
