@@ -1,0 +1,29 @@
+# UE 5.2 project — generated artifacts (recreated by UE/VS on build)
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+
+# VS / IDE
+*.sln
+*.vcxproj
+*.vcxproj.user
+*.vcxproj.filters
+.vs/
+.vscode/
+
+# UE plugin build artifacts
+Plugins/*/Intermediate/
+
+# AirSim precompiled plugin — keep .dll/.lib/.uplugin, drop heavy debug symbols
+Plugins/AirSim/Binaries/Win64/*.pdb
+
+# Logs
+*.log
+
+# UE generated lighting data
+*_BuiltData.uasset
+
+# OS
+Thumbs.db
+.DS_Store

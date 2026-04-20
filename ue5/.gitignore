@@ -1,0 +1,8 @@
+# Cosys-AirSim source clone — not tracked (docs + ROS 2 wrapper source; re-cloneable)
+Cosys-AirSim/
+
+# Temporary download staging
+downloads/
+
+# Backup local zips if ever created
+*.zip
