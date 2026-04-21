@@ -220,7 +220,7 @@ bool UnrealLidarSensor::getPointCloud(const msr::airlib::Pose& lidar_pose, const
 				5,                       //size
 				FColor::Green,
 				false,                    //persistent (never goes away)
-				(1 / (sensor_params_.horizontal_rotation_frequency * 2))                //point leaves a trail on moving object
+				(1.05f / sensor_params_.horizontal_rotation_frequency)                //slightly > scan period to avoid flicker (matches GPULidar draw_time_)
 			);
 		}
 	}

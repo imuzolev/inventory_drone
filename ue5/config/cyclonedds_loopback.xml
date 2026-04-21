@@ -2,11 +2,20 @@
 <!--
   CycloneDDS unicast-only config for WSL2 mirrored networking.
 
-  Multicast discovery on WSL2 "mirrored" mode is unreliable (loopback-only
-  interface shows UP but multicast packets don't round-trip), so both
-  ros2 CLI and our own subscribers sit forever "waiting for publisher".
+  Two WSL2 mirrored-mode quirks the config works around:
 
-  This config disables multicast entirely and pins discovery to lo+localhost.
+  1) Multicast discovery is unreliable — loopback-only interface shows UP
+     but multicast packets don't round-trip. ros2 CLI and subscribers sit
+     forever "waiting for publisher". Fix: disable multicast, peer to
+     localhost, pin interface to lo.
+
+  2) Kernel routes 127.0.0.1 via loopback0 (MTU 1500), not lo (MTU 65536) —
+     see `ip route get 127.0.0.1`. Any RTPS message > ~1472 B gets
+     IP-fragmented, and Hyper-V virt networking drops fragments under
+     load. PointCloud2 (24 KB) → 83% IP ReasmFails → reader got 0 msgs.
+     Fix: cap Cyclone MaxMessageSize/FragmentSize below MTU so RTPS
+     handles fragmentation with its own NACK-based recovery instead of
+     letting the IP layer fragment silently.
 
   Usage:
     export CYCLONEDDS_URI=file:///mnt/c/CORTEXIS/Drone_new_method/ue5/config/cyclonedds_loopback.xml
@@ -20,6 +29,8 @@
       <Interfaces>
         <NetworkInterface name="lo" multicast="false"/>
       </Interfaces>
+      <MaxMessageSize>1400 B</MaxMessageSize>
+      <FragmentSize>1344 B</FragmentSize>
     </General>
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>

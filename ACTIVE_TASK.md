@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 5 DONE — `airsim_ros_pkgs` собран и запущен на ROS 2 Humble. После takeoff: odom/imu/tf 100 Hz, lidar/cameras публикуют (после патча таймеров в wrapper), `tf2_echo world PX4/odom_local` показывает z≈2.5m и обновляется. Следующая задача — Task 6: ремап топиков/фреймов на Gazebo-контракт (`/drone/perception/lidar/raw`, `/drone/camera/{forward,down}/image_raw`, `base_link`).**
+**Task 6 DONE. Gazebo-контракт по топикам и TF установлен.** LiDAR 10.911 Hz, forward/down cameras по 10.9 Hz, TF-дерево `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link, camera_down_optical_frame}`. Корневая причина `lidar=0` — WSL2 mirrored routes `127.0.0.1` через `loopback0` MTU 1500, а не `lo` MTU 65536 → Hyper-V дропал IP-фрагменты PointCloud2. Починено в `cyclonedds_loopback.xml` (`MaxMessageSize=1400 B`, `FragmentSize=1344 B`) — RTPS сам фрагментирует под MTU с NACK-recovery. Бонус: визуализация внутри UE viewport — `DrawDebugPoints: true` + SubWindows для двух камер, мигание LiDAR-точек устранено патчем `UnrealLidarSensor.cpp:223` (lifetime 50ms → 105ms). Следующее — **Task 7 (импорт factory.umap в AirSim-проект)**.
 
-Дата последнего обновления: **20.04.26 12:25**.
+Дата последнего обновления: **21.04.26 14:10**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`2903294`** — `ue5: task05 done — AirSim ROS 2 wrapper on Humble + gate verified`.
+HEAD commit: **`<будет обновлён follow-up коммитом через rule 9>`** — только что закоммичен `ue5: task06 done`, тег `ue5-task06-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -29,7 +29,7 @@ HEAD commit: **`2903294`** — `ue5: task05 done — AirSim ROS 2 wrapper on Hum
    git log --oneline -8         # последние коммиты с префиксом ue5:
    git tag -l 'ue5-*'           # теги выполненных задач (ожидается task00..task04 done)
    ```
-5. Начать Task 6 (topic/frame remapping). Task 5 закрыт — `airsim_node` собран, топики публикуют, TF работает. Пересматривать не надо.
+5. **Task 6 уже начат** — см. секцию «Task 6 in-flight: где остановились» ниже. НЕ начинать с нуля. Продолжить с диагностики `lidar=0`.
 
 ---
 
@@ -67,7 +67,7 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 3 | Установка UE + Cosys-AirSim, Blocks rebuild | ✅ DONE (`ue5-task03-done`, Python API sanity) |
 | 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ✅ DONE (`ue5-task04-done`, mirrored net + commander takeoff) |
 | 5 | AirSim ROS 2 wrapper (топики + TF) | ✅ DONE (`ue5-task05-done`, odom 100 Hz + TF + 20 топиков) |
-| 6 | Topic & frame remapping (**критично для совместимости**) | ⏳ NEXT |
+| 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
 | 8 | Запуск SLAM поверх UE5 | ⬜ |
 | 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
@@ -75,6 +75,41 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
 | 13 | Документация и хэндовер | ⬜ |
+
+---
+
+## Task 6 — DONE (21.04.26)
+
+### Что сделано
+- `ue5/nodes/ue5_frame_adapter.py` — Python relay airsim → Gazebo-контракт (топики + frame_ids + фильтрация TF).
+- `ue5/launch/ue5_bringup.launch.py` — airsim_node + adapter + 5 статик-TF + map→odom identity.
+- `ue5/scripts/ue5_bringup.sh` — shell-обёртка (env + source + kill prev + launch).
+- Диагностические скрипты: `ue5/scripts/probe_lidar.py`, `probe_camera_qos.py`.
+
+### Корневая причина `lidar=0` и фикс
+WSL2 mirrored networking шлёт `127.0.0.1` через `loopback0` (MTU 1500), не через `lo` (MTU 65536). RTPS паковал PointCloud2 (~24 KB) в UDP ≥ MTU → ядро IP-фрагментировало → Hyper-V virt switch дропал 83% (`cat /proc/net/snmp | grep ^Ip:` → ReasmFails=91650 / ReasmReqds=110108). Fix в `ue5/config/cyclonedds_loopback.xml`: `<MaxMessageSize>1400 B</MaxMessageSize>` + `<FragmentSize>1344 B</FragmentSize>` — теперь RTPS сам фрагментирует под MTU с NACK-recovery. Память: `project_wsl2_loopback_mtu.md`.
+
+### Сопутствующие фиксы
+- `ue5_frame_adapter.py`: lidar sub RELIABLE/depth=10, cameras sub+pub BE (`sensor_qos`, ROS 2 convention для `sensor_msgs/Image`).
+- `ue5_bringup.launch.py`: default `img_every_n_sec` 0.5 → 0.1 (10 Hz, Gazebo-контракт).
+- `ue5/Blocks/Plugins/AirSim/Source/UnrealSensors/UnrealLidarSensor.cpp:223` — vendored patch, DrawPoint lifetime `1/(freq*2)` → `1.05/freq` (50 ms → 105 ms, перекрывает scan period 100 ms). Устраняет мигание LiDAR-точек в UE viewport при `DrawDebugPoints: true`. Плагин пересобран (`BlocksEditor Win64 Development`, 20 с).
+- `ue5/Blocks/settings.json`: `DrawDebugPoints: true` + блок `SubWindows` (два окна камер `forward`/`down` поверх UE viewport). Синхронизировано в `~/Documents/AirSim/settings.json`.
+
+### Пройденный gate (21.04.26 14:10)
+| Проверка | Результат |
+|---|---|
+| `ros2 topic hz /drone/perception/lidar/raw/points` | **10.911 Hz**, std 0.7 ms, 32ch PC2 ~200 KB/msg |
+| `ros2 topic hz /drone/camera/forward/image_raw` | **10.914 Hz** |
+| `ros2 topic hz /drone/camera/down/image_raw` | **10.905 Hz** |
+| TF tree | `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link → camera_down_optical_frame, link}` |
+| UE viewport | LiDAR-точки видны без мигания + 2 sub-окна камер |
+| Python API sanity | `vehicles: ['PX4']`, `lidar pts/scan: 16384` (32ch подтверждён) |
+
+### Gotchas для будущих агентов
+- **GPULidar НЕ работает на Multirotor** в этой версии Cosys-AirSim: при `SensorType: 8` UE падает с «GPULiDAR sensor from MultiRotor vehicle as this combination is not supported». Отсюда необходимость vendored patch CPU-лидара.
+- Vendored patch в `ue5/Blocks/Plugins/AirSim/Source/UnrealSensors/UnrealLidarSensor.cpp` (трекается в git) и зеркальный в `ue5/Cosys-AirSim/...` (gitignored). При апдейте Cosys-AirSim — применять заново.
+- `cosysairsim` Python API требует `msgpack-rpc-python` (не установлен по умолчанию в WSL) — `pip3 install --user msgpack-rpc-python`.
+- Launch-скрипт `ue5_launch_game.sh` требует git-bash на Windows с конверсией `/c/...` в `C:/...` — проще звать UE через PowerShell `Start-Process` с Windows-путями.
 
 ---
 

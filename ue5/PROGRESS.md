@@ -53,7 +53,23 @@
   - ⚠️ Gotcha: slow RPC (`simGetImages` ~500ms, `getLidarData` ~750ms) + Reentrant callback group → concurrent-saturation при высоких частотах. Безопасные значения: `update_airsim_img_response=0.5` (2 Hz), `update_lidar=0.1` (эффективно ~1-2 Hz), `update_airsim_control=0.01` (100 Hz odom/IMU).
   - ⚠️ Gotcha: Vehicle называется `PX4` (из settings.json), а не `Drone1` как в плане → топики `/airsim_node/PX4/...`, TF `world → PX4`.
   - Tag: `ue5-task05-done`
-- [ ] **Task 6** — Topic & frame remapping (КРИТИЧНО)
+- [x] **Task 6** — Topic & frame remapping (КРИТИЧНО)
+  - ✅ `ue5/nodes/ue5_frame_adapter.py` — Python relay (subscribe airsim → republish Gazebo names, rewrite frame_id, filter TF).
+  - ✅ `ue5/launch/ue5_bringup.launch.py` — airsim_node + adapter + 5 Gazebo static TFs + map→odom identity. Launch-smoke pass (15 entities).
+  - ✅ `ue5/scripts/ue5_bringup.sh` — shell wrapper (env + sources + kill prev + `ros2 launch`).
+  - ✅ **Корневая причина `lidar=0` найдена:** WSL2 mirrored networking шлёт 127.0.0.1 через `loopback0` (MTU 1500), не `lo` (MTU 65536). PointCloud2 (~24 KB) → IP-фрагментация → Hyper-V virt switch дропает 83% фрагментов (`/proc/net/snmp` ReasmFails=91650 / 110108). **Fix:** `ue5/config/cyclonedds_loopback.xml` → `MaxMessageSize=1400 B` + `FragmentSize=1344 B` (RTPS сам фрагментирует под MTU с NACK-recovery, IP-фрагментация больше не нужна).
+  - ✅ Cameras `sensor_qos` (BE) — RELIABLE 230 KB/frame на том же loopback'е захлёбывался в fragment-retry loops (10 Hz → 1-2 Hz). BE это ROS 2 convention для `sensor_msgs/Image` в любом случае.
+  - ✅ Bringup default `img_every_n_sec=0.5` (2Hz) → `0.1` (10Hz) в `ue5_bringup.launch.py` — matches Gazebo-контракт.
+  - ✅ `UnrealLidarSensor.cpp` DrawPoint lifetime `1/(freq*2)` → `1.05/freq` (50ms → 105ms, как у GPULidar) — `DrawDebugPoints: true` перестал мигать между скан-циклами при 10Hz.
+  - ✅ `SubWindows` в `settings.json` — два окна камер `forward`/`down` поверх UE viewport (визуализация внутри UE).
+  - ✅ **Gate пройден (21.04.26):** `ros2 topic hz`:
+    - `/drone/perception/lidar/raw/points` → **10.911 Hz** (32ch, ~200 KB/msg)
+    - `/drone/camera/forward/image_raw` → **10.914 Hz**
+    - `/drone/camera/down/image_raw` → **10.905 Hz**
+    - TF tree полный: `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link, camera_down_optical_frame}`
+  - ⚠️ Gotcha: vendored patch в `ue5/Blocks/Plugins/AirSim/Source/UnrealSensors/UnrealLidarSensor.cpp:223` (и зеркальный в `ue5/Cosys-AirSim/...`). При апдейте Cosys-AirSim помнить — применять заново (либо форкнуть upstream).
+  - ⚠️ Gotcha: GPULidar пробовал как решение flicker'а — Cosys-AirSim не поддерживает его для Multirotor: «GPULiDAR sensor from MultiRotor vehicle as this combination is not supported».
+  - Tag: `ue5-task06-done`
 - [ ] **Task 7** — Импорт купленной карты в AirSim-проект
 - [ ] **Task 8** — SLAM (slam_toolbox / FAST-LIO2) поверх UE5
 - [ ] **Task 9** — `scripts/ue5_run_explore.sh` + `ue5_run_goto.sh` + `ue5_present.sh`

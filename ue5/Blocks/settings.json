@@ -8,6 +8,10 @@
     "Longitude": -122.140165,
     "Altitude": 122
   },
+  "SubWindows": [
+    {"WindowID": 0, "CameraName": "forward", "ImageType": 0, "VehicleName": "PX4", "Visible": true},
+    {"WindowID": 1, "CameraName": "down",    "ImageType": 0, "VehicleName": "PX4", "Visible": true}
+  ],
   "Vehicles": {
     "PX4": {
       "VehicleType": "PX4Multirotor",
@@ -44,7 +48,7 @@
           "VerticalFOVLower": -15,
           "HorizontalFOVStart": -180,
           "HorizontalFOVEnd": 180,
-          "DrawDebugPoints": false,
+          "DrawDebugPoints": true,
           "DataFrame": "SensorLocalFrame",
           "X": 0, "Y": 0, "Z": -0.06,
           "Roll": 0, "Pitch": 0, "Yaw": 0
