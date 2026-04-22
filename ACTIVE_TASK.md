@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 9 WIP-2 (код готов, уперлись в CycloneDDS ↔ FastDDS interop).** Скрипты `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh`, `wall_clock_publisher.py`, `fastdds_loopback.xml` написаны; в ue5_present.sh добавлен MicroXRCEAgent запуск с правильным env-инхеритансом. Pre-flight проходит (UE → auto PX4 → SLAM → viewer). `MicroXRCEAgent` реально принимает от PX4 27 publishers (включая `rt/fmu/out/vehicle_local_position_v1`) — но **Cyclone-клиенты в том же domain=17 его не видят**. Через `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` топики `/fmu/*` видны нормально. Значит проблема — interop между Cyclone (unicast-only на lo, наш Task 6 fix для MTU 1500 loopback0) и Fast DDS Agent на loopback'е. Пробовал userTransports + interfaceWhiteList + initialPeersList — не помогло. **Плановая развязка:** отдельная задача — перевести весь UE5-стек на Fast DDS с SHM transport (это одновременно убирает и Task 6 MTU fix). Task 9 скрипты готовы, закроются сразу как DDS-проблема уйдёт. Также обнаружено: PX4 SITL этой версии публикует `/fmu/out/*_v1` (суффикс), а `px4_msgs` в репо использует старые имена — потребует переcогласования.
+**Task 9 WIP-2, разблокируется через Task 8.5 + 8.6.** Скрипты `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh`, `wall_clock_publisher.py`, `fastdds_loopback.xml` написаны, pre-flight/SLAM/viewer автостарт проходит. Полный gate (миссия летит) упёрся в два корневых блокера: **(1)** `MicroXRCEAgent` линкован с FastDDS и на WSL2 mirrored + наш Cyclone unicast-only loopback config не достигает interop — `/fmu/*` публикуются, но Cyclone-клиенты их не видят; **(2)** PX4 SITL этой сборки даёт `_v1`-суффиксные имена (`rt/fmu/out/vehicle_local_position_v1`), а `px4_msgs` в репо ожидает без суффикса. **Принятое решение (лучшее для проекта):** UE5-стек переводится на Fast DDS + Shared Memory transport (отдельная Task 8.5), потом выравнивается PX4 SITL ↔ `px4_msgs` contract (Task 8.6). Подробности и обоснование — секция «План развязки» ниже. Gazebo-стек остаётся на CycloneDDS — не трогается.
 
-Дата последнего обновления: **22.04.26 17:30**.
+Дата последнего обновления: **22.04.26 17:45**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`9164fd5`** — `ue5: task09 wip2 — MicroXRCEAgent + fastdds profile, hit DDS interop wall`. Task 8: `7c20565`, tag `ue5-task08-done`.
+HEAD commit: **`de6aa03`** (после `9164fd5` task09 wip2). Task 8: `7c20565`, tag `ue5-task08-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -71,11 +71,112 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
 | 8 | Запуск SLAM поверх UE5 | ✅ DONE (`ue5-task08-done`, /map 594×311, free=19236, TF chain OK) |
-| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`c714513`: код + pre-flight OK; full gate заблокирован чужим ArduCopter SITL) |
+| **8.5** | **Переход UE5-стека на Fast DDS + SHM transport** | ⬜ (новая, блокер для 9; см. «План развязки») |
+| **8.6** | **Выровнять `px4_msgs` под PX4 SITL `_v1` contract** | ⬜ (новая, блокер для 9; см. «План развязки») |
+| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`9164fd5`: код готов + pre-flight OK; full gate ждёт 8.5 + 8.6) |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
 | 13 | Документация и хэндовер | ⬜ |
+
+---
+
+## План развязки Task 9 — Task 8.5 + Task 8.6 (принято 22.04.26)
+
+> **Терминологическая памятка для следующего агента.** В этом файле «UE5-стек» = всё что живёт в `ue5/` (launch/, scripts/, config/, nodes/) — это **ROS 2-слой** миграции в WSL. **Unreal Engine остаётся 5.2**, `factory.umap` остаётся, Cosys-AirSim плагин остаётся, PX4 SITL остаётся, миссии `explore_mission.py`/`goto_mission.py` остаются без правок. Меняется только **DDS middleware** между ROS-нодами (CycloneDDS → Fast DDS + SHM). Это внутренний транспорт ROS 2, которого пользователь на экране не видит.
+
+### Корень блокера
+Сегодняшний smoke-тест `ue5_run_explore.sh` выявил два независимых root-cause'а, которые не решаются «по месту» в рамках скриптовой задачи:
+
+1. **DDS interop.** `MicroXRCEAgent` (apt-пакет `ros-humble-micro-xrce-dds-agent`) линкован с **Fast DDS**. PX4 подключился, агент создал 27 datawriters (включая `rt/fmu/out/vehicle_local_position_v1`), подтверждено в `uxrce.log`. Но наш стек — **CycloneDDS** с unicast-only конфигом на `lo` (Task 6 fix для MTU 1500 на WSL2 `loopback0`). Через `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` клиент видит `/fmu/*` нормально; через `rmw_cyclonedds_cpp` на том же domain=17 — пустой список. Пробовал: FastDDS XML с `initialPeersList=127.0.0.1` + `metatrafficUnicastLocatorList=127.0.0.1` + `userTransports` с `interfaceWhiteList=127.0.0.1` — не пересекает.
+2. **PX4 `_v1` topic contract.** Эта сборка PX4 публикует `rt/fmu/out/vehicle_local_position_v1` (с суффиксом). `px4_msgs` в репо соответствует старому PX4 без суффиксов. Миссия `explore_mission.py` подписана на `/fmu/out/vehicle_local_position` — даже после DDS-фикса миссия всё ещё не получит данные, пока имена не сойдутся.
+
+### Почему лучший путь — перевести UE5-стек на Fast DDS + SHM
+
+**Цель миграции не нарушается.** UE5 изначально задуман как **параллельный** стек (ветка `ue5-migration`, всё живёт в `ue5/`, никаких правок в `simulation/`, `src/`, `scripts/run_*.sh` без префикса `ue5_`). Gazebo-стек остаётся на CycloneDDS ровно как сейчас. Переключение RMW **только внутри UE5-стека** — ровно такое же разветвление как всё остальное в `ue5/` (свой launch, свой bringup, свой env-экспорт в скриптах). Миссии `explore_mission.py`, `goto_mission.py` **RMW-нейтральны** (используют rclpy / std ROS 2 API) — переключение RMW им прозрачно.
+
+**Преимущества Fast DDS + SHM для UE5-стека:**
+- **SHM (Shared Memory) transport** — same-host общение через `/dev/shm`, не через UDP. Большие сообщения (`PointCloud2` ~200 KB, камеры ~230 KB/кадр) идут без фрагментации — **Task 6 MTU-fix становится не нужен на UE5-стеке**. Workaround удаляется, cleanup.
+- **MicroXRCEAgent homogeneous** — агент на Fast DDS, все остальные ноды на Fast DDS — нет interop-границы, discovery работает из коробки.
+- **SHM отказоустойчив** — если `/dev/shm` недоступен, Fast DDS fallback'ится на UDP unicast (который мы дополнительно ограничим localhost'ом через XML).
+- **Нет disruption для Gazebo-стека** — он на `main`, на CycloneDDS, его config никто не трогает.
+
+**Альтернативы и почему они хуже:**
+- Собрать `MicroXRCEAgent` с CycloneDDS: upstream не поддерживает Cyclone vendor, только Fast DDS. Нужен форк / патч — долго и несопровождаемо.
+- Interop fix между Cyclone и Fast DDS: хрупкий, часами debug'а без гарантии, зависит от WSL2 kernel/routing. Технический долг.
+- MAVROS вместо uXRCE-DDS: переписать миссии на MAVROS-топики — нарушает «миссии без изменений», большой scope.
+
+### Task 8.5 — конкретные шаги
+
+**Цель:** UE5-стек устойчиво работает на Fast DDS. SLAM, `/fmu/*` видны из одного графа.
+
+1. Создать `ue5/config/fastdds_ue5.xml` — production-профиль UE5-стека:
+   - SHM transport (primary, for same-host).
+   - UDP unicast transport с `interfaceWhiteList=127.0.0.1` (fallback).
+   - `initialPeersList=127.0.0.1` (discovery на localhost).
+   - `is_default_profile="true"`.
+2. Обновить все `ue5/scripts/*.sh` (`ue5_bringup.sh`, `ue5_slam.sh`, `ue5_present.sh`, `ue5_px4_sitl.sh`):
+   - `export RMW_IMPLEMENTATION=rmw_fastrtps_cpp`.
+   - `export FASTRTPS_DEFAULT_PROFILES_FILE=${UE5_ROOT}/config/fastdds_ue5.xml`.
+   - `unset CYCLONEDDS_URI` (или удалить export).
+   - Cross-project guard сохраняется (ROS_DOMAIN_ID=17, refuse if ArduCopter/open_field.sdf).
+3. Пересобрать `airsim_ros_pkgs` если нужно: `rclcpp` RMW-нейтрален, скорее всего `--force-cmake-configure` достаточно (проверить).
+4. Memory: обновить `project_wsl2_loopback_mtu.md` — «actual на Gazebo-стеке (Cyclone unicast на lo). На UE5-стеке не применимо — Fast DDS SHM обходит UDP полностью». Новая запись `project_ue5_dds.md` — «UE5 stack on Fast DDS + SHM; домен 17; конфиг в ue5/config/fastdds_ue5.xml».
+5. Gate:
+   - `/drone/perception/lidar/raw/points` ≥ 9 Hz.
+   - `/drone/camera/{forward,down}/image_raw` ≥ 9 Hz.
+   - `/map` растёт при движении (как в Task 8 gate).
+   - `/fmu/out/vehicle_local_position_v1` виден через `ros2 topic echo` из нового shell'а с fastdds env.
+   - TF дерево `map → odom → base_link → lidar_link` OK.
+6. Commit `ue5: task08.5 done — UE5 stack on Fast DDS + SHM`, tag `ue5-task08.5-done`.
+
+### Task 8.6 — конкретные шаги
+
+**Цель:** миссии `explore_mission.py`, `goto_mission.py` читают `/fmu/out/*` без изменений своего кода.
+
+Два пути — выбираем тот, что безопаснее для Gazebo:
+
+**Вариант A (preferred):** обновить PX4 `dds_topics.yaml`, убрав `_v1` суффиксы, чтобы PX4 публиковал те же имена что и `px4_msgs` в репо.
+- Редактировать `~/PX4-Autopilot/src/modules/uxrce_dds_client/dds_topics.yaml`.
+- Заменить `topic: /fmu/out/vehicle_local_position_v1` → `topic: /fmu/out/vehicle_local_position` (и остальные `_v1`).
+- Пересобрать PX4 SITL (`make px4_sitl_default`).
+- Плюс: Gazebo-стек тоже начинает использовать эту PX4-сборку → consistency между стендами.
+- Минус: нужна одна пересборка PX4 (~5 мин).
+
+**Вариант B:** обновить `src/px4_msgs/` в репо до версии совместимой с PX4 SITL (и добавить `_v1`-имена в миссии).
+- Больше правок в коде, затрагивает миссии.
+- Гарантирует, что PX4 SITL остаётся upstream.
+
+Рекомендация: **Вариант A** — меньше хирургии, один точечный YAML-патч, миссии и `px4_msgs` не трогаются.
+
+Gate:
+- `ros2 topic echo /fmu/out/vehicle_local_position` выдаёт данные (не timeout).
+- `explore_mission.py` проходит «Waiting for PX4 status and local position» без ERROR.
+- Commit `ue5: task08.6 done — PX4 dds_topics.yaml aligned with px4_msgs`, tag `ue5-task08.6-done`.
+
+### Task 9 — что останется после 8.5 + 8.6
+
+Скрипты уже написаны (`9164fd5`). Остаётся только прогнать end-to-end:
+
+1. `bash ue5/scripts/ue5_run_explore.sh --record` → дрон взлетает → автономно исследует склад → строит карту → возвращается.
+2. `bash ue5/scripts/ue5_run_goto.sh --record` → клик по Known Map → дрон летит туда → [DOC] → RTH.
+3. Обе миссии завершаются штатно (`rc=0`). Видео сохранены.
+4. Commit `ue5: task09 done — explore + goto missions fly in UE5`, tag `ue5-task09-done`.
+
+### Риски и как с ними будем справляться
+
+- **Fast DDS SHM на WSL2 может споткнуться о `/dev/shm` permissions.** Mitigation: UDP unicast fallback прописан в XML, деградация graceful. Проверим в Gate шаге Task 8.5.
+- **`ROS_DOMAIN_ID=17` isolation не тестирован на Fast DDS.** Mitigation: тот же cross-project guard (`pgrep arducopter`, `pgrep open_field`) симметричен, плюс проверим `ros2 topic list` видит только наш граф.
+- **Скрытые CycloneDDS-specific настройки в миссиях.** Mitigation: миссии RMW-нейтральны (rclpy/std API), никаких cyclone-only фичей не использовано; если что — откат одним commit'ом.
+- **PX4 пересборка сломает что-то в Gazebo-стеке.** Mitigation: изменение только в `dds_topics.yaml`, никаких модулей. Gazebo прогон проведём опционально, но падения маловероятны.
+
+### Эстимейт
+
+- Task 8.5: 1.5–2 часа (XML + env в скриптах + пересборка airsim_ros_pkgs + gate).
+- Task 8.6: 30–45 минут (YAML патч + PX4 rebuild + проверка echo).
+- Task 9 gate: 30–45 минут (прогон двух миссий с записью).
+
+Итого: **3 часа до `ue5-task09-done`** при отсутствии сюрпризов.
 
 ---
 
