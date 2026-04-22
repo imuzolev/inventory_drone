@@ -10,9 +10,9 @@
 
 **Task 9 WIP-2, разблокируется через Task 8.5 + 8.6.** Скрипты `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh`, `wall_clock_publisher.py`, `fastdds_loopback.xml` написаны, pre-flight/SLAM/viewer автостарт проходит. Полный gate (миссия летит) упёрся в два корневых блокера: **(1)** `MicroXRCEAgent` линкован с FastDDS и на WSL2 mirrored + наш Cyclone unicast-only loopback config не достигает interop — `/fmu/*` публикуются, но Cyclone-клиенты их не видят; **(2)** PX4 SITL этой сборки даёт `_v1`-суффиксные имена (`rt/fmu/out/vehicle_local_position_v1`), а `px4_msgs` в репо ожидает без суффикса. **Принятое решение (лучшее для проекта):** UE5-стек переводится на Fast DDS + Shared Memory transport (отдельная Task 8.5), потом выравнивается PX4 SITL ↔ `px4_msgs` contract (Task 8.6). Подробности и обоснование — секция «План развязки» ниже. Gazebo-стек остаётся на CycloneDDS — не трогается.
 
-Дата последнего обновления: **22.04.26 17:45**.
+Дата последнего обновления: **22.04.26 17:50**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`de6aa03`** (после `9164fd5` task09 wip2). Task 8: `7c20565`, tag `ue5-task08-done`.
+HEAD commit: **`958abc3`** — `ue5: lock in Task 8.5 + 8.6 + 9 plan in ACTIVE_TASK.md`. Task 8: `7c20565`, tag `ue5-task08-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
