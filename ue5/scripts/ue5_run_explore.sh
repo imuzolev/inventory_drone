@@ -57,7 +57,9 @@ cleanup() {
     kill -KILL "${PRESENT_PID}"    2>/dev/null || true
     pkill -9 -f presentation_viewer 2>/dev/null || true
     pkill -9 -f explore_mission 2>/dev/null || true
+    pkill -9 -f MicroXRCEAgent 2>/dev/null || true
     tmux kill-session -t ue5_slam 2>/dev/null || true
+    tmux kill-session -t ue5_uxrce 2>/dev/null || true
     exit 0
 }
 trap cleanup INT TERM

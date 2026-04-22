@@ -111,9 +111,40 @@ else
     echo "  UE on 127.0.0.1:41451 OK"
 fi
 
+# Micro XRCE-DDS Agent — bridges PX4 uxrce_dds_client (UDP 8888) to ROS 2
+# DDS. Without it, /fmu/out/vehicle_local_position and friends never appear,
+# and mission scripts hang at "Waiting for PX4 status and local position".
+# Safe to start before or after PX4 — client retries until agent responds.
+#
+# CRITICAL: tmux new-session runs a fresh shell. Explicitly export
+# ROS_DOMAIN_ID/RMW/CYCLONEDDS_URI inside the tmux command, otherwise the
+# agent falls back to domain 0 and /fmu/* topics never reach our stack
+# (which is on 17).
+if ! pgrep -af MicroXRCEAgent >/dev/null 2>&1; then
+    echo "  Starting MicroXRCEAgent on UDP 8888 (domain=${ROS_DOMAIN_ID})..."
+    # Run directly as a backgrounded child — inherits env cleanly (tmux
+    # new-session lost it in some shell configs).
+    # FASTRTPS_DEFAULT_PROFILES_FILE: MicroXRCEAgent is linked against
+    # libfastdds (not CycloneDDS). Our stack's Cyclone is unicast-only on lo
+    # (see cyclonedds_loopback.xml for the WSL2 MTU reasoning). Without this
+    # profile Fast DDS falls back to multicast SPDP which our Cyclone never
+    # sees, and /fmu/* topics stay invisible.
+    ROS_DOMAIN_ID="${ROS_DOMAIN_ID}" \
+    RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION}" \
+    CYCLONEDDS_URI="${CYCLONEDDS_URI}" \
+    FASTRTPS_DEFAULT_PROFILES_FILE="${UE5_ROOT}/config/fastdds_loopback.xml" \
+    nohup MicroXRCEAgent udp4 -p 8888 \
+        > "${UE5_ROOT}/logs/uxrce.log" 2>&1 &
+    UXRCE_PID=$!
+    echo "  MicroXRCEAgent pid=${UXRCE_PID}"
+    sleep 1
+else
+    echo "  MicroXRCEAgent already running"
+fi
+
 if ! check_px4; then
     if [ "$AUTOSTART" = "1" ]; then
-        echo "  PX4 SITL not bound on 4560 — auto-starting in tmux..."
+        echo "  PX4 SITL not running — auto-starting in tmux..."
         tmux kill-session -t ue5_px4 2>/dev/null || true
         tmux new-session -d -s ue5_px4 \
             "bash ${PX4_SITL} 2>&1 | tee ${UE5_ROOT}/logs/px4.log"
@@ -193,9 +224,11 @@ cleanup() {
     echo ""
     echo "=== UE5 present stop ==="
     tmux kill-session -t ue5_slam 2>/dev/null || true
+    tmux kill-session -t ue5_uxrce 2>/dev/null || true
     pkill -9 -f presentation_viewer 2>/dev/null || true
     pkill -9 -f known_map_view 2>/dev/null || true
     pkill -9 -f slam_map_view 2>/dev/null || true
+    pkill -9 -f MicroXRCEAgent 2>/dev/null || true
     exit 0
 }
 trap cleanup INT TERM EXIT
