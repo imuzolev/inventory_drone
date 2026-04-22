@@ -34,6 +34,12 @@
     </General>
     <Discovery>
       <ParticipantIndex>auto</ParticipantIndex>
+      <!--
+        Default MaxAutoParticipantIndex=9. UE5 SLAM stack uses 10+ participants
+        (airsim_node, frame_adapter, 5 static TFs, pc2_to_scan, scan_filter,
+        slam_toolbox, + ad-hoc ros2 CLI). Raise to 60 so "auto" never fails.
+      -->
+      <MaxAutoParticipantIndex>60</MaxAutoParticipantIndex>
       <Peers>
         <Peer address="localhost"/>
       </Peers>

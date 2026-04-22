@@ -1,0 +1,105 @@
+"""UE5 SLAM launch — bringup + pc2_to_scan + scan_filter + slam_toolbox.
+
+Это полный SLAM-стек поверх UE5 (Task 8). Топология потока данных:
+
+    UE5 (Cosys-AirSim)
+      └─ /airsim_node/PX4/lidar/points/Lidar1   (3D PC2, 32ch×720h, 10 Hz)
+           │  (ue5_frame_adapter.py, rewrites frame_id=lidar_link)
+           ▼
+         /drone/perception/lidar/raw/points
+           │  (pc2_to_scan.py, height filter ±0.3m, 720 rays, range 0.15-15 m)
+           ▼
+         /scan  (sensor_msgs/LaserScan, frame=base_link)
+           │  (scan_level_filter.py, drops scans when |roll|>5° or |pitch|>5°)
+           ▼
+         /scan_filtered
+           │  (slam_toolbox async)
+           ▼
+         /map  (nav_msgs/OccupancyGrid) + map→odom TF
+
+Prereqs (стартует пользователь отдельно):
+  - UE5 с Cosys-AirSim в Play (factory.umap): bash ue5/scripts/ue5_launch_game.sh
+  - PX4 SITL: bash ue5/scripts/ue5_px4_sitl.sh (в tmux)
+
+Wall-clock (use_sim_time=false) — AirSim не публикует /clock, как Gazebo.
+"""
+
+from __future__ import annotations
+
+import os
+
+from ament_index_python.packages import get_package_share_directory  # noqa: F401
+from launch import LaunchDescription
+from launch.actions import (
+    DeclareLaunchArgument,
+    ExecuteProcess,
+    IncludeLaunchDescription,
+    LogInfo,
+)
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+PROJECT_ROOT = "/mnt/c/CORTEXIS/Drone_new_method"
+UE5_LAUNCH_DIR = os.path.join(PROJECT_ROOT, "ue5", "launch")
+BRINGUP_LAUNCH = os.path.join(UE5_LAUNCH_DIR, "ue5_bringup.launch.py")
+PC2_TO_SCAN = os.path.join(PROJECT_ROOT, "scripts", "pc2_to_scan.py")
+SCAN_LEVEL_FILTER = os.path.join(PROJECT_ROOT, "scripts", "scan_level_filter.py")
+SLAM_CONFIG = os.path.join(PROJECT_ROOT, "config", "slam_toolbox_online_async.yaml")
+
+
+def generate_launch_description() -> LaunchDescription:
+    host_ip_arg = DeclareLaunchArgument("host_ip", default_value="localhost")
+    host_port_arg = DeclareLaunchArgument("host_port", default_value="41451")
+    img_rate_arg = DeclareLaunchArgument("img_every_n_sec", default_value="0.1")
+    lidar_rate_arg = DeclareLaunchArgument("lidar_every_n_sec", default_value="0.1")
+    ctrl_rate_arg = DeclareLaunchArgument("control_every_n_sec", default_value="0.01")
+
+    bringup = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(BRINGUP_LAUNCH),
+        launch_arguments={
+            "host_ip": LaunchConfiguration("host_ip"),
+            "host_port": LaunchConfiguration("host_port"),
+            "img_every_n_sec": LaunchConfiguration("img_every_n_sec"),
+            "lidar_every_n_sec": LaunchConfiguration("lidar_every_n_sec"),
+            "control_every_n_sec": LaunchConfiguration("control_every_n_sec"),
+            # SLAM будет владельцем map->odom — отключаем identity из bringup.
+            "publish_map_odom_identity": "false",
+        }.items(),
+    )
+
+    pc2_to_scan = ExecuteProcess(
+        cmd=["python3", PC2_TO_SCAN],
+        name="pc2_to_scan",
+        output="screen",
+    )
+
+    scan_level_filter = ExecuteProcess(
+        cmd=["python3", SCAN_LEVEL_FILTER],
+        name="scan_level_filter",
+        output="screen",
+    )
+
+    # slam_toolbox в async-режиме. YAML имеет use_sim_time=true зашитый для
+    # Gazebo — перекрываем wall-clock, так как AirSim не публикует /clock.
+    slam_toolbox = Node(
+        package="slam_toolbox",
+        executable="async_slam_toolbox_node",
+        name="slam_toolbox",
+        parameters=[SLAM_CONFIG, {"use_sim_time": False}],
+        output="screen",
+    )
+
+    return LaunchDescription([
+        host_ip_arg,
+        host_port_arg,
+        img_rate_arg,
+        lidar_rate_arg,
+        ctrl_rate_arg,
+        LogInfo(msg="=== UE5 SLAM stack: bringup + pc2_to_scan + scan_filter + slam_toolbox ==="),
+        bringup,
+        pc2_to_scan,
+        scan_level_filter,
+        slam_toolbox,
+    ])

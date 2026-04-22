@@ -85,7 +85,25 @@
   - ⚠️ Gotcha: `DrawDebugPoints: true` в factory масштабе → UE crash на PostTick. Держать **false** на полных картах. На пустых (BlocksMap) безопасно.
   - ⚠️ Gotcha: в factory использован World Partition (log: `UWorldPartitionStreamingPolicy: CellsToActivate(4)`). Annotation и WP работают нормально с нашим pipeline-ом — крэш был НЕ от этого (красный след).
   - Tag: `ue5-task07-done`
-- [ ] **Task 8** — SLAM (slam_toolbox / FAST-LIO2) поверх UE5
+- [x] **Task 8** — SLAM (slam_toolbox) поверх UE5
+  - ✅ `ue5/launch/ue5_slam.launch.py` — включает `ue5_bringup.launch.py` (с `publish_map_odom_identity:=false`, slam владеет `map→odom`) + `pc2_to_scan` + `scan_level_filter` + `slam_toolbox` (async, wall-clock).
+  - ✅ `ue5/scripts/ue5_slam.sh` — shell wrapper (env + source + kill prev stack + `ros2 launch`). Симметричен `ue5_bringup.sh` + cross-project guard (ArduCopter/open_field.sdf).
+  - ✅ `ue5/scripts/probe_map.py` + `save_map.py` — WSL2-friendly gate probes (обходят hang `ros2 topic list` по daemon timeout).
+  - ✅ **Fix: `MaxAutoParticipantIndex` default=9 слишком мало.** Стек UE5 SLAM поднимает 10+ участников (airsim_node, frame_adapter, 5 static TFs, pc2_to_scan, scan_level_filter, slam_toolbox, + ad-hoc ros2 CLI) — 9-й процесс падал с `Failed to find a free participant index for domain 17`. Поднял до 60 в `ue5/config/cyclonedds_loopback.xml`.
+  - ✅ **Gate пройден (22.04.26):**
+    - Старт: дрон в спауне (0, -3, 0.26) NED, `/map` 40×14 (2×0.7 м) — только ближний пол/стена.
+    - Takeoff на z=-2.28, forward 3.5 м → yaw 90° → back ~3 м → yaw 0°. Финальная поза (11.10, -4.64, -2.42).
+    - После движения `/map` 594×311 @ 5 cm = **29.7 × 15.55 м**, origin=(-14.74, -6.94), free=19236, occupied=1164, unknown=164334.
+    - TF дерево целое: `map → odom → base_link → lidar_link` (все три lookup'а из нового участника с 8-sec discovery wait).
+    - pc2_to_scan: stable 10 Hz, 511/720 hits/scan (LiDAR видит стены/потолок в 2D-срезе ±0.3 м вокруг лидара).
+    - scan_level_filter: passed=2851 dropped=0 (roll/pitch в пределах ±5°).
+    - `slam_toolbox: Registering sensor: [Custom Described Lidar]` + активно публикует `/map`, `/slam_toolbox/feedback`, `/slam_toolbox/graph_visualization`.
+    - Артефакт: `ue5/logs/task08_map.{pgm,yaml}` (184 KB).
+  - ⚠️ Gotcha: AirSim-lidar `msg.header.stamp` отстаёт от wall-clock на UE uptime при старте (~10-20 сек). Не ломает SLAM: TF odom→base_link от airsim_node имеет тот же timebase, что и scan, а static TFs stamp-independent для lookup.
+  - ⚠️ Gotcha: `ros2 topic list` с daemon хэнгается (60s XML-RPC timeout) на WSL2 mirrored. Использовать `--no-daemon` или rclpy-скрипты (`probe_map.py`). См. `project_wsl2_loopback_mtu.md`.
+  - ⚠️ Gotcha: `moveByVelocityBodyFrameAsync` в AirSim Python API **работает** в PX4 mode (в отличие от `simSetVehiclePose` — тот конфликтует с PX4 lockstep). Используется для быстрых sanity-движений в UE5-тестах.
+  - ⚠️ Gotcha: SLAM запускается с `use_sim_time:=false` — AirSim не публикует `/clock` (в отличие от Gazebo). YAML `slam_toolbox_online_async.yaml` имеет `use_sim_time: true` для Gazebo-кейса; launch перекрывает параметром.
+  - Tag: `ue5-task08-done`
 - [ ] **Task 9** — `scripts/ue5_run_explore.sh` + `ue5_run_goto.sh` + `ue5_present.sh`
 - [ ] **Task 10** — End-to-end EXPLORE миссия в UE5
 - [ ] **Task 11** — End-to-end GOTO миссия в UE5

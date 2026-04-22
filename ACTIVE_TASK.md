@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 7 DONE. Дрон летает внутри factory-склада.** UE загружает `factory.umap`, AirSim спавнит PX4Multirotor в (0,-3,-1) NED — в центральном проходе между стеллажами, `commander takeoff` поднимает на 2.24м hover, ROS 2 pipeline выдаёт 10 Hz по всем трём топикам (lidar 10.008, fwd 10.066, down 10.104), LiDAR возвращает 16384 точки/скан с 360° покрытием (X∈[-25,+19]м, Y∈[-39,+10]м, Z∈[-7.4,+2.7]м) — видит потолок, пол, стены, стеллажи в 25-40м. Два блокера дня: (1) UE крэш `!bPostTickComponentUpdate` в factory — причина `DrawDebugPoints: true` на 280 мешах, исправлено выключением; (2) `simGetVehiclePose()` возвращает drone-relative NED, не world — переход на `simGetObjectPose("PX4")` даёт правильный world NED. Следующее — **Task 8 (SLAM поверх UE5)**.
+**Task 8 DONE. SLAM живой на UE5-складе.** Полный Gazebo-контракт SLAM-стека (`pc2_to_scan` → `scan_level_filter` → `slam_toolbox`) поднимается одной командой `ue5_slam.sh`: airsim_node + frame_adapter + 5 static TFs + 2D SLAM. Дрон в factory взлетел на 2.28м, пролетел ~10м вперёд → yaw 90° → назад — `/map` вырос с 40×14 (2×0.7 м на старте) до **594×311** (29.7×15.5 м, free=19236, occupied=1164 cells, origin=(-14.74, -6.94)). TF `map → odom → base_link → lidar_link` целый. Артефакт: `ue5/logs/task08_map.{pgm,yaml}`. Два фикса дня: (1) CycloneDDS `MaxAutoParticipantIndex` дефолт=9 мал — стек упирается на 9-м участнике, поднял до 60; (2) `moveByVelocityBodyFrameAsync` в AirSim Python API **работает** в PX4 mode — подходит для sanity-движений в UE5-тестах. Следующее — **Task 9 (скрипты `ue5_run_{explore,goto,present}.sh`)**.
 
-Дата последнего обновления: **22.04.26 12:04**.
+Дата последнего обновления: **22.04.26 12:26**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`be60dd0`** — `ue5: task07 done — factory.umap loaded, PX4 takeoff inside warehouse, ROS 2 at 10 Hz`, тег `ue5-task07-done`.
+HEAD commit: *будет обновлён после коммита Task 8* — предыдущий `be60dd0` (Task 7 done).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -70,12 +70,41 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 5 | AirSim ROS 2 wrapper (топики + TF) | ✅ DONE (`ue5-task05-done`, odom 100 Hz + TF + 20 топиков) |
 | 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
-| 8 | Запуск SLAM поверх UE5 | ⬜ |
+| 8 | Запуск SLAM поверх UE5 | ✅ DONE (`ue5-task08-done`, /map 594×311, free=19236, TF chain OK) |
 | 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
 | 13 | Документация и хэндовер | ⬜ |
+
+---
+
+## Task 8 — DONE (22.04.26)
+
+### Что сделано
+- `ue5/launch/ue5_slam.launch.py` — включает `ue5_bringup.launch.py` с `publish_map_odom_identity:=false` (SLAM owns `map→odom`) + `pc2_to_scan` (3D PC2→2D LaserScan) + `scan_level_filter` (drop tilted scans > 5°) + `slam_toolbox` async (wall-clock, перекрывая `use_sim_time=true` из YAML — AirSim не публикует `/clock`).
+- `ue5/scripts/ue5_slam.sh` — shell wrapper, симметричный `ue5_bringup.sh` (env + source + kill prev + `ros2 launch` + cross-project guard ArduCopter/open_field.sdf).
+- `ue5/scripts/probe_map.py` + `save_map.py` — rclpy-скрипты для проверки `/map` и TF без `ros2 topic` CLI (daemon timeout на WSL2).
+
+### Корневой фикс: `MaxAutoParticipantIndex`
+CycloneDDS default=9 слишком мал для UE5 SLAM-стека. Участников: `airsim_node` + `ue5_frame_adapter` + 5× `static_transform_publisher` + `pc2_to_scan` + `scan_level_filter` + `slam_toolbox` + ad-hoc ros2 CLI = 10+. 9-й падал с `Failed to find a free participant index for domain 17`. В `ue5/config/cyclonedds_loopback.xml` добавил `<MaxAutoParticipantIndex>60</MaxAutoParticipantIndex>`.
+
+### Пройденный gate (22.04.26 12:24)
+| Проверка | Результат |
+|---|---|
+| `/scan` (pc2_to_scan → slam_toolbox) | stable 10 Hz, 511/720 hits/scan |
+| `/scan_filtered` (после scan_level_filter) | passed=2851 dropped=0 (roll=+0.1 pitch=+0.2) |
+| `slam_toolbox` | `Registering sensor: [Custom Described Lidar]` + публикует `/map`, `/slam_toolbox/{feedback,graph_visualization,scan_visualization}` |
+| Старт-карта (drone spawn) | `/map` 40×14 @ 5 cm = 2×0.7 м |
+| После движения (~10 м forward, yaw 90°, back) | `/map` **594×311** @ 5 cm = 29.7×15.55 м, origin=(-14.74, -6.94), free=19236, occupied=1164, unknown=164334 |
+| TF chain | `map → odom`, `odom → base_link`, `base_link → lidar_link` — все три lookup OK из нового участника (с 8-sec discovery spin) |
+| Артефакт | `ue5/logs/task08_map.{pgm,yaml}` (184 KB, ROS map_server format) |
+
+### Gotchas для будущих агентов
+- **`ros2 topic list` хэнгается на WSL2 mirrored сетях** через daemon (XML-RPC socket timeout ~60 сек). Use `--no-daemon` или rclpy-скрипт. См. memory `project_wsl2_loopback_mtu.md`.
+- **AirSim lidar `msg.header.stamp` не равен wall clock** — отстаёт на UE uptime от старта (~10–20 сек). Не ломает SLAM: airsim_node TF odom→base_link в том же timebase что и scan; static TFs stamp-independent.
+- **`moveByVelocityBodyFrameAsync` в AirSim Python API работает в PX4 mode** — отправляет через MAVLink, PX4 исполняет. В отличие от `simSetVehiclePose` (конфликт с lockstep) — годится для быстрых sanity-движений.
+- **SLAM — wall-clock (`use_sim_time:=false`).** AirSim не публикует `/clock` (в отличие от Gazebo). YAML `slam_toolbox_online_async.yaml` имеет `use_sim_time: true` для Gazebo; launch перекрывает параметром.
 
 ---
 
