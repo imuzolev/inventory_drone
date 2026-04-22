@@ -43,8 +43,22 @@ for arg in "$@"; do
     esac
 done
 
+# Cross-project guard (symmetric with Drone_Interceptor/scripts/run_sim.sh).
+# Refuse to bring up our stack on top of theirs — MAVLink UDP 14550 would collide,
+# and ROS graphs would need different domains anyway.
+if pgrep -f 'build/sitl/bin/arducopter' >/dev/null 2>&1; then
+    echo "ERR: ArduCopter SITL is running (Drone_Interceptor). Stop it first." >&2
+    exit 3
+fi
+if pgrep -f 'open_field.sdf' >/dev/null 2>&1; then
+    echo "ERR: Gazebo with open_field.sdf is running (Drone_Interceptor). Stop it first." >&2
+    exit 3
+fi
+
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://$CYCLONE_CFG}"
+# ROS graph isolation: UE5 stack on domain 17 (interceptor uses 42, 0 is scratch).
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
 # ROS setup scripts reference unset vars; relax nounset while sourcing.
 set +u

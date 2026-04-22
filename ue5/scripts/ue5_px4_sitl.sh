@@ -20,10 +20,26 @@ if [ ! -d "$PX4_DIR" ]; then
     exit 2
 fi
 
+# Cross-project guard: Drone_Interceptor (ArduCopter SITL + MAVProxy on UDP 14550)
+# collides with our PX4 MAVLink 14550. Stop theirs before starting ours.
+if pgrep -f 'build/sitl/bin/arducopter' >/dev/null 2>&1; then
+    echo "ERR: ArduCopter SITL is running (Drone_Interceptor). Stop it first:" >&2
+    echo "     pkill -f 'build/sitl/bin/arducopter'" >&2
+    exit 3
+fi
+if pgrep -f 'open_field.sdf' >/dev/null 2>&1; then
+    echo "ERR: Gazebo with open_field.sdf is running (Drone_Interceptor). Stop it first." >&2
+    exit 3
+fi
+
 # Kill any prior SITL to free port 4560 binding attempt on next connect
 pkill -9 -f 'build/px4_sitl_default/bin/px4' 2>/dev/null || true
 pkill -9 -f 'px4_sitl_default' 2>/dev/null || true
 sleep 1
+
+# ROS graph isolation: Drone_new_method UE5 stack uses domain 17.
+# Drone_Interceptor uses 42. Default 0 is reserved for scratch.
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
 # AirSim TCP server is on Windows localhost. With mirrored networking
 # localhost inside WSL == Windows localhost.

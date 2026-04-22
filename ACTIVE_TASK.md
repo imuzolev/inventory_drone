@@ -10,9 +10,9 @@
 
 **Task 6 DONE. Gazebo-контракт по топикам и TF установлен.** LiDAR 10.911 Hz, forward/down cameras по 10.9 Hz, TF-дерево `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link, camera_down_optical_frame}`. Корневая причина `lidar=0` — WSL2 mirrored routes `127.0.0.1` через `loopback0` MTU 1500, а не `lo` MTU 65536 → Hyper-V дропал IP-фрагменты PointCloud2. Починено в `cyclonedds_loopback.xml` (`MaxMessageSize=1400 B`, `FragmentSize=1344 B`) — RTPS сам фрагментирует под MTU с NACK-recovery. Бонус: визуализация внутри UE viewport — `DrawDebugPoints: true` + SubWindows для двух камер, мигание LiDAR-точек устранено патчем `UnrealLidarSensor.cpp:223` (lifetime 50ms → 105ms). Следующее — **Task 7 (импорт factory.umap в AirSim-проект)**.
 
-Дата последнего обновления: **21.04.26 14:10**.
+Дата последнего обновления: **22.04.26 11:42**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`2ab2ad8`** — `ue5: task06 done — topic/frame remap to Gazebo contract`, тег `ue5-task06-done`.
+HEAD commit: **`2ab2ad8`** — `ue5: task06 done — topic/frame remap to Gazebo contract`, тег `ue5-task06-done`. Поверх — рабочее дерево: cross-project изоляция от Drone_Interceptor (ROS_DOMAIN_ID=17 + pre-flight guards в трёх ue5_*.sh), отдельным коммитом перед Task 7.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -54,6 +54,7 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 7. **Не маскировать ошибки.** `|| true`, пустые catch, `--ignore-errors` — только если явно оправдано и описано в коммите.
 8. **Спрашивать пользователя в трёх случаях:** (a) фреймворк/карта не подходит, (b) перед любым деструктивным действием вне репо, (c) перед merge в `main` на Task 12.
 9. **`ACTIVE_TASK.md` обновлять всегда.** После любого коммита — править «HEAD commit», таблицу прогресса, раздел «Что уже сделано». После gate — менять «Где мы находимся». Это не рутина, это контракт с пользователем (он смотрит только сюда). **Формат «Дата последнего обновления»: `DD.MM.YY HH:MM`** (например `20.04.26 11:26`) — брать из `date '+%d.%m.%y %H:%M'` в момент правки.
+10. **Изоляция от Drone_Interceptor (соседний проект в той же WSL).** Наш UE5-стек живёт на **`ROS_DOMAIN_ID=17`**, интерцептор на `42`, домен `0` — scratch. Все `ue5_*.sh` скрипты экспортируют `ROS_DOMAIN_ID=17` сами и имеют pre-flight guard: отказ если `arducopter` SITL или Gazebo `open_field.sdf` уже бегут (конфликт MAVLink UDP 14550). **Для ad-hoc `ros2 topic list / hz / echo` в новом shell** — **обязательно** `export ROS_DOMAIN_ID=17` + `export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp` + `export CYCLONEDDS_URI=file:///mnt/c/CORTEXIS/Drone_new_method/ue5/config/cyclonedds_loopback.xml`, иначе свежий shell не увидит нашего графа.
 
 ---
 
@@ -142,6 +143,7 @@ wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
 wsl -d Ubuntu-22.04 -u imuzolev bash -lc "\
   export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp; \
   export CYCLONEDDS_URI=file:///mnt/c/CORTEXIS/Drone_new_method/ue5/config/cyclonedds_loopback.xml; \
+  export ROS_DOMAIN_ID=17; \
   source /opt/ros/humble/setup.bash; \
   source /mnt/c/CORTEXIS/Drone_new_method/ue5/Cosys-AirSim/ros2/install/setup.bash; \
   ros2 topic list --no-daemon | grep airsim"

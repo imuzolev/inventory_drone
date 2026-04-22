@@ -38,6 +38,8 @@ fi
 
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 export CYCLONEDDS_URI="file://$CYCLONE_CFG"
+# ROS graph isolation — see ue5/scripts/ue5_px4_sitl.sh for rationale.
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
 # shellcheck disable=SC1091
 source /opt/ros/humble/setup.bash
