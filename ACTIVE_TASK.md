@@ -10,9 +10,9 @@
 
 **Task 7 DONE. Дрон летает внутри factory-склада.** UE загружает `factory.umap`, AirSim спавнит PX4Multirotor в (0,-3,-1) NED — в центральном проходе между стеллажами, `commander takeoff` поднимает на 2.24м hover, ROS 2 pipeline выдаёт 10 Hz по всем трём топикам (lidar 10.008, fwd 10.066, down 10.104), LiDAR возвращает 16384 точки/скан с 360° покрытием (X∈[-25,+19]м, Y∈[-39,+10]м, Z∈[-7.4,+2.7]м) — видит потолок, пол, стены, стеллажи в 25-40м. Два блокера дня: (1) UE крэш `!bPostTickComponentUpdate` в factory — причина `DrawDebugPoints: true` на 280 мешах, исправлено выключением; (2) `simGetVehiclePose()` возвращает drone-relative NED, не world — переход на `simGetObjectPose("PX4")` даёт правильный world NED. Следующее — **Task 8 (SLAM поверх UE5)**.
 
-Дата последнего обновления: **22.04.26 12:00**.
+Дата последнего обновления: **22.04.26 12:04**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: (будет проставлен после коммита task 7). Последний gate — `2ab2ad8` (`ue5-task06-done`), промежуточный `c0fcb35` (cross-project isolation).
+HEAD commit: **`be60dd0`** — `ue5: task07 done — factory.umap loaded, PX4 takeoff inside warehouse, ROS 2 at 10 Hz`, тег `ue5-task07-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
