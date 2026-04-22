@@ -10,9 +10,9 @@
 
 **Task 8.5 DONE — остался Task 8.6 (PX4 `_v1` суффиксы) → Task 9 gate (миссии летят).** UE5-стек переведён на Fast DDS (rmw_fastrtps_cpp с default конфигом, без кастомного профиля). Попутно вскрыты два реальных корня: **(1) `/usr/local/bin/MicroXRCEAgent` у пользователя был собран как v3.0.1 и линкован с libfastdds.so.3.5 — несовместимо с ROS Humble libfastrtps.so.2.6** (причина почему Cyclone не видел `/fmu/*` — был не transport, а version mismatch); собран v2.4.3 (Fast DDS 2.14) в `~/Micro-XRCE-DDS-Agent/build_v243/`, `ue5_present.sh` использует абсолютный путь через `AGENT_BIN`; **(2) hand-tuned `fastdds_ue5.xml` с `useBuiltinTransports=false` ломал discovery** — удалён, defaults Fast DDS 2.6 ↔ 2.14 работают через SHM+UDP. Измеренные метрики 8.5 gate ниже. Gazebo-стек на `main` остаётся на CycloneDDS — не трогается.
 
-Дата последнего обновления: **22.04.26 21:20**.
+Дата последнего обновления: **22.04.26 21:25**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`6945101`** (до коммита Task 8.5). После коммита 8.5 — обновить HEAD и тег `ue5-task08.5-done`.
+HEAD commit: **`be00797`** — `ue5: task08.5 done — UE5 stack on Fast DDS (defaults) + agent v2.4.3`, tag `ue5-task08.5-done`. Предыдущий gate: Task 8 (`7c20565`).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
