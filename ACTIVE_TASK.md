@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 8 DONE. SLAM живой на UE5-складе.** Полный Gazebo-контракт SLAM-стека (`pc2_to_scan` → `scan_level_filter` → `slam_toolbox`) поднимается одной командой `ue5_slam.sh`: airsim_node + frame_adapter + 5 static TFs + 2D SLAM. Дрон в factory взлетел на 2.28м, пролетел ~10м вперёд → yaw 90° → назад — `/map` вырос с 40×14 (2×0.7 м на старте) до **594×311** (29.7×15.5 м, free=19236, occupied=1164 cells, origin=(-14.74, -6.94)). TF `map → odom → base_link → lidar_link` целый. Артефакт: `ue5/logs/task08_map.{pgm,yaml}`. Два фикса дня: (1) CycloneDDS `MaxAutoParticipantIndex` дефолт=9 мал — стек упирается на 9-м участнике, поднял до 60; (2) `moveByVelocityBodyFrameAsync` в AirSim Python API **работает** в PX4 mode — подходит для sanity-движений в UE5-тестах. Следующее — **Task 9 (скрипты `ue5_run_{explore,goto,present}.sh`)**.
+**Task 9 WIP (код готов, полный gate блокирован).** Написаны `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh` — UE-клоны Gazebo-скриптов. Plus маленькая `wall_clock_publisher.py` (100 Hz /clock = wall, нужна потому что AirSim не публикует /clock в отличие от Gazebo; миссии идут с `--use-sim-time` без правок). Pre-flight smoke прошёл: UE factory → `ue5_present.sh` авто-стартует PX4 в tmux → SLAM стек поднимается → `/map` готов за ~8 сек → баннер "UE5 presentation live". Viewer сломался на numpy2×cv_bridge1 ABI, исправил `pip install --user 'numpy<2'`. Полный gate (fly explore + goto миссии) не закрыт: в WSL параллельно бежит **ArduCopter SITL от соседнего проекта Drone_Interceptor** (pid 75904) — наш `ue5_px4_sitl.sh` штатно отказывается стартовать поверх него по cross-project guard'у. **Жду от пользователя**: остановить ArduCopter или разрешить его убить — тогда закрываю gate и tag `ue5-task09-done`.
 
-Дата последнего обновления: **22.04.26 12:27**.
+Дата последнего обновления: **22.04.26 13:15**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`7c20565`** — `ue5: task08 done — slam_toolbox alive on UE5 factory, /map 594x311 after ~10m move`, тег `ue5-task08-done`.
+HEAD commit: **`c714513`** — `ue5: task09 wip — run scripts written, pre-flight verified, gate blocked`. Task 8: `7c20565`, tag `ue5-task08-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -71,7 +71,7 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
 | 8 | Запуск SLAM поверх UE5 | ✅ DONE (`ue5-task08-done`, /map 594×311, free=19236, TF chain OK) |
-| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
+| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`c714513`: код + pre-flight OK; full gate заблокирован чужим ArduCopter SITL) |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
