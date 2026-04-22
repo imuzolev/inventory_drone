@@ -16,9 +16,20 @@ SETTINGS="${ROOT}/ue5/Blocks/settings.json"
 LOGDIR="${ROOT}/ue5/logs"
 LOG="${LOGDIR}/ue5_game.log"
 
-# Convert msys-style path to Windows-style for UE cmdline arg
-# (bash under git-bash gives /c/... ; UE wants C:/...)
-SETTINGS_WIN="$(cygpath -w "${SETTINGS}" 2>/dev/null || echo "${SETTINGS}")"
+# Convert to Windows-style paths for UE cmdline args. Works from git-bash
+# (cygpath) and from WSL (wslpath); falls back to the raw path otherwise.
+# UE.exe runs on the Windows side, so /mnt/c/... (WSL) is not understood.
+to_win() {
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -w "$1"
+    elif command -v wslpath >/dev/null 2>&1; then
+        wslpath -w "$1"
+    else
+        printf '%s' "$1"
+    fi
+}
+SETTINGS_WIN="$(to_win "${SETTINGS}")"
+UPROJECT_WIN="$(to_win "${UPROJECT}")"
 
 mkdir -p "${LOGDIR}"
 
@@ -36,7 +47,7 @@ echo "[launcher] starting UE -game  map=${MAP}  settings=${SETTINGS_WIN}  log=${
 #                         this is the only loader that doesn't break on non-ASCII Documents path.
 # -windowed -ResX/Y     : small visible window (nullrhi breaks sensors)
 # -nosplash -nosound    : quiet startup
-nohup "${UE}" "${UPROJECT}" "${MAP}" \
+nohup "${UE}" "${UPROJECT_WIN}" "${MAP}" \
     "-settings=${SETTINGS_WIN}" \
     -game -windowed -ResX=960 -ResY=540 \
     -nosplash -nosound \

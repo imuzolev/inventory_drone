@@ -47,6 +47,7 @@ BRINGUP_LAUNCH = os.path.join(UE5_LAUNCH_DIR, "ue5_bringup.launch.py")
 PC2_TO_SCAN = os.path.join(PROJECT_ROOT, "scripts", "pc2_to_scan.py")
 SCAN_LEVEL_FILTER = os.path.join(PROJECT_ROOT, "scripts", "scan_level_filter.py")
 SLAM_CONFIG = os.path.join(PROJECT_ROOT, "config", "slam_toolbox_online_async.yaml")
+WALL_CLOCK_PUB = os.path.join(PROJECT_ROOT, "ue5", "nodes", "wall_clock_publisher.py")
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -67,6 +68,15 @@ def generate_launch_description() -> LaunchDescription:
             # SLAM будет владельцем map->odom — отключаем identity из bringup.
             "publish_map_odom_identity": "false",
         }.items(),
+    )
+
+    # /clock = wall clock @ 100 Hz. Needed because UE5 + Cosys-AirSim has no
+    # /clock (Gazebo does). Downstream missions run with --use-sim-time and
+    # block on missing /clock — this publishes one for them.
+    wall_clock = ExecuteProcess(
+        cmd=["python3", WALL_CLOCK_PUB],
+        name="wall_clock_publisher",
+        output="screen",
     )
 
     pc2_to_scan = ExecuteProcess(
@@ -97,7 +107,8 @@ def generate_launch_description() -> LaunchDescription:
         img_rate_arg,
         lidar_rate_arg,
         ctrl_rate_arg,
-        LogInfo(msg="=== UE5 SLAM stack: bringup + pc2_to_scan + scan_filter + slam_toolbox ==="),
+        LogInfo(msg="=== UE5 SLAM stack: wall-clock + bringup + pc2_to_scan + scan_filter + slam_toolbox ==="),
+        wall_clock,
         bringup,
         pc2_to_scan,
         scan_level_filter,
