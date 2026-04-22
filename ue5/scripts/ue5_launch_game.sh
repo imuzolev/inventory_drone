@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-MAP="${1:-BlocksMap}"
+MAP="${1:-factory}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 UE="C:/Program Files/Epic Games/UE_5.2/Engine/Binaries/Win64/UnrealEditor.exe"
 UPROJECT="${ROOT}/ue5/Blocks/Blocks.uproject"

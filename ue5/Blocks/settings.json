@@ -16,6 +16,7 @@
     "PX4": {
       "VehicleType": "PX4Multirotor",
       "DefaultVehicleState": "Armed",
+      "X": 0.0, "Y": -3.0, "Z": -1.0, "Yaw": 0,
       "EnableCollisionPassthrogh": false,
       "EnableCollisions": true,
       "AllowAPIAlways": true,
@@ -48,7 +49,7 @@
           "VerticalFOVLower": -15,
           "HorizontalFOVStart": -180,
           "HorizontalFOVEnd": 180,
-          "DrawDebugPoints": true,
+          "DrawDebugPoints": false,
           "DataFrame": "SensorLocalFrame",
           "X": 0, "Y": 0, "Z": -0.06,
           "Roll": 0, "Pitch": 0, "Yaw": 0

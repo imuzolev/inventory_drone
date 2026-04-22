@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 6 DONE. Gazebo-контракт по топикам и TF установлен.** LiDAR 10.911 Hz, forward/down cameras по 10.9 Hz, TF-дерево `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link, camera_down_optical_frame}`. Корневая причина `lidar=0` — WSL2 mirrored routes `127.0.0.1` через `loopback0` MTU 1500, а не `lo` MTU 65536 → Hyper-V дропал IP-фрагменты PointCloud2. Починено в `cyclonedds_loopback.xml` (`MaxMessageSize=1400 B`, `FragmentSize=1344 B`) — RTPS сам фрагментирует под MTU с NACK-recovery. Бонус: визуализация внутри UE viewport — `DrawDebugPoints: true` + SubWindows для двух камер, мигание LiDAR-точек устранено патчем `UnrealLidarSensor.cpp:223` (lifetime 50ms → 105ms). Следующее — **Task 7 (импорт factory.umap в AirSim-проект)**.
+**Task 7 DONE. Дрон летает внутри factory-склада.** UE загружает `factory.umap`, AirSim спавнит PX4Multirotor в (0,-3,-1) NED — в центральном проходе между стеллажами, `commander takeoff` поднимает на 2.24м hover, ROS 2 pipeline выдаёт 10 Hz по всем трём топикам (lidar 10.008, fwd 10.066, down 10.104), LiDAR возвращает 16384 точки/скан с 360° покрытием (X∈[-25,+19]м, Y∈[-39,+10]м, Z∈[-7.4,+2.7]м) — видит потолок, пол, стены, стеллажи в 25-40м. Два блокера дня: (1) UE крэш `!bPostTickComponentUpdate` в factory — причина `DrawDebugPoints: true` на 280 мешах, исправлено выключением; (2) `simGetVehiclePose()` возвращает drone-relative NED, не world — переход на `simGetObjectPose("PX4")` даёт правильный world NED. Следующее — **Task 8 (SLAM поверх UE5)**.
 
-Дата последнего обновления: **22.04.26 11:48**.
+Дата последнего обновления: **22.04.26 12:00**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`c0fcb35`** — `ue5: isolate from Drone_Interceptor (ROS_DOMAIN_ID=17 + preflight guards)`. Последний gate — `2ab2ad8` (`ue5-task06-done`).
+HEAD commit: (будет проставлен после коммита task 7). Последний gate — `2ab2ad8` (`ue5-task06-done`), промежуточный `c0fcb35` (cross-project isolation).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -69,7 +69,7 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 4 | PX4 SITL + AirSim bridge (WSL ↔ Windows) | ✅ DONE (`ue5-task04-done`, mirrored net + commander takeoff) |
 | 5 | AirSim ROS 2 wrapper (топики + TF) | ✅ DONE (`ue5-task05-done`, odom 100 Hz + TF + 20 топиков) |
 | 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
-| 7 | Импорт/использование `factory.umap` в AirSim-проекте | ⬜ |
+| 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
 | 8 | Запуск SLAM поверх UE5 | ⬜ |
 | 9 | `scripts/ue5_run_{explore,goto,present}.sh` | ⬜ |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |

@@ -70,7 +70,21 @@
   - ⚠️ Gotcha: vendored patch в `ue5/Blocks/Plugins/AirSim/Source/UnrealSensors/UnrealLidarSensor.cpp:223` (и зеркальный в `ue5/Cosys-AirSim/...`). При апдейте Cosys-AirSim помнить — применять заново (либо форкнуть upstream).
   - ⚠️ Gotcha: GPULidar пробовал как решение flicker'а — Cosys-AirSim не поддерживает его для Multirotor: «GPULiDAR sensor from MultiRotor vehicle as this combination is not supported».
   - Tag: `ue5-task06-done`
-- [ ] **Task 7** — Импорт купленной карты в AirSim-проект
+- [x] **Task 7** — Импорт купленной карты в AirSim-проект
+  - ✅ `factory.umap` уже лежал в `ue5/Blocks/Content/warehouse/maps/` с Task 3 (перенесён вместе с Blocks-проектом). `DefaultEngine.ini` → `GameDefaultMap=/Game/warehouse/maps/factory.factory`. «Миграция» свелась к переключить launcher + починить спавн + починить UE crash.
+  - ✅ `ue5/scripts/ue5_launch_game.sh` default `BlocksMap → factory` (для задач 7+).
+  - ✅ **UE crash fix:** первый запуск factory падал на `Assertion !bPostTickComponentUpdate [LevelTick.cpp:887]`. Callstack в крэш-репортере указал на **`UAirBlueprintLib::DrawPoint()` из `UnrealLidarSensor::getPointCloud`**. При большой геометрии (factory ~280 мешей) дебаг-точки `DrawDebugPoints: true` создают UE-компоненты во время PostTick → assertion. Fix: `DrawDebugPoints: false` в settings.json для Lidar1 (визуализация теперь через RViz2, а не UE viewport).
+  - ✅ **Spawn inside warehouse:** PlayerStart в factory.umap в (0,0,0) world, там static-меш (упирается). Нашёл свободную точку через Python-scan `simSetVehiclePose` + `simGetCollisionInfo`. Бейкнул в `settings.json` `Vehicles.PX4.X/Y/Z = (0.0, -3.0, -1.0)` → дрон спавнится в центральном проходе склада.
+  - ✅ **Gate пройден (22.04.26):**
+    - **UE:** factory грузится за 2.5с, AirSim API ready 2с, дрон в (0.00,-3.00,0.26) world NED, forward-камера показывает кирпичные стены, два вилочных погрузчика, стеллажи, столбы, бетонный пол с разметкой (см. `ue5/logs/factory_takeoff_forward.png`).
+    - **PX4:** `commander takeoff` → drone hover на **z=-2.24м** (2.24м вверх), |v|≈0, NAV_TAKEOFF_ALTITUDE=2.5m default применился.
+    - **ROS 2:** `/drone/perception/lidar/raw/points` **10.008 Hz**, `/drone/camera/forward/image_raw` **10.066 Hz**, `/drone/camera/down/image_raw` **10.104 Hz** — все в Gazebo-контракте ±20%.
+    - **LiDAR geometry:** 16384 pts/scan (32ch full), X∈[-24.9,+18.7]м, Y∈[-39,+10]м, Z∈[-7.4,+2.7]м → видит потолок 7.4м, пол, стены 25-40м в горизонте, 360° coverage равномерное (~4096 pts/quadrant).
+    - **TF:** `base_link → {lidar_link (0,0,0.06), camera_forward_link (pitch -5.73°), camera_down_link (pitch -90°), camera_down_optical_frame (REP-103 quat)}` — Gazebo-совместимо.
+  - ⚠️ Gotcha: `simGetVehiclePose()` без имени возвращает pose относительно spawn'а дрона (его локальный NED origin), НЕ world NED. Для world pose — `simGetObjectPose("PX4")`.
+  - ⚠️ Gotcha: `DrawDebugPoints: true` в factory масштабе → UE crash на PostTick. Держать **false** на полных картах. На пустых (BlocksMap) безопасно.
+  - ⚠️ Gotcha: в factory использован World Partition (log: `UWorldPartitionStreamingPolicy: CellsToActivate(4)`). Annotation и WP работают нормально с нашим pipeline-ом — крэш был НЕ от этого (красный след).
+  - Tag: `ue5-task07-done`
 - [ ] **Task 8** — SLAM (slam_toolbox / FAST-LIO2) поверх UE5
 - [ ] **Task 9** — `scripts/ue5_run_explore.sh` + `ue5_run_goto.sh` + `ue5_present.sh`
 - [ ] **Task 10** — End-to-end EXPLORE миссия в UE5
