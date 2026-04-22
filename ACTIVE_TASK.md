@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 9 WIP (код готов, полный gate блокирован).** Написаны `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh` — UE-клоны Gazebo-скриптов. Plus маленькая `wall_clock_publisher.py` (100 Hz /clock = wall, нужна потому что AirSim не публикует /clock в отличие от Gazebo; миссии идут с `--use-sim-time` без правок). Pre-flight smoke прошёл: UE factory → `ue5_present.sh` авто-стартует PX4 в tmux → SLAM стек поднимается → `/map` готов за ~8 сек → баннер "UE5 presentation live". Viewer сломался на numpy2×cv_bridge1 ABI, исправил `pip install --user 'numpy<2'`. Полный gate (fly explore + goto миссии) не закрыт: в WSL параллельно бежит **ArduCopter SITL от соседнего проекта Drone_Interceptor** (pid 75904) — наш `ue5_px4_sitl.sh` штатно отказывается стартовать поверх него по cross-project guard'у. **Жду от пользователя**: остановить ArduCopter или разрешить его убить — тогда закрываю gate и tag `ue5-task09-done`.
+**Task 9 WIP-2 (код готов, уперлись в CycloneDDS ↔ FastDDS interop).** Скрипты `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh`, `wall_clock_publisher.py`, `fastdds_loopback.xml` написаны; в ue5_present.sh добавлен MicroXRCEAgent запуск с правильным env-инхеритансом. Pre-flight проходит (UE → auto PX4 → SLAM → viewer). `MicroXRCEAgent` реально принимает от PX4 27 publishers (включая `rt/fmu/out/vehicle_local_position_v1`) — но **Cyclone-клиенты в том же domain=17 его не видят**. Через `RMW_IMPLEMENTATION=rmw_fastrtps_cpp` топики `/fmu/*` видны нормально. Значит проблема — interop между Cyclone (unicast-only на lo, наш Task 6 fix для MTU 1500 loopback0) и Fast DDS Agent на loopback'е. Пробовал userTransports + interfaceWhiteList + initialPeersList — не помогло. **Плановая развязка:** отдельная задача — перевести весь UE5-стек на Fast DDS с SHM transport (это одновременно убирает и Task 6 MTU fix). Task 9 скрипты готовы, закроются сразу как DDS-проблема уйдёт. Также обнаружено: PX4 SITL этой версии публикует `/fmu/out/*_v1` (суффикс), а `px4_msgs` в репо использует старые имена — потребует переcогласования.
 
-Дата последнего обновления: **22.04.26 13:15**.
+Дата последнего обновления: **22.04.26 17:30**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`c714513`** — `ue5: task09 wip — run scripts written, pre-flight verified, gate blocked`. Task 8: `7c20565`, tag `ue5-task08-done`.
+HEAD commit: **`9164fd5`** — `ue5: task09 wip2 — MicroXRCEAgent + fastdds profile, hit DDS interop wall`. Task 8: `7c20565`, tag `ue5-task08-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
