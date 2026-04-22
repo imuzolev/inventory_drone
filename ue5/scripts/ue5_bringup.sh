@@ -16,17 +16,11 @@ set -euo pipefail
 
 ROOT="${ROOT:-/mnt/c/CORTEXIS/Drone_new_method}"
 WS="$ROOT/ue5/Cosys-AirSim/ros2"
-CYCLONE_CFG="$ROOT/ue5/config/cyclonedds_loopback.xml"
 LAUNCH_PY="$ROOT/ue5/launch/ue5_bringup.launch.py"
 
 if [ ! -d "$WS/install/airsim_ros_pkgs" ]; then
     echo "ERR: $WS/install/airsim_ros_pkgs not found. Build first:" >&2
     echo "     cd $WS && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release" >&2
-    exit 2
-fi
-
-if [ ! -f "$CYCLONE_CFG" ]; then
-    echo "ERR: CycloneDDS config missing: $CYCLONE_CFG" >&2
     exit 2
 fi
 
@@ -55,8 +49,13 @@ if pgrep -f 'open_field.sdf' >/dev/null 2>&1; then
     exit 3
 fi
 
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://$CYCLONE_CFG}"
+# Fast DDS with default transports (Task 8.5). Same-host traffic goes
+# through SHM automatically; UDPv4 multicast + unicast for discovery.
+# No custom profile — a hand-tuned userTransports config broke discovery
+# between rmw_fastrtps_cpp (Fast DDS 2.6) and MicroXRCEAgent's Fast DDS
+# 2.14 participants. Defaults work.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 # ROS graph isolation: UE5 stack on domain 17 (interceptor uses 42, 0 is scratch).
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
@@ -73,8 +72,8 @@ pkill -9 -f airsim_ros_pkgs/lib/airsim_ros_pkgs/airsim_node 2>/dev/null || true
 pkill -9 -f ue5_frame_adapter.py 2>/dev/null || true
 sleep 1
 
-echo "[ue5_bringup] RMW=$RMW_IMPLEMENTATION"
-echo "[ue5_bringup] CYCLONEDDS_URI=$CYCLONEDDS_URI"
+echo "[ue5_bringup] RMW=$RMW_IMPLEMENTATION (default profile)"
+echo "[ue5_bringup] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "[ue5_bringup] publish_map_odom_identity=$PUBLISH_MAP_ODOM"
 
 exec ros2 launch "$LAUNCH_PY" \

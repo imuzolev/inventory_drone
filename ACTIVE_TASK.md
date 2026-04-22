@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 9 WIP-2, разблокируется через Task 8.5 + 8.6.** Скрипты `ue5_present.sh`, `ue5_run_explore.sh`, `ue5_run_goto.sh`, `wall_clock_publisher.py`, `fastdds_loopback.xml` написаны, pre-flight/SLAM/viewer автостарт проходит. Полный gate (миссия летит) упёрся в два корневых блокера: **(1)** `MicroXRCEAgent` линкован с FastDDS и на WSL2 mirrored + наш Cyclone unicast-only loopback config не достигает interop — `/fmu/*` публикуются, но Cyclone-клиенты их не видят; **(2)** PX4 SITL этой сборки даёт `_v1`-суффиксные имена (`rt/fmu/out/vehicle_local_position_v1`), а `px4_msgs` в репо ожидает без суффикса. **Принятое решение (лучшее для проекта):** UE5-стек переводится на Fast DDS + Shared Memory transport (отдельная Task 8.5), потом выравнивается PX4 SITL ↔ `px4_msgs` contract (Task 8.6). Подробности и обоснование — секция «План развязки» ниже. Gazebo-стек остаётся на CycloneDDS — не трогается.
+**Task 8.5 DONE — остался Task 8.6 (PX4 `_v1` суффиксы) → Task 9 gate (миссии летят).** UE5-стек переведён на Fast DDS (rmw_fastrtps_cpp с default конфигом, без кастомного профиля). Попутно вскрыты два реальных корня: **(1) `/usr/local/bin/MicroXRCEAgent` у пользователя был собран как v3.0.1 и линкован с libfastdds.so.3.5 — несовместимо с ROS Humble libfastrtps.so.2.6** (причина почему Cyclone не видел `/fmu/*` — был не transport, а version mismatch); собран v2.4.3 (Fast DDS 2.14) в `~/Micro-XRCE-DDS-Agent/build_v243/`, `ue5_present.sh` использует абсолютный путь через `AGENT_BIN`; **(2) hand-tuned `fastdds_ue5.xml` с `useBuiltinTransports=false` ломал discovery** — удалён, defaults Fast DDS 2.6 ↔ 2.14 работают через SHM+UDP. Измеренные метрики 8.5 gate ниже. Gazebo-стек на `main` остаётся на CycloneDDS — не трогается.
 
-Дата последнего обновления: **22.04.26 17:50**.
+Дата последнего обновления: **22.04.26 21:20**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`958abc3`** — `ue5: lock in Task 8.5 + 8.6 + 9 plan in ACTIVE_TASK.md`. Task 8: `7c20565`, tag `ue5-task08-done`.
+HEAD commit: **`6945101`** (до коммита Task 8.5). После коммита 8.5 — обновить HEAD и тег `ue5-task08.5-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -71,8 +71,8 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 6 | Topic & frame remapping (**критично для совместимости**) | ✅ DONE (`ue5-task06-done`, все 3 топика 10.9 Hz, TF полный) |
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
 | 8 | Запуск SLAM поверх UE5 | ✅ DONE (`ue5-task08-done`, /map 594×311, free=19236, TF chain OK) |
-| **8.5** | **Переход UE5-стека на Fast DDS + SHM transport** | ⬜ (новая, блокер для 9; см. «План развязки») |
-| **8.6** | **Выровнять `px4_msgs` под PX4 SITL `_v1` contract** | ⬜ (новая, блокер для 9; см. «План развязки») |
+| **8.5** | **Переход UE5-стека на Fast DDS (defaults) + rebuild MicroXRCEAgent v2.4.3** | ✅ DONE (gate 22.04.26 21:18: lidar/cam 10 Hz, `/map` 583×613, 65 `/fmu/` топиков) |
+| **8.6** | **Выровнять `px4_msgs` под PX4 SITL `_v1` contract** | ⬜ (блокер для 9; см. «План развязки») |
 | 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`9164fd5`: код готов + pre-flight OK; full gate ждёт 8.5 + 8.6) |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
@@ -81,7 +81,11 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 
 ---
 
-## План развязки Task 9 — Task 8.5 + Task 8.6 (принято 22.04.26)
+## План развязки Task 9 — Task 8.6 + Task 9 (8.5 закрыта 22.04.26)
+
+> Task 8.5 закрыта — см. секцию «Task 8.5 — DONE» ниже. Остаются Task 8.6 + Task 9. Раздел ниже — исходная формулировка плана развязки, оставлена как историческая документация обоснования (почему не CycloneDDS, почему не форк MicroXRCEAgent, почему не MAVROS).
+
+## (исторический) План развязки Task 9 — Task 8.5 + Task 8.6 (принято 22.04.26)
 
 > **Терминологическая памятка для следующего агента.** В этом файле «UE5-стек» = всё что живёт в `ue5/` (launch/, scripts/, config/, nodes/) — это **ROS 2-слой** миграции в WSL. **Unreal Engine остаётся 5.2**, `factory.umap` остаётся, Cosys-AirSim плагин остаётся, PX4 SITL остаётся, миссии `explore_mission.py`/`goto_mission.py` остаются без правок. Меняется только **DDS middleware** между ROS-нодами (CycloneDDS → Fast DDS + SHM). Это внутренний транспорт ROS 2, которого пользователь на экране не видит.
 
@@ -177,6 +181,44 @@ Gate:
 - Task 9 gate: 30–45 минут (прогон двух миссий с записью).
 
 Итого: **3 часа до `ue5-task09-done`** при отсутствии сюрпризов.
+
+---
+
+## Task 8.5 — DONE (22.04.26 21:18)
+
+### Что сделано
+- Удалён hand-tuned `ue5/config/fastdds_ue5.xml` (и старый `fastdds_loopback.xml`). Fast DDS с дефолтами (SHM + UDP multicast/unicast) работает из коробки; наш профиль с `<useBuiltinTransports>false</useBuiltinTransports>` ломал discovery между Fast DDS 2.6 (rmw) и 2.14 (агент).
+- Все `ue5/scripts/*.sh`: RMW переключён на `rmw_fastrtps_cpp`, убраны все ссылки на `FASTRTPS_DEFAULT_PROFILES_FILE` и `CYCLONEDDS_URI`. В `ue5_present.sh` добавлена переменная `AGENT_BIN` с дефолтом `~/Micro-XRCE-DDS-Agent/build_v243/MicroXRCEAgent` (можно переопределить `MICRO_XRCE_AGENT=<path>`).
+- Убрана проверка `[ ! -f "$CYCLONE_CFG" ]` — больше не нужна.
+- Поправлен launch doc в `ue5/launch/ue5_bringup.launch.py` — описывает актуальный env.
+
+### Корневая причина Task 9 WIP2 (реально — не как в плане)
+Plan говорил «Cyclone не видит FastDDS-агента — переведём всё на Fast DDS». Реальная причина оказалась ДРУГОЙ:
+- `/usr/local/bin/MicroXRCEAgent` пользователь собрал из source как **v3.0.1** → линкован с **libfastdds.so.3.5.0.0** (Fast DDS 3.x API, wire-incompatible с 2.x).
+- ROS Humble `rmw_fastrtps_cpp` линкован с **libfastrtps.so.2.6** (Fast DDS 2.x).
+- Версии 2.x ↔ 3.x несовместимы на уровне RTPS/SHM даже в одном домене, независимо от RMW или кастомного профиля.
+- Fix: собран MicroXRCEAgent **v2.4.3** (vendored Fast DDS 2.14) в `~/Micro-XRCE-DDS-Agent/build_v243/`, ldd → `libfastrtps.so.2.14.6`. Binary самодостаточен через RPATH на `temp_install/`. Старый v3.0.1 в `/usr/local/bin/` не трогался (не смогли без sudo, и не нужно — скрипт идёт по абсолютному пути через `AGENT_BIN`).
+
+### Пройденный gate (22.04.26 21:18)
+| Проверка | Результат |
+|---|---|
+| rclpy на rmw_fastrtps_cpp видит `/fmu/*` | **65 топиков** (было 0) |
+| `/drone/perception/lidar/raw/points` | **10.00 Hz** |
+| `/drone/camera/forward/image_raw` | **10.00 Hz** |
+| `/drone/camera/down/image_raw` | **10.00 Hz** |
+| `/map` pre-move (drone на земле) | 41×11 @ 5 cm (2.05×0.55 m, free=107, occ=57) |
+| `/map` post-move (траектория ~20 м horizontal + вертикаль) | **583×613 @ 5 cm = 29.2×30.7 m, free=30169, occ=2458** |
+| TF chain `map→odom→base_link→lidar_link` | OK (SLAM owns map→odom, bringup статиками — base→lidar и камеры) |
+| Артефакт | `ue5/logs/task085_map.{pgm,yaml}` (349 KB) |
+
+Движение дрона: AirSim Python API `c.enableApiControl(True)` + `c.armDisarm(True)` + `moveByVelocityBodyFrameAsync` → MAVLink SET_POSITION_TARGET в PX4. Без `enableApiControl(True)` PX4 держит takeoff-позицию (lockstep mode).
+
+### Gotchas для будущих агентов
+- **Fast DDS 2.x и 3.x wire-incompatible.** Любой bin linked с libfastdds.so.3.* не взаимодействует с ROS Humble. Проверять через `ldd $(which MicroXRCEAgent) | grep fast`.
+- **Fast DDS SHM segment layout менялся между 2.6 и 2.14** (скорее всего). Therefore кастомный профиль с `useBuiltinTransports=false` + custom SHM descriptor ломал discovery. Дефолты работают — не переконфигурировать без reason.
+- **PX4 SITL в PX4Multirotor mode игнорирует AirSim velocity команды без `enableApiControl(True)`** — это не sanity в SimpleFlight style. Для AirSim-управления в PX4 mode — сначала `enableApiControl(True) + armDisarm(True)`.
+- **msgpack-rpc-python + tornado compat для cosysairsim**: `pip install 'msgpack<1' 'tornado<6' msgpack-rpc-python`. Пакет `rpc-msgpack` не работает с устаревшим FastDDS Python API.
+- **WSL2 exit code 9** в sandbox tool wrappers часто ложное — команды на самом деле прошли. Проверять через `ps aux` / `pgrep`.
 
 ---
 

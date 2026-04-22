@@ -16,17 +16,11 @@ set -euo pipefail
 
 ROOT="${ROOT:-/mnt/c/CORTEXIS/Drone_new_method}"
 WS="$ROOT/ue5/Cosys-AirSim/ros2"
-CYCLONE_CFG="$ROOT/ue5/config/cyclonedds_loopback.xml"
 LAUNCH_PY="$ROOT/ue5/launch/ue5_slam.launch.py"
 
 if [ ! -d "$WS/install/airsim_ros_pkgs" ]; then
     echo "ERR: $WS/install/airsim_ros_pkgs not found. Build first:" >&2
     echo "     cd $WS && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release" >&2
-    exit 2
-fi
-
-if [ ! -f "$CYCLONE_CFG" ]; then
-    echo "ERR: CycloneDDS config missing: $CYCLONE_CFG" >&2
     exit 2
 fi
 
@@ -45,8 +39,9 @@ if pgrep -f 'open_field.sdf' >/dev/null 2>&1; then
     exit 3
 fi
 
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://$CYCLONE_CFG}"
+# Fast DDS with default transports (Task 8.5). See ue5_bringup.sh for rationale.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
 set +u
@@ -64,8 +59,7 @@ pkill -9 -f scan_level_filter.py 2>/dev/null || true
 pkill -9 -f async_slam_toolbox_node 2>/dev/null || true
 sleep 1
 
-echo "[ue5_slam] RMW=$RMW_IMPLEMENTATION"
-echo "[ue5_slam] CYCLONEDDS_URI=$CYCLONEDDS_URI"
+echo "[ue5_slam] RMW=$RMW_IMPLEMENTATION (default profile)"
 echo "[ue5_slam] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "[ue5_slam] launching $LAUNCH_PY"
 

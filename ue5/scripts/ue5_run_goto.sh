@@ -30,8 +30,9 @@ EXTRA_ARGS=("$@")
 TS="$(date +%Y%m%d_%H%M%S)"
 LOG="/tmp/ue5_run_goto_${TS}.log"
 
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://${UE5_ROOT}/config/cyclonedds_loopback.xml}"
+# Fast DDS with default transports (Task 8.5). See ue5_bringup.sh.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
 set +u

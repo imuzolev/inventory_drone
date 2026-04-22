@@ -24,7 +24,11 @@ UE5_ROOT="${PROJECT_ROOT}/ue5"
 LAUNCH_GAME="${UE5_ROOT}/scripts/ue5_launch_game.sh"
 PX4_SITL="${UE5_ROOT}/scripts/ue5_px4_sitl.sh"
 SLAM_SH="${UE5_ROOT}/scripts/ue5_slam.sh"
-CYCLONE_CFG="${UE5_ROOT}/config/cyclonedds_loopback.xml"
+# Preferred MicroXRCEAgent binary. Must be linked against Fast DDS 2.x
+# (matching rmw_fastrtps_cpp in ROS Humble). The v2.4.3 user-built copy
+# below links libfastrtps.so.2.14; the previous v3.0.1 at /usr/local/bin
+# pulled Fast DDS 3.5 — wire-incompatible with Humble's 2.6.
+AGENT_BIN="${MICRO_XRCE_AGENT:-${HOME}/Micro-XRCE-DDS-Agent/build_v243/MicroXRCEAgent}"
 WS="${UE5_ROOT}/Cosys-AirSim/ros2"
 
 RECORD_FLAG=""
@@ -41,8 +45,9 @@ for arg in "$@"; do
     esac
 done
 
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI="${CYCLONEDDS_URI:-file://$CYCLONE_CFG}"
+# Fast DDS with default transports (Task 8.5). See ue5_bringup.sh.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 export DISPLAY="${DISPLAY:-:0}"
 
@@ -116,24 +121,22 @@ fi
 # and mission scripts hang at "Waiting for PX4 status and local position".
 # Safe to start before or after PX4 — client retries until agent responds.
 #
-# CRITICAL: tmux new-session runs a fresh shell. Explicitly export
-# ROS_DOMAIN_ID/RMW/CYCLONEDDS_URI inside the tmux command, otherwise the
-# agent falls back to domain 0 and /fmu/* topics never reach our stack
-# (which is on 17).
-if ! pgrep -af MicroXRCEAgent >/dev/null 2>&1; then
-    echo "  Starting MicroXRCEAgent on UDP 8888 (domain=${ROS_DOMAIN_ID})..."
-    # Run directly as a backgrounded child — inherits env cleanly (tmux
-    # new-session lost it in some shell configs).
-    # FASTRTPS_DEFAULT_PROFILES_FILE: MicroXRCEAgent is linked against
-    # libfastdds (not CycloneDDS). Our stack's Cyclone is unicast-only on lo
-    # (see cyclonedds_loopback.xml for the WSL2 MTU reasoning). Without this
-    # profile Fast DDS falls back to multicast SPDP which our Cyclone never
-    # sees, and /fmu/* topics stay invisible.
-    ROS_DOMAIN_ID="${ROS_DOMAIN_ID}" \
-    RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION}" \
-    CYCLONEDDS_URI="${CYCLONEDDS_URI}" \
-    FASTRTPS_DEFAULT_PROFILES_FILE="${UE5_ROOT}/config/fastdds_loopback.xml" \
-    nohup MicroXRCEAgent udp4 -p 8888 \
+# CRITICAL: a backgrounded child started here inherits the current env
+# including ROS_DOMAIN_ID/RMW/FASTRTPS_DEFAULT_PROFILES_FILE. If you
+# ever move this to `tmux new-session`, remember tmux runs a fresh
+# shell — re-export those three vars inside the tmux command.
+if ! pgrep -af 'MicroXRCEAgent +udp4' >/dev/null 2>&1; then
+    if [ ! -x "${AGENT_BIN}" ]; then
+        echo "  ERROR: MicroXRCEAgent not executable: ${AGENT_BIN}" >&2
+        echo "         Override via MICRO_XRCE_AGENT=<path> or rebuild v2.4.3:" >&2
+        echo "         cd ~/Micro-XRCE-DDS-Agent && git checkout v2.4.3 && \\" >&2
+        echo "           mkdir -p build_v243 && cd build_v243 && cmake .. && make -j4" >&2
+        exit 2
+    fi
+    echo "  Starting ${AGENT_BIN} on UDP 8888 (domain=${ROS_DOMAIN_ID})..."
+    # setsid + </dev/null detaches from the controlling terminal; without
+    # it WSL interop can lose the child when the launching shell exits.
+    setsid "${AGENT_BIN}" udp4 -p 8888 </dev/null \
         > "${UE5_ROOT}/logs/uxrce.log" 2>&1 &
     UXRCE_PID=$!
     echo "  MicroXRCEAgent pid=${UXRCE_PID}"
@@ -182,7 +185,8 @@ MAP_READY=0
 for i in $(seq 1 60); do
     if python3 - <<'PY' 2>/dev/null
 import os, sys
-os.environ.setdefault("RMW_IMPLEMENTATION", "rmw_cyclonedds_cpp")
+os.environ["RMW_IMPLEMENTATION"] = "rmw_fastrtps_cpp"
+os.environ.pop("FASTRTPS_DEFAULT_PROFILES_FILE", None)
 import rclpy
 from nav_msgs.msg import OccupancyGrid
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,

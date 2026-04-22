@@ -23,7 +23,6 @@ set -euo pipefail
 
 ROOT="${ROOT:-/mnt/c/CORTEXIS/Drone_new_method}"
 WS="$ROOT/ue5/Cosys-AirSim/ros2"
-CYCLONE_CFG="$ROOT/ue5/config/cyclonedds_loopback.xml"
 
 if [ ! -d "$WS/install/airsim_ros_pkgs" ]; then
     echo "ERR: $WS/install/airsim_ros_pkgs not found. Build first:" >&2
@@ -31,13 +30,9 @@ if [ ! -d "$WS/install/airsim_ros_pkgs" ]; then
     exit 2
 fi
 
-if [ ! -f "$CYCLONE_CFG" ]; then
-    echo "ERR: CycloneDDS config missing: $CYCLONE_CFG" >&2
-    exit 2
-fi
-
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-export CYCLONEDDS_URI="file://$CYCLONE_CFG"
+# Fast DDS with default transports (Task 8.5). See ue5_bringup.sh.
+export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
+unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 # ROS graph isolation — see ue5/scripts/ue5_px4_sitl.sh for rationale.
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 
@@ -50,8 +45,8 @@ source "$WS/install/setup.bash"
 pkill -9 -f airsim_ros_pkgs/lib/airsim_ros_pkgs/airsim_node 2>/dev/null || true
 sleep 1
 
-echo "[airsim_node] RMW=$RMW_IMPLEMENTATION"
-echo "[airsim_node] CYCLONEDDS_URI=$CYCLONEDDS_URI"
+echo "[airsim_node] RMW=$RMW_IMPLEMENTATION (default profile)"
+echo "[airsim_node] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "[airsim_node] host_ip=localhost  host_port=41451"
 
 exec ros2 run airsim_ros_pkgs airsim_node --ros-args \

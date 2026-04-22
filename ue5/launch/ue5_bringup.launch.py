@@ -7,8 +7,8 @@ Prereqs (start these yourself before launching):
       source /opt/ros/humble/setup.bash
       source <project>/ue5/Cosys-AirSim/ros2/install/setup.bash
   - Environment (ue5/scripts/ue5_bringup.sh sets these for you):
-      RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-      CYCLONEDDS_URI=file://<project>/ue5/config/cyclonedds_loopback.xml
+      RMW_IMPLEMENTATION=rmw_fastrtps_cpp  (default Fast DDS profile —
+          SHM for same-host + UDP discovery; no FASTRTPS_DEFAULT_PROFILES_FILE)
 
 Outputs (Gazebo-compatible contract):
   Topics
