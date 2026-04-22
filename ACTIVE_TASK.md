@@ -10,9 +10,9 @@
 
 **Task 6 DONE. Gazebo-контракт по топикам и TF установлен.** LiDAR 10.911 Hz, forward/down cameras по 10.9 Hz, TF-дерево `map → odom → base_link → {lidar_link, camera_forward_link, camera_down_link, camera_down_optical_frame}`. Корневая причина `lidar=0` — WSL2 mirrored routes `127.0.0.1` через `loopback0` MTU 1500, а не `lo` MTU 65536 → Hyper-V дропал IP-фрагменты PointCloud2. Починено в `cyclonedds_loopback.xml` (`MaxMessageSize=1400 B`, `FragmentSize=1344 B`) — RTPS сам фрагментирует под MTU с NACK-recovery. Бонус: визуализация внутри UE viewport — `DrawDebugPoints: true` + SubWindows для двух камер, мигание LiDAR-точек устранено патчем `UnrealLidarSensor.cpp:223` (lifetime 50ms → 105ms). Следующее — **Task 7 (импорт factory.umap в AirSim-проект)**.
 
-Дата последнего обновления: **22.04.26 11:42**.
+Дата последнего обновления: **22.04.26 11:48**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`2ab2ad8`** — `ue5: task06 done — topic/frame remap to Gazebo contract`, тег `ue5-task06-done`. Поверх — рабочее дерево: cross-project изоляция от Drone_Interceptor (ROS_DOMAIN_ID=17 + pre-flight guards в трёх ue5_*.sh), отдельным коммитом перед Task 7.
+HEAD commit: **`c0fcb35`** — `ue5: isolate from Drone_Interceptor (ROS_DOMAIN_ID=17 + preflight guards)`. Последний gate — `2ab2ad8` (`ue5-task06-done`).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
