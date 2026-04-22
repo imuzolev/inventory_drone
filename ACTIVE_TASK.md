@@ -10,9 +10,9 @@
 
 **Task 8 DONE. SLAM живой на UE5-складе.** Полный Gazebo-контракт SLAM-стека (`pc2_to_scan` → `scan_level_filter` → `slam_toolbox`) поднимается одной командой `ue5_slam.sh`: airsim_node + frame_adapter + 5 static TFs + 2D SLAM. Дрон в factory взлетел на 2.28м, пролетел ~10м вперёд → yaw 90° → назад — `/map` вырос с 40×14 (2×0.7 м на старте) до **594×311** (29.7×15.5 м, free=19236, occupied=1164 cells, origin=(-14.74, -6.94)). TF `map → odom → base_link → lidar_link` целый. Артефакт: `ue5/logs/task08_map.{pgm,yaml}`. Два фикса дня: (1) CycloneDDS `MaxAutoParticipantIndex` дефолт=9 мал — стек упирается на 9-м участнике, поднял до 60; (2) `moveByVelocityBodyFrameAsync` в AirSim Python API **работает** в PX4 mode — подходит для sanity-движений в UE5-тестах. Следующее — **Task 9 (скрипты `ue5_run_{explore,goto,present}.sh`)**.
 
-Дата последнего обновления: **22.04.26 12:26**.
+Дата последнего обновления: **22.04.26 12:27**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: *будет обновлён после коммита Task 8* — предыдущий `be60dd0` (Task 7 done).
+HEAD commit: **`7c20565`** — `ue5: task08 done — slam_toolbox alive on UE5 factory, /map 594x311 after ~10m move`, тег `ue5-task08-done`.
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
