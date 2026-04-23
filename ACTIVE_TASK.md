@@ -8,11 +8,11 @@
 
 ## Где мы находимся прямо сейчас — одной фразой
 
-**Task 8.5 DONE — остался Task 8.6 (PX4 `_v1` суффиксы) → Task 9 gate (миссии летят).** UE5-стек переведён на Fast DDS (rmw_fastrtps_cpp с default конфигом, без кастомного профиля). Попутно вскрыты два реальных корня: **(1) `/usr/local/bin/MicroXRCEAgent` у пользователя был собран как v3.0.1 и линкован с libfastdds.so.3.5 — несовместимо с ROS Humble libfastrtps.so.2.6** (причина почему Cyclone не видел `/fmu/*` — был не transport, а version mismatch); собран v2.4.3 (Fast DDS 2.14) в `~/Micro-XRCE-DDS-Agent/build_v243/`, `ue5_present.sh` использует абсолютный путь через `AGENT_BIN`; **(2) hand-tuned `fastdds_ue5.xml` с `useBuiltinTransports=false` ломал discovery** — удалён, defaults Fast DDS 2.6 ↔ 2.14 работают через SHM+UDP. Измеренные метрики 8.5 gate ниже. Gazebo-стек на `main` остаётся на CycloneDDS — не трогается.
+**Task 8.5 + 8.6 DONE → фокус Task 9 gate (миссии летят в UE5).** 8.5: UE5-стек на Fast DDS (defaults, без кастомного профиля); реальные корни — v3.0.1 агент с libfastdds.so.3.5 (несовместим с ROS Humble libfastrtps.so.2.6) → пересобран v2.4.3, и hand-tuned `fastdds_ue5.xml` с `useBuiltinTransports=false` → удалён, дефолты SHM+UDP работают. **8.6: закрыта как N/A** — ревизия 23.04.26 показала, что `_v1` контракт уже выровнен: `px4_msgs/msg/VehicleLocalPosition.msg` идентичен `~/PX4-Autopilot/msg/versioned/VehicleLocalPosition.msg`; PX4 main публикует `vehicle_status_v2` (MESSAGE_VERSION=2), `vehicle_local_position_v1` (=1), `vehicle_odometry` (=0), `trajectory_setpoint` (=0), `vehicle_command` (=0), `offboard_control_mode` (unversioned); все критические подписки в коде (`px4_bridge_node.cpp`, `offboard_takeoff_via_twist_mux.py` — базовый класс миссий) уже используют именно эти имена. Файл `dds_topics.yaml` в PX4 не содержит `_v1` — суффиксы генерирует uxrce_dds_client из `MESSAGE_VERSION` per-message; патчить нечего, и так работает. Gazebo-стек на `main` остаётся на CycloneDDS — не трогается.
 
-Дата последнего обновления: **22.04.26 21:25**.
+Дата последнего обновления: **23.04.26 04:52**.
 Ветка: **`ue5-migration`** (НЕ main).
-HEAD commit: **`be00797`** — `ue5: task08.5 done — UE5 stack on Fast DDS (defaults) + agent v2.4.3`, tag `ue5-task08.5-done`. Предыдущий gate: Task 8 (`7c20565`).
+HEAD commit: **`be00797`** — `ue5: task08.5 done — UE5 stack on Fast DDS (defaults) + agent v2.4.3`, tag `ue5-task08.5-done`. После правки этого файла будет новый HEAD + коммит закрытия 8.6. Предыдущий gate: Task 8 (`7c20565`).
 
 > **Железное правило пользователя:** «Я всегда даю задачи только по `ACTIVE_TASK.md` — он всегда должен быть актуальным». Значит: после **любого** коммита / gate / смены фокуса агент **обязан** обновить этот файл (HEAD commit, текущая задача, прогресс-таблица). Нет свежего `ACTIVE_TASK.md` → пользователь не может дать следующую задачу → вся система ломается.
 
@@ -72,8 +72,8 @@ Gazebo-стек работает (PX4 + ROS 2 + SLAM + миссии `explore_mis
 | 7 | Импорт/использование `factory.umap` в AirSim-проекте | ✅ DONE (`ue5-task07-done`, takeoff inside warehouse + 10 Hz ROS + 16384 pts LiDAR scan) |
 | 8 | Запуск SLAM поверх UE5 | ✅ DONE (`ue5-task08-done`, /map 594×311, free=19236, TF chain OK) |
 | **8.5** | **Переход UE5-стека на Fast DDS (defaults) + rebuild MicroXRCEAgent v2.4.3** | ✅ DONE (gate 22.04.26 21:18: lidar/cam 10 Hz, `/map` 583×613, 65 `/fmu/` топиков) |
-| **8.6** | **Выровнять `px4_msgs` под PX4 SITL `_v1` contract** | ⬜ (блокер для 9; см. «План развязки») |
-| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`9164fd5`: код готов + pre-flight OK; full gate ждёт 8.5 + 8.6) |
+| **8.6** | **Выровнять `px4_msgs` под PX4 SITL `_v1` contract** | ✅ DONE (23.04.26, закрыта как N/A — контракт уже выровнен, см. секцию ниже) |
+| 9 | `scripts/ue5_run_{explore,goto,present}.sh` | 🟡 WIP (`9164fd5`: код готов + pre-flight OK; осталось прогнать E2E gate) |
 | 10 | E2E миссия EXPLORE в UE5 | ⬜ |
 | 11 | E2E миссия GOTO в UE5 | ⬜ |
 | 12 | Бенчмарк UE5 vs Gazebo, решение merge | ⬜ |
@@ -181,6 +181,31 @@ Gate:
 - Task 9 gate: 30–45 минут (прогон двух миссий с записью).
 
 Итого: **3 часа до `ue5-task09-done`** при отсутствии сюрпризов.
+
+---
+
+## Task 8.6 — DONE (23.04.26, N/A — контракт уже выровнен)
+
+### Кратко
+План 8.6 (Вариант A: патч `~/PX4-Autopilot/src/modules/uxrce_dds_client/dds_topics.yaml` + PX4 rebuild) предполагал, что в репо `px4_msgs` без `_v1`/`_v2`, а PX4 публикует с суффиксами — и миссии не получают данные. Реальная ревизия 23.04.26 показала, что **это предположение было ошибочным** (plan был написан на этапе Task 9 wip2 до фикса 8.5, когда агент видел 0 `/fmu/*` топиков — настоящая причина оказалась v3.0.1 агент, закрыта в 8.5).
+
+### Что проверено
+- `src/px4_msgs/msg/VehicleLocalPosition.msg` vs `~/PX4-Autopilot/msg/versioned/VehicleLocalPosition.msg` — **diff пусто** (идентичны).
+- То же для `VehicleStatus.msg` — идентичны.
+- `MESSAGE_VERSION` в PX4 main для ключевых сообщений: VehicleStatus=2, VehicleLocalPosition=1, VehicleOdometry=0, TrajectorySetpoint=0, VehicleCommand=0. `OffboardControlMode` не versioned (лежит в `msg/`, а не `msg/versioned/`).
+- `dds_topics.yaml` **не содержит** `_v1` суффиксов — они добавляются автоматически `generate_topic_name()` в `src/modules/uxrce_dds_client/utilities.hpp` из `MESSAGE_VERSION` per-message.
+- Подписки/публикации в коде репо (grep по `/fmu/(in|out)/*`):
+  - `src/control/px4_bridge/src/px4_bridge_node.cpp`: `/fmu/out/vehicle_status_v2`, `/fmu/out/vehicle_odometry`, publish `/fmu/in/trajectory_setpoint`, `/fmu/in/offboard_control_mode` — **всё соответствует MESSAGE_VERSION**.
+  - `scripts/offboard_takeoff_via_twist_mux.py` (базовый класс `OffboardTakeoff`, от которого наследуются `explore_mission.py` и `goto_mission.py`): `/fmu/out/vehicle_status_v2`, `/fmu/out/vehicle_local_position_v1`, publish `/fmu/in/vehicle_command`, `/fmu/in/offboard_control_mode`, `/fmu/in/trajectory_setpoint` — **всё соответствует**.
+  - Неактуальные unversioned упоминания (`scripts/arm_and_takeoff.py`: `/fmu/out/vehicle_local_position`; `src/slam/fast_lio2_wrapper/.../imu_adapter_node.py`: `/fmu/out/sensor_combined`) — в UE5 критическом пути explore/goto не участвуют.
+- Task 8.5 gate (22.04.26 21:18) уже наблюдал 65 `/fmu/*` топиков через `rmw_fastrtps_cpp` — доказательство, что контракт работает.
+
+### Решение
+Закрыть 8.6 без изменений кода и без пересборки PX4. Переход сразу к Task 9 gate — прогон миссий.
+
+### Gotchas для будущих агентов
+- Если в будущем PX4 main обновит `MESSAGE_VERSION` какого-то сообщения, суффикс в топике сменится (`_v1` → `_v2`) — тогда нужно обновить строковые константы в соответствующих файлах репо. Проверка — `grep -rE '/fmu/(in|out)/[a-z_0-9]+' src scripts` + `grep MESSAGE_VERSION ~/PX4-Autopilot/msg/versioned/*.msg`.
+- Суффикс добавляет **PX4-клиент** в `utilities.hpp:35-36`: `snprintf(version, sizeof(version), "_v%u", ...)`. Отключить глобально нельзя без патча PX4 → не путь.
 
 ---
 
