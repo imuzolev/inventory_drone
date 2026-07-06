@@ -42,6 +42,10 @@ LOG="/tmp/ue5_run_explore_${TS}.log"
 export RMW_IMPLEMENTATION=rmw_fastrtps_cpp
 unset CYCLONEDDS_URI FASTRTPS_DEFAULT_PROFILES_FILE
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
+# ArduPilot-пивот (PLAN_UE5_SIMPLE_LAUNCH.md S3/S4): миссия берёт MAVLink-базу
+# guided_takeoff_mavlink вместо PX4 offboard; SITL наш instance 1 → tcp:5770.
+export DRONE_AUTOPILOT=ardupilot
+export UE5_MAVLINK_URL="${UE5_MAVLINK_URL:-tcp:127.0.0.1:5770}"
 
 set +u
 # shellcheck disable=SC1091

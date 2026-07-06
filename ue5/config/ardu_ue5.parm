@@ -1,0 +1,14 @@
+# ArduCopter SITL параметры для UE5/Cosys-AirSim стенда (план S3).
+# Применяются поверх copter.parm + airsim-quadX.parm через --defaults.
+#
+# SCHED_LOOP_RATE: цикл ArduPilot в AirSim-модели тикает с темпом сенсорных
+# пакетов AirSim (~333 Гц фактических, 222 Гц эффективных на этой машине).
+# Дефолт 400 Гц дает вечный prearm "Main loop slow (< 300Hz)". 200 Гц для
+# indoor-склада за глаза; prearm-порог масштабируется от настройки.
+SCHED_LOOP_RATE 200
+
+# SIM_GPS_HZ: симулируемый GPS 5 Гц (дефолт) даёт межсообщенческий интервал
+# 200 мс — джиттер AirSim-потока пробивает health-порог AP_GPS (245 мс) и
+# держит вечный prearm "GPS 1: not healthy" (при этом EKF3 GPS использует).
+# 10 Гц → номинал 100 мс, запас до порога двукратный.
+SIM_GPS_HZ 10

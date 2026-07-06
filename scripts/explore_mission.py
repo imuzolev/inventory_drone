@@ -61,7 +61,13 @@ except ImportError:  # humble: function sometimes at tf2_geometry_msgs.tf2_geome
         do_transform_pose_stamped as _do_tf_pose,
     )
 
-from offboard_takeoff_via_twist_mux import OffboardTakeoff
+# Автопилот-база: PX4 (Gazebo-стек, default) или ArduPilot (UE5-контур,
+# пивот 05.07.26 — PLAN_UE5_SIMPLE_LAUNCH.md S4). Выбор через окружение,
+# алгоритмическое ядро миссии одинаково для обеих баз.
+if os.environ.get("DRONE_AUTOPILOT", "px4").lower() == "ardupilot":
+    from guided_takeoff_mavlink import GuidedTakeoff as OffboardTakeoff
+else:
+    from offboard_takeoff_via_twist_mux import OffboardTakeoff
 
 
 def _yaw_from_quat(x: float, y: float, z: float, w: float) -> float:

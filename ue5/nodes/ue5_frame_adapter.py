@@ -33,6 +33,7 @@ bridges the two worlds without patching the wrapper:
 
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 
 import rclpy
@@ -48,7 +49,9 @@ from sensor_msgs.msg import Image, PointCloud2
 from tf2_msgs.msg import TFMessage
 
 
-VEHICLE = "PX4"
+# Имя vehicle из settings.json. С пивота на ArduPilot (05.07.26) — "Copter";
+# можно переопределить окружением при работе со старым PX4-settings.
+VEHICLE = os.environ.get("UE5_VEHICLE_NAME", "Copter")
 
 # AirSim -> Gazebo frame renames. Any frame not in this map passes through
 # unchanged (so unknown edges keep their AirSim names for visibility).

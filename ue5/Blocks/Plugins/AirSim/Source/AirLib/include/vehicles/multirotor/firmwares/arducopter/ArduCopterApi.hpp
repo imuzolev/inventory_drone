@@ -441,7 +441,21 @@ namespace airlib
             }
 
             const uint count_lidars = sensors_->size(SensorBase::SensorType::Lidar);
-            if (count_lidars != 0) {
+            // VENDORED PATCH (Drone_new_method, 06.07.26): секция пишется
+            // только при наличии лидара с ExternalController=true. Иначе в
+            // JSON уходит "lidar":{"point_cloud":[]} — парсер ArduPilot
+            // SIM_AirSim на пустом массиве возвращает false и отбрасывает
+            // ВЕСЬ сенсорный пакет (сим не тикает, heartbeat не появляется).
+            // Наш 32ch-лидар идёт в ROS через RPC и в FDM-поток не входит.
+            bool has_external_lidar = false;
+            for (uint i = 0; i < count_lidars; ++i) {
+                const auto* lidar = static_cast<const LidarSimple*>(sensors_->getByType(SensorBase::SensorType::Lidar, i));
+                if (lidar && lidar->getParams().external_controller) {
+                    has_external_lidar = true;
+                    break;
+                }
+            }
+            if (has_external_lidar) {
                 buf << ","
                        "\"lidar\": {"
                        "\"point_cloud\": [";

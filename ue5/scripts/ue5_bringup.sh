@@ -38,12 +38,15 @@ for arg in "$@"; do
 done
 
 # Cross-project guard (symmetric with Drone_Interceptor/scripts/run_sim.sh).
-# Refuse to bring up our stack on top of theirs — MAVLink UDP 14550 would collide,
-# and ROS graphs would need different domains anyway.
-if pgrep -f 'build/sitl/bin/arducopter' >/dev/null 2>&1; then
-    echo "ERR: ArduCopter SITL is running (Drone_Interceptor). Stop it first." >&2
-    exit 3
-fi
+# С пивота на ArduPilot наш стек САМ гоняет arducopter (instance 1, pidfile
+# ue5/logs/sitl_session/arducopter.pid) — отказ только на ЧУЖОЙ instance.
+OUR_SITL_PID="$(cat /mnt/c/CORTEXIS/Drone_new_method/ue5/logs/sitl_session/arducopter.pid 2>/dev/null || true)"
+for _pid in $(pgrep -f 'build/sitl/bin/arducopter' 2>/dev/null); do
+    if [ "${_pid}" != "${OUR_SITL_PID}" ]; then
+        echo "ERR: чужой ArduCopter SITL (pid ${_pid}, Drone_Interceptor?). Stop it first." >&2
+        exit 3
+    fi
+done
 if pgrep -f 'open_field.sdf' >/dev/null 2>&1; then
     echo "ERR: Gazebo with open_field.sdf is running (Drone_Interceptor). Stop it first." >&2
     exit 3
