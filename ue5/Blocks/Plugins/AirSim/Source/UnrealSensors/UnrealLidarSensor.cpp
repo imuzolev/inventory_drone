@@ -8,6 +8,7 @@
 #include "NedTransform.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "UObject/GarbageCollection.h"
 #include <random>
 
 // ctor
@@ -146,6 +147,14 @@ bool UnrealLidarSensor::getPointCloud(const msr::airlib::Pose& lidar_pose, const
 	}
 
 	// shoot lasers
+	//
+	// VENDORED PATCH (Drone_new_method, 05.07.26): FGCScopeGuard на время
+	// скана. LineTrace + резолв FHitResult бегут в ParallelFor-воркерах;
+	// если посреди скана стартует GC (factory.umap стримит World Partition
+	// ячейки на лету), StaticFindObjectFast падает с fatal "Illegal call ...
+	// while garbage collecting" (репро: crash в GetObstacleAdv ->
+	// AirBlueprintLib.cpp:920). Guard задерживает GC на миллисекунды скана.
+	FGCScopeGuard gc_guard;
 	for (uint32 i = 1; i <= points_to_scan_with_one_laser; ++i)
 	{
 		if (current_horizontal_angle_index_ == horizontal_angles_.Num() - 1) {
@@ -259,7 +268,14 @@ bool UnrealLidarSensor::shootLaser(const msr::airlib::Pose& lidar_pose, const ms
 
 	FHitResult hit_result = FHitResult(ForceInit);
 	TArray<AActor*> actorArray;
-	//actorArray.Add(actor_);
+	// VENDORED PATCH (Drone_new_method, 05.07.26): игнорировать собственный
+	// павн дрона. GetObstacleAdv (в отличие от GetObstacle/HasObstacle) НЕ
+	// добавляет actor в ignore-список сам, а эта строка в upstream была
+	// закомментирована — 511/720 лучей били в свою же раму на 0.15-0.94 м
+	// (замер 05.07.26) и затеняли реальную геометрию в pc2_to_scan (минимум
+	// по угловому бину). Gazebo gpu_lidar свою модель игнорирует — это
+	// возвращает UE5-лидар к контракту.
+	actorArray.Add(actor_);
 	bool is_hit;
 	if (params.external) {
 		is_hit = UAirBlueprintLib::GetObstacleAdv(actor_, ned_transform_->toFVector(start, 100, true), ned_transform_->toFVector(end, 100, true), hit_result, actorArray, ECC_Visibility, true, true);

@@ -13,9 +13,15 @@
            │  (scan_level_filter.py, drops scans when |roll|>5° or |pitch|>5°)
            ▼
          /scan_filtered
+           │  (scan_altitude_gate.py, UE5-only: drops scans below z=0.6 m —
+           │   ground-level slice in the cluttered factory poisons the map)
+           ▼
+         /scan_gated
            │  (slam_toolbox async)
            ▼
          /map  (nav_msgs/OccupancyGrid) + map→odom TF
+
+NB: /map появляется только после взлёта (первый скан проходит gate на 0.6 м).
 
 Prereqs (стартует пользователь отдельно):
   - UE5 с Cosys-AirSim в Play (factory.umap): bash ue5/scripts/ue5_launch_game.sh
@@ -46,6 +52,7 @@ UE5_LAUNCH_DIR = os.path.join(PROJECT_ROOT, "ue5", "launch")
 BRINGUP_LAUNCH = os.path.join(UE5_LAUNCH_DIR, "ue5_bringup.launch.py")
 PC2_TO_SCAN = os.path.join(PROJECT_ROOT, "scripts", "pc2_to_scan.py")
 SCAN_LEVEL_FILTER = os.path.join(PROJECT_ROOT, "scripts", "scan_level_filter.py")
+SCAN_ALT_GATE = os.path.join(PROJECT_ROOT, "ue5", "nodes", "scan_altitude_gate.py")
 SLAM_CONFIG = os.path.join(PROJECT_ROOT, "config", "slam_toolbox_online_async.yaml")
 WALL_CLOCK_PUB = os.path.join(PROJECT_ROOT, "ue5", "nodes", "wall_clock_publisher.py")
 
@@ -79,8 +86,10 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
     )
 
+    # range_max 30 (Gazebo-дефолт 15): зал factory ~35×20 м, стены с точки
+    # спавна на 15-35 м — с капом 15 м срез почти пуст и карта не строится.
     pc2_to_scan = ExecuteProcess(
-        cmd=["python3", PC2_TO_SCAN],
+        cmd=["python3", PC2_TO_SCAN, "--ros-args", "-p", "range_max:=30.0"],
         name="pc2_to_scan",
         output="screen",
     )
@@ -91,13 +100,39 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
     )
 
+    # Altitude gate (UE5-only, Task 9): slam_toolbox получает сканы только с
+    # рабочей высоты. Первый скан с пола в заставленном складе давал карту-блоб
+    # без свободных клеток → explore завершался без движения. Порог 1.2 м:
+    # ниже (0.6 м, mid-climb) срез LiDAR ловил кольцо диванов вокруг спавна —
+    # карта 7×0.85 м, 0 кластеров фронтиров (прогон 05.07.26 12:59).
+    scan_alt_gate = ExecuteProcess(
+        cmd=["python3", SCAN_ALT_GATE, "--ros-args", "-p", "min_altitude_m:=1.2"],
+        name="scan_altitude_gate",
+        output="screen",
+    )
+
     # slam_toolbox в async-режиме. YAML имеет use_sim_time=true зашитый для
     # Gazebo — перекрываем wall-clock, так как AirSim не публикует /clock.
+    # scan_topic перекрыт на /scan_gated (выход altitude gate).
+    # UE5-override вставки сканов: по времени (2 Гц), не по travel — дрон
+    # ждёт первые фронтиры в hover, а Gazebo-дефолт minimum_travel_distance
+    # 0.15 замораживал карту на единственном скане.
     slam_toolbox = Node(
         package="slam_toolbox",
         executable="async_slam_toolbox_node",
         name="slam_toolbox",
-        parameters=[SLAM_CONFIG, {"use_sim_time": False}],
+        parameters=[
+            SLAM_CONFIG,
+            {
+                "use_sim_time": False,
+                "scan_topic": "/scan_gated",
+                "minimum_travel_distance": 0.0,
+                "minimum_travel_heading": 0.0,
+                "minimum_time_interval": 0.5,
+                # соответствует range_max=30 у pc2_to_scan (стены зала 15-35 м)
+                "max_laser_range": 30.0,
+            },
+        ],
         output="screen",
     )
 
@@ -107,10 +142,11 @@ def generate_launch_description() -> LaunchDescription:
         img_rate_arg,
         lidar_rate_arg,
         ctrl_rate_arg,
-        LogInfo(msg="=== UE5 SLAM stack: wall-clock + bringup + pc2_to_scan + scan_filter + slam_toolbox ==="),
+        LogInfo(msg="=== UE5 SLAM stack: wall-clock + bringup + pc2_to_scan + scan_filter + alt_gate + slam_toolbox ==="),
         wall_clock,
         bringup,
         pc2_to_scan,
         scan_level_filter,
+        scan_alt_gate,
         slam_toolbox,
     ])

@@ -7,7 +7,8 @@
 #   - Cosys-AirSim ROS 2 workspace собран (ue5/Cosys-AirSim/ros2/install/).
 #
 # Output:
-#   Topics: /drone/perception/lidar/raw/points, /scan, /scan_filtered, /map
+#   Topics: /drone/perception/lidar/raw/points, /scan, /scan_filtered,
+#           /scan_gated (только выше 0.6 м), /map (появляется после взлёта)
 #   TF tree: map -> odom -> base_link -> {lidar_link, camera_forward_link,
 #                                         camera_down_link, camera_down_optical_frame}
 #
@@ -56,6 +57,8 @@ pkill -9 -f airsim_ros_pkgs/lib/airsim_ros_pkgs/airsim_node 2>/dev/null || true
 pkill -9 -f ue5_frame_adapter.py 2>/dev/null || true
 pkill -9 -f pc2_to_scan.py 2>/dev/null || true
 pkill -9 -f scan_level_filter.py 2>/dev/null || true
+pkill -9 -f scan_altitude_gate.py 2>/dev/null || true
+pkill -9 -f wall_clock_publisher.py 2>/dev/null || true
 pkill -9 -f async_slam_toolbox_node 2>/dev/null || true
 sleep 1
 

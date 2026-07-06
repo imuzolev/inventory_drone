@@ -90,6 +90,29 @@ check_px4() {
 }
 
 echo "=== UE5 presentation — pre-flight ==="
+
+# --- 0. Чистый лист: добить остатки прошлых запусков --------------------------
+# Недобитые процессы прошлой сессии держат Fast DDS SHM-сегменты; смесь старых
+# и новых участников в одном домене — источник «полуживых» графов (топики
+# видны, данные не идут). Убираем всё наше, кроме UE (его статус проверяем
+# отдельно) и, в autostart-режиме, кроме агента/PX4 — их перезапустит
+# start_px4_bridge ниже.
+pkill -9 -f airsim_ros_pkgs/lib/airsim_ros_pkgs/airsim_node 2>/dev/null || true
+pkill -9 -f ue5_frame_adapter.py 2>/dev/null || true
+pkill -9 -f pc2_to_scan.py 2>/dev/null || true
+pkill -9 -f scan_level_filter.py 2>/dev/null || true
+pkill -9 -f scan_altitude_gate.py 2>/dev/null || true
+pkill -9 -f wall_clock_publisher.py 2>/dev/null || true
+pkill -9 -f async_slam_toolbox_node 2>/dev/null || true
+pkill -9 -f known_map_view.py 2>/dev/null || true
+pkill -9 -f slam_map_view.py 2>/dev/null || true
+pkill -9 -f presentation_viewer.py 2>/dev/null || true
+pkill -9 -f explore_mission.py 2>/dev/null || true
+pkill -9 -f goto_mission.py 2>/dev/null || true
+pkill -9 -f ros2cli.daemon 2>/dev/null || true
+tmux kill-session -t ue5_slam 2>/dev/null || true
+sleep 1
+
 if ! check_ue; then
     if [ "$AUTOSTART" = "1" ]; then
         echo "  UE not running on 127.0.0.1:41451 — auto-starting factory..."
@@ -116,60 +139,127 @@ else
     echo "  UE on 127.0.0.1:41451 OK"
 fi
 
-# Micro XRCE-DDS Agent — bridges PX4 uxrce_dds_client (UDP 8888) to ROS 2
-# DDS. Without it, /fmu/out/vehicle_local_position and friends never appear,
-# and mission scripts hang at "Waiting for PX4 status and local position".
-# Safe to start before or after PX4 — client retries until agent responds.
+# === PX4 + uXRCE bridge: детерминированный свежий bringup =====================
+# Порядок ЖЁСТКИЙ и проверенный (05.07.26): свежий агент → свежий PX4 →
+# writers зарегистрированы → probe видит РЕАЛЬНЫЕ данные /fmu. Любое
+# переиспользование живого агента или PX4 (или рестарт одного без другого)
+# давало полуживой мост: writers создавались, но данные до ROS-подписчиков
+# не доходили, и миссия висела на "Waiting for PX4 status and local position".
+# Рестарт пары стоит ~15 с — дешевле любого дебага.
 #
-# CRITICAL: a backgrounded child started here inherits the current env
-# including ROS_DOMAIN_ID/RMW/FASTRTPS_DEFAULT_PROFILES_FILE. If you
-# ever move this to `tmux new-session`, remember tmux runs a fresh
-# shell — re-export those three vars inside the tmux command.
-if ! pgrep -af 'MicroXRCEAgent +udp4' >/dev/null 2>&1; then
-    if [ ! -x "${AGENT_BIN}" ]; then
-        echo "  ERROR: MicroXRCEAgent not executable: ${AGENT_BIN}" >&2
-        echo "         Override via MICRO_XRCE_AGENT=<path> or rebuild v2.4.3:" >&2
-        echo "         cd ~/Micro-XRCE-DDS-Agent && git checkout v2.4.3 && \\" >&2
-        echo "           mkdir -p build_v243 && cd build_v243 && cmake .. && make -j4" >&2
-        exit 2
-    fi
-    echo "  Starting ${AGENT_BIN} on UDP 8888 (domain=${ROS_DOMAIN_ID})..."
-    # setsid + </dev/null detaches from the controlling terminal; without
-    # it WSL interop can lose the child when the launching shell exits.
-    setsid "${AGENT_BIN}" udp4 -p 8888 </dev/null \
-        > "${UE5_ROOT}/logs/uxrce.log" 2>&1 &
-    UXRCE_PID=$!
-    echo "  MicroXRCEAgent pid=${UXRCE_PID}"
-    sleep 1
-else
-    echo "  MicroXRCEAgent already running"
+# CRITICAL: setsid-агент наследует текущий env (ROS_DOMAIN_ID/RMW). Если
+# когда-нибудь переносить в tmux — реэкспортировать env внутри команды tmux.
+if [ ! -x "${AGENT_BIN}" ]; then
+    echo "  ERROR: MicroXRCEAgent not executable: ${AGENT_BIN}" >&2
+    echo "         Override via MICRO_XRCE_AGENT=<path> or rebuild v2.4.3:" >&2
+    echo "         cd ~/Micro-XRCE-DDS-Agent && git checkout v2.4.3 && \\" >&2
+    echo "           mkdir -p build_v243 && cd build_v243 && cmake .. && make -j4" >&2
+    exit 2
 fi
 
-if ! check_px4; then
-    if [ "$AUTOSTART" = "1" ]; then
-        echo "  PX4 SITL not running — auto-starting in tmux..."
-        tmux kill-session -t ue5_px4 2>/dev/null || true
-        tmux new-session -d -s ue5_px4 \
-            "bash ${PX4_SITL} 2>&1 | tee ${UE5_ROOT}/logs/px4.log"
-        for i in $(seq 1 60); do
-            if check_px4; then
-                echo "  PX4 connected after ${i}s"
-                break
-            fi
-            sleep 1
-        done
-        if ! check_px4; then
-            echo "  ERROR: PX4 did not bind 4560 in 60s." >&2
-            tail -20 "${UE5_ROOT}/logs/px4.log" 2>/dev/null || true
-            exit 2
+start_px4_bridge() {
+    pkill -9 -f 'MicroXRCEAgent udp4' 2>/dev/null || true
+    tmux kill-session -t ue5_px4 2>/dev/null || true
+    pkill -9 -f 'px4_sitl_default/bin/px4' 2>/dev/null || true
+    sleep 1
+    # Fast DDS SHM-гигиена: после pkill -9 остаются зомби-сегменты, из-за
+    # которых свежие участники могут молча не доставлять данные. В этой
+    # точке ни один наш DDS-процесс не жив (стек добит в блоке 0, агент и
+    # PX4 — строками выше), чистка безопасна.
+    rm -f /dev/shm/fastrtps_* /dev/shm/fast_datasharing* 2>/dev/null || true
+    echo "  Starting ${AGENT_BIN} on UDP 8888 (domain=${ROS_DOMAIN_ID})..."
+    # setsid + </dev/null — отвязка от терминала, иначе WSL interop может
+    # убить ребёнка при выходе запускающего шелла.
+    setsid "${AGENT_BIN}" udp4 -p 8888 </dev/null \
+        > "${UE5_ROOT}/logs/uxrce.log" 2>&1 &
+    echo "  MicroXRCEAgent pid=$!"
+    sleep 1
+    echo "  Starting PX4 SITL (tmux ue5_px4)..."
+    tmux new-session -d -s ue5_px4 \
+        "bash ${PX4_SITL} 2>&1 | tee ${UE5_ROOT}/logs/px4.log"
+    # Готовность: EKF сошёлся (Ready for takeoff — значит и AirSim 4560
+    # подключён) + uXRCE-клиент создал datawriters.
+    local i w
+    for i in $(seq 1 90); do
+        w=$(grep -c 'successfully created rt/fmu/out' "${UE5_ROOT}/logs/px4.log" 2>/dev/null || true)
+        if grep -q 'Ready for takeoff' "${UE5_ROOT}/logs/px4.log" 2>/dev/null \
+           && [ "${w:-0}" -ge 20 ]; then
+            echo "  PX4 ready + ${w} uXRCE writers (~${i}s)"
+            return 0
         fi
-    else
-        echo "  ERROR: PX4 SITL not reachable. Start it first:" >&2
+        sleep 1
+    done
+    echo "  WARN: PX4 not ready in 90s (writers=${w:-0}). px4.log tail:" >&2
+    tail -15 "${UE5_ROOT}/logs/px4.log" 2>/dev/null >&2 || true
+    return 1
+}
+
+probe_fmu() {
+    # Гейт по РЕАЛЬНОМУ потоку данных, не по наличию топика: подписка на
+    # /fmu/out/vehicle_status_v2 + vehicle_local_position_v1 (то, чего ждёт
+    # миссия) и требование живых сообщений за 15 с.
+    python3 - <<'PY'
+import sys, time
+import rclpy
+from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy, HistoryPolicy
+from px4_msgs.msg import VehicleStatus, VehicleLocalPosition
+
+qos = QoSProfile(depth=5, reliability=ReliabilityPolicy.BEST_EFFORT,
+                 durability=DurabilityPolicy.VOLATILE, history=HistoryPolicy.KEEP_LAST)
+rclpy.init()
+n = rclpy.create_node("fmu_gate_probe")
+counts = {"s": 0, "p": 0}
+n.create_subscription(VehicleStatus, "/fmu/out/vehicle_status_v2",
+                      lambda m: counts.__setitem__("s", counts["s"] + 1), qos)
+n.create_subscription(VehicleLocalPosition, "/fmu/out/vehicle_local_position_v1",
+                      lambda m: counts.__setitem__("p", counts["p"] + 1), qos)
+deadline = time.time() + 15.0
+while time.time() < deadline and (counts["s"] < 4 or counts["p"] < 4):
+    rclpy.spin_once(n, timeout_sec=0.2)
+print(f"  fmu probe: status_v2={counts['s']} lpos_v1={counts['p']}")
+ok = counts["s"] >= 4 and counts["p"] >= 4
+n.destroy_node()
+rclpy.shutdown()
+sys.exit(0 if ok else 1)
+PY
+}
+
+if [ "$AUTOSTART" = "1" ]; then
+    BRIDGE_OK=0
+    for attempt in 1 2; do
+        if start_px4_bridge && probe_fmu; then
+            BRIDGE_OK=1
+            break
+        fi
+        echo "  WARN: PX4↔ROS bridge unhealthy (attempt ${attempt})." >&2
+        if [ "$attempt" = "1" ]; then
+            # Accept-петля AirSim на 4560 может заклинить после жёстких
+            # обрывов PX4 (TcpClientPort error 10004) — лечится рестартом UE.
+            echo "  Restarting UE and retrying bridge bringup..."
+            bash "$LAUNCH_GAME" factory
+        fi
+    done
+    if [ "$BRIDGE_OK" != "1" ]; then
+        echo "  ERROR: PX4↔ROS bridge dead after 2 attempts." >&2
+        echo "  --- px4.log tail:" >&2
+        tail -20 "${UE5_ROOT}/logs/px4.log" 2>/dev/null >&2 || true
+        echo "  --- uxrce.log tail:" >&2
+        tail -10 "${UE5_ROOT}/logs/uxrce.log" 2>/dev/null >&2 || true
+        exit 2
+    fi
+    echo "  PX4↔ROS bridge OK (live /fmu data confirmed)"
+else
+    if ! check_px4; then
+        echo "  ERROR: PX4 SITL not running (--no-autostart). Start it first:" >&2
         echo "         tmux new-session -d -s ue5_px4 'bash ue5/scripts/ue5_px4_sitl.sh'" >&2
         exit 2
     fi
-else
-    echo "  PX4 SITL on 127.0.0.1:4560 OK"
+    if ! probe_fmu; then
+        echo "  ERROR: PX4 запущен, но /fmu-данные не текут. Перезапусти пару" >&2
+        echo "         агент+PX4 (или сними --no-autostart)." >&2
+        exit 2
+    fi
+    echo "  PX4 SITL OK (live /fmu data confirmed)"
 fi
 
 # === 2. Start SLAM stack in tmux ==============================================
@@ -178,30 +268,31 @@ tmux kill-session -t ue5_slam 2>/dev/null || true
 tmux new-session -d -s ue5_slam \
     "bash ${SLAM_SH} 2>&1 | tee ${UE5_ROOT}/logs/slam.log"
 
-# Wait for /map to appear — use rclpy probe (no ros2 CLI daemon) to
-# avoid WSL2 mirrored-networking XML-RPC 60s hang.
-echo "=== Waiting for /map ==="
-MAP_READY=0
+# Wait for /scan_filtered — the last pre-takeoff stage of the LiDAR pipeline
+# (lidar -> pc2_to_scan -> scan_level_filter). /map is NOT a valid readiness
+# signal any more: scan_altitude_gate holds SLAM input until the drone climbs
+# above 0.6 m, so /map appears only after mission takeoff.
+# rclpy probe (no ros2 CLI daemon) avoids the WSL2 mirrored-net XML-RPC hang.
+echo "=== Waiting for /scan_filtered (lidar pipeline) ==="
+SCAN_READY=0
 for i in $(seq 1 60); do
     if python3 - <<'PY' 2>/dev/null
-import os, sys
-os.environ["RMW_IMPLEMENTATION"] = "rmw_fastrtps_cpp"
-os.environ.pop("FASTRTPS_DEFAULT_PROFILES_FILE", None)
+import sys
 import rclpy
-from nav_msgs.msg import OccupancyGrid
+from sensor_msgs.msg import LaserScan
 from rclpy.qos import (DurabilityPolicy, HistoryPolicy, QoSProfile,
                        ReliabilityPolicy)
-MAP_QOS = QoSProfile(
-    reliability=ReliabilityPolicy.RELIABLE,
-    durability=DurabilityPolicy.TRANSIENT_LOCAL,
+SCAN_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.BEST_EFFORT,
+    durability=DurabilityPolicy.VOLATILE,
     history=HistoryPolicy.KEEP_LAST,
-    depth=1,
+    depth=5,
 )
 rclpy.init()
 got = [False]
 def _cb(m): got[0] = True
-n = rclpy.create_node("map_wait")
-n.create_subscription(OccupancyGrid, "/map", _cb, MAP_QOS)
+n = rclpy.create_node("scan_wait")
+n.create_subscription(LaserScan, "/scan_filtered", _cb, SCAN_QOS)
 import time
 deadline = time.time() + 3.0
 while time.time() < deadline and not got[0]:
@@ -211,14 +302,14 @@ rclpy.shutdown()
 sys.exit(0 if got[0] else 1)
 PY
     then
-        echo "  /map up after ~$((i*4))s"
-        MAP_READY=1
+        echo "  /scan_filtered up after ~${i} tries"
+        SCAN_READY=1
         break
     fi
     sleep 1
 done
-if [ "$MAP_READY" -eq 0 ]; then
-    echo "  ERROR: /map not seen in ~240s. SLAM log tail:" >&2
+if [ "$SCAN_READY" -eq 0 ]; then
+    echo "  ERROR: /scan_filtered not seen in ~4 min. SLAM log tail:" >&2
     tail -40 "${UE5_ROOT}/logs/slam.log" 2>/dev/null || true
     exit 3
 fi
@@ -229,7 +320,17 @@ cleanup() {
     echo "=== UE5 present stop ==="
     tmux kill-session -t ue5_slam 2>/dev/null || true
     tmux kill-session -t ue5_uxrce 2>/dev/null || true
-    pkill -9 -f presentation_viewer 2>/dev/null || true
+    # Viewer first, and gently: SIGINT lets it close the ffmpeg pipe so the
+    # recorded MP4 gets its moov atom. pkill -9 here produced unplayable
+    # recordings (Task 9, 23.04 explore video had no moov atom).
+    if pgrep -f presentation_viewer.py >/dev/null 2>&1; then
+        pkill -INT -f presentation_viewer.py 2>/dev/null || true
+        for _ in $(seq 1 10); do
+            pgrep -f presentation_viewer.py >/dev/null 2>&1 || break
+            sleep 1
+        done
+        pkill -9 -f presentation_viewer.py 2>/dev/null || true
+    fi
     pkill -9 -f known_map_view 2>/dev/null || true
     pkill -9 -f slam_map_view 2>/dev/null || true
     pkill -9 -f MicroXRCEAgent 2>/dev/null || true
@@ -239,8 +340,9 @@ trap cleanup INT TERM EXIT
 
 # Known/SLAM map viewers — presentation_viewer subscribes to their outputs.
 # They're normally in presentation.launch.py but that's Gazebo-coupled;
-# spawn directly.
-python3 "${PROJECT_ROOT}/scripts/known_map_view.py" \
+# spawn directly. Known Map — UE5-вариант (нейтральная сетка, а не план
+# simple_room: чужая карта в factory-стенде путала оператора).
+python3 "${UE5_ROOT}/nodes/ue5_known_map_view.py" \
     --ros-args -p use_sim_time:=true \
     > /tmp/ue5_known_map.log 2>&1 &
 python3 "${PROJECT_ROOT}/scripts/slam_map_view.py" \

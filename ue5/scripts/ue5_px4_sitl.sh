@@ -45,9 +45,24 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-17}"
 # localhost inside WSL == Windows localhost.
 export PX4_SIM_HOSTNAME="${PX4_SIM_HOSTNAME:-localhost}"
 
-cd "$PX4_DIR"
-echo "[px4] cwd=$PWD  PX4_SIM_HOSTNAME=$PX4_SIM_HOSTNAME  target=none_iris"
+# Launch the prebuilt binary DIRECTLY — exactly what `make px4_sitl_default
+# none_iris` runs after its dependency checks (see build.ninja custom command:
+# `cd .../simulator_mavlink && env PX4_SYS_AUTOSTART=10016 bin/px4`).
+# Going through make broke on 05.07.26: apt upgraded libgz-math7 7.5.1→7.6.0
+# and ninja refuses to run any target until gz_bridge (a Gazebo-only module we
+# don't use here) relinks. The binary itself is fine and needs no rebuild.
+PX4_BIN="$PX4_DIR/build/px4_sitl_default/bin/px4"
+PX4_CWD="$PX4_DIR/build/px4_sitl_default/src/modules/simulation/simulator_mavlink"
+if [ ! -x "$PX4_BIN" ]; then
+    echo "ERR: PX4 binary not found: $PX4_BIN" >&2
+    echo "     Build once inside WSL: cd $PX4_DIR && make px4_sitl_default" >&2
+    exit 2
+fi
+mkdir -p "$PX4_CWD"
+cd "$PX4_CWD"
+echo "[px4] bin=$PX4_BIN  cwd=$PWD"
+echo "[px4] PX4_SIM_HOSTNAME=$PX4_SIM_HOSTNAME  PX4_SYS_AUTOSTART=10016 (none_iris)"
 echo "[px4] AirSim must be listening on $PX4_SIM_HOSTNAME:4560 (TCP) before PX4 connects."
-echo "[px4] launching via: make px4_sitl_default none_iris"
 echo
-exec make px4_sitl_default none_iris
+export PX4_SYS_AUTOSTART=10016
+exec "$PX4_BIN"

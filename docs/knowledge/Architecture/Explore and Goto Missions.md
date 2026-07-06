@@ -1,5 +1,8 @@
 ---
-tags: [architecture, mission, phase0]
+tags:
+  - architecture
+  - mission
+  - phase0
 status: working
 ---
 

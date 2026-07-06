@@ -4,13 +4,20 @@
 # UE-аналог scripts/run_explore.sh. Gazebo/World-аргумент отсутствует — карта
 # фиксирована (`factory.umap`). Миссия вызывается без изменений.
 #
+# Отличие от Gazebo-версии: скрипт сам замечает завершение миссии (строка
+# «mission complete: drone disarmed» в логе), даёт видео дописать хвост,
+# гасит viewer СИГИНТ-ом (ffmpeg финализирует mp4) и возвращает rc=0 только
+# при реально завершённой миссии.
+#
 # Usage:  bash ue5/scripts/ue5_run_explore.sh [--record] [-- <extra args for explore_mission>]
-#   --record — ue5_present.sh пишет в recordings/explore_ue5_DDMM_HHMM.mp4
+#   --record — пишет recordings/explore_ue5_DDMM_HHMM.mp4
+#   env: UE5_MISSION_TIMEOUT_MIN (default 40)
 set -eo pipefail
 
 PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
 UE5_ROOT="${PROJECT_ROOT}/ue5"
 PRESENT_SH="${UE5_ROOT}/scripts/ue5_present.sh"
+MISSION_TIMEOUT_MIN="${UE5_MISSION_TIMEOUT_MIN:-40}"
 
 PRESENT_FLAGS=()
 while [[ "${1:-}" == --* ]]; do
@@ -49,27 +56,44 @@ echo "=== ue5_run_explore — log=${LOG} ==="
 bash "${PRESENT_SH}" "${PRESENT_FLAGS[@]}" > "${LOG}" 2>&1 &
 PRESENT_PID=$!
 
-cleanup() {
+# Останов стека. Порядок важен для целого mp4:
+#   1. миссия (SIGINT — прекращает offboard-heartbeat),
+#   2. viewer (SIGINT — финализирует ffmpeg, present.sh выходит из foreground
+#      и сам гасит slam/uxrce через свой EXIT-trap),
+#   3. страховочные pkill -9 по остаткам.
+teardown() {
     echo ""
     echo "=== ue5_run_explore stop ==="
-    kill -TERM "${MISSION_PID:-0}" 2>/dev/null || true
-    kill -INT  "${PRESENT_PID}"    2>/dev/null || true
-    sleep 2
-    kill -KILL "${PRESENT_PID}"    2>/dev/null || true
-    pkill -9 -f presentation_viewer 2>/dev/null || true
+    pkill -INT -f explore_mission.py 2>/dev/null || true
+    if pgrep -f presentation_viewer.py >/dev/null 2>&1; then
+        pkill -INT -f presentation_viewer.py 2>/dev/null || true
+        for _ in $(seq 1 12); do
+            pgrep -f presentation_viewer.py >/dev/null 2>&1 || break
+            sleep 1
+        done
+    fi
+    kill -TERM "${PRESENT_PID}" 2>/dev/null || true
+    for _ in $(seq 1 10); do
+        kill -0 "${PRESENT_PID}" 2>/dev/null || break
+        sleep 1
+    done
+    # Страховка — если что-то пережило штатный каскад.
+    pkill -9 -f presentation_viewer.py 2>/dev/null || true
     pkill -9 -f explore_mission 2>/dev/null || true
     pkill -9 -f MicroXRCEAgent 2>/dev/null || true
     tmux kill-session -t ue5_slam 2>/dev/null || true
     tmux kill-session -t ue5_uxrce 2>/dev/null || true
-    exit 0
 }
-trap cleanup INT TERM
+on_interrupt() {
+    teardown
+    exit 130
+}
+trap on_interrupt INT TERM
 
-# Wait for present.sh to bring /map up before launching mission.
-# ue5_present.sh already waits for /map internally; we just need to give
-# it time to start viewer and latch everything.
-echo "=== Waiting for /map (via ue5_present.sh) ==="
-for i in $(seq 1 180); do
+# Ждём готовности presentation-стека (lidar pipeline + viewer).
+echo "=== Waiting for presentation stack ==="
+STACK_LIVE=0
+for i in $(seq 1 240); do
     if ! kill -0 "${PRESENT_PID}" 2>/dev/null; then
         echo "  ERROR: ue5_present.sh died — see ${LOG}"
         tail -30 "${LOG}"
@@ -77,22 +101,72 @@ for i in $(seq 1 180); do
     fi
     if grep -q '=== UE5 presentation live ===' "${LOG}" 2>/dev/null; then
         echo "  present stack live (~${i}s)"
+        STACK_LIVE=1
         break
     fi
     sleep 1
 done
+if [ "${STACK_LIVE}" -eq 0 ]; then
+    echo "  ERROR: presentation stack not live in 240s — see ${LOG}"
+    tail -30 "${LOG}"
+    teardown
+    exit 1
+fi
 sleep 3  # viewer warmup
 
-echo "=== Starting explore_mission.py ==="
+echo "=== Starting explore_mission.py (altitude=${UE5_EXPLORE_ALT:-1.5}m) ==="
+# 1.5 м вместо Gazebo-дефолта 1.0: на 1 м срез LiDAR в factory ловит кольцо
+# диванов у спавна (карта без фронтиров), на 1.5 м — стены и стеллажи.
+# argparse миссии отдаёт приоритет последнему аргументу — extra args
+# пользователя (`-- --altitude X`) перекрывают наш дефолт.
 python3 -u "${PROJECT_ROOT}/scripts/explore_mission.py" \
-    --use-sim-time "${EXTRA_ARGS[@]}" 2>&1 | tee -a "${LOG}" &
-MISSION_PID=$!
+    --use-sim-time --altitude "${UE5_EXPLORE_ALT:-1.5}" \
+    "${EXTRA_ARGS[@]}" 2>&1 | tee -a "${LOG}" &
 
-wait "${MISSION_PID}" || true
-MISSION_RC=$?
-echo ""
-echo "=== explore_mission finished (rc=${MISSION_RC}) ==="
-echo "    Viewer остаётся открытым — закрой его чтобы погасить стек."
+# Миссия сама процесс не завершает (держит hover-loop после disarm) —
+# завершение детектируем по её финальной строке в логе.
+echo "=== Mission running (timeout ${MISSION_TIMEOUT_MIN} min) ==="
+MISSION_RESULT="unknown"
+DEADLINE=$(( $(date +%s) + MISSION_TIMEOUT_MIN * 60 ))
+sleep 5  # give the interpreter time to appear in pgrep
+while :; do
+    if grep -q 'mission complete: drone disarmed' "${LOG}" 2>/dev/null; then
+        MISSION_RESULT="complete"
+        break
+    fi
+    if ! pgrep -f explore_mission.py >/dev/null 2>&1; then
+        MISSION_RESULT="died"
+        break
+    fi
+    if [ "$(date +%s)" -ge "${DEADLINE}" ]; then
+        MISSION_RESULT="timeout"
+        break
+    fi
+    sleep 3
+done
 
-wait "${PRESENT_PID}" || true
-echo "=== UE5 present exited ==="
+case "${MISSION_RESULT}" in
+    complete)
+        echo ""
+        echo "=== EXPLORE MISSION COMPLETE (drone disarmed) ==="
+        echo "    Карта: ${PROJECT_ROOT}/maps/explored_* (см. лог миссии)"
+        sleep 8   # видео дописывает приземлившийся дрон
+        teardown
+        echo "=== done (rc=0) ==="
+        exit 0
+        ;;
+    died)
+        echo ""
+        echo "=== ERROR: explore_mission.py умер до завершения миссии ==="
+        tail -40 "${LOG}"
+        teardown
+        exit 1
+        ;;
+    timeout)
+        echo ""
+        echo "=== ERROR: миссия не завершилась за ${MISSION_TIMEOUT_MIN} мин ==="
+        tail -40 "${LOG}"
+        teardown
+        exit 1
+        ;;
+esac
