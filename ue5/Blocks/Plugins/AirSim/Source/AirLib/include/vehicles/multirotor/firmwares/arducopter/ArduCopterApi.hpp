@@ -114,8 +114,12 @@ namespace airlib
 
         virtual void setSimulatedGroundTruth(const Kinematics::State* kinematics, const Environment* environment) override
         {
-            Utils::log("Not Implemented: setSimulatedGroundTruth", Utils::kLogLevelInfo);
-            unused(kinematics);
+            // VENDORED PATCH (Drone_new_method, 07.07.26): сим отдаёт сюда
+            // ground-truth каждый тик; upstream его выбрасывал, из-за чего
+            // kinematics_estimated был нулевым для ArduCopter — одометрия
+            // airsim_ros (TF odom->base_link) замерзала в identity, SLAM/gate
+            // не видели движения. Сохраняем и отдаём в геттерах ниже.
+            gt_kinematics_ = kinematics;
             unused(environment);
         }
 
@@ -130,26 +134,31 @@ namespace airlib
     protected:
         virtual Kinematics::State getKinematicsEstimated() const override
         {
-            Utils::log("Not Implemented: getKinematicsEstimated", Utils::kLogLevelInfo);
+            // VENDORED PATCH (07.07.26): ground truth вместо пустышки.
+            if (gt_kinematics_ != nullptr)
+                return *gt_kinematics_;
             Kinematics::State state;
             return state;
         }
 
         virtual Vector3r getPosition() const override
         {
-            Utils::log("Not Implemented: getPosition", Utils::kLogLevelInfo);
+            if (gt_kinematics_ != nullptr)
+                return gt_kinematics_->pose.position;
             return Vector3r(Utils::nan<float>(), Utils::nan<float>(), Utils::nan<float>());
         }
 
         virtual Vector3r getVelocity() const override
         {
-            Utils::log("Not Implemented: getVelocity", Utils::kLogLevelInfo);
+            if (gt_kinematics_ != nullptr)
+                return gt_kinematics_->twist.linear;
             return Vector3r(Utils::nan<float>(), Utils::nan<float>(), Utils::nan<float>());
         }
 
         virtual Quaternionr getOrientation() const override
         {
-            Utils::log("Not Implemented: getOrientation", Utils::kLogLevelInfo);
+            if (gt_kinematics_ != nullptr)
+                return gt_kinematics_->pose.orientation;
             return Quaternionr(Utils::nan<float>(), Utils::nan<float>(), Utils::nan<float>(), Utils::nan<float>());
         }
 
@@ -325,6 +334,9 @@ namespace airlib
         }
 
     private:
+        // VENDORED PATCH (07.07.26): ground-truth из setSimulatedGroundTruth.
+        const Kinematics::State* gt_kinematics_ = nullptr;
+
         virtual void normalizeRotorControls()
         {
             // change 1000-2000 to 0-1.

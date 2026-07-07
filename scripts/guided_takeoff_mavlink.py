@@ -265,8 +265,13 @@ class GuidedTakeoff(Node):
 
     def run(self) -> int:
         self.get_logger().info("Waiting for ArduPilot heartbeat and local position...")
-        hb = self._mav.wait_heartbeat(timeout=self._command_timeout_sec * 2)
-        if hb is None:
+        # НЕ wait_heartbeat: единственный читатель соединения — rx-поток
+        # (второй recv в main конкурирует и оба теряют сообщения). Готовность —
+        # по состоянию, которое rx-поток выставил из HEARTBEAT.
+        if not self.spin_until(
+            lambda: self._status_seen and self._mav.target_system != 0,
+            timeout_sec=self._command_timeout_sec * 2,
+        ):
             self.get_logger().error("No MAVLink heartbeat from ArduCopter.")
             return 1
         self.get_logger().info(

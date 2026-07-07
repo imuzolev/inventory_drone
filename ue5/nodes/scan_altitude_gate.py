@@ -61,9 +61,14 @@ class ScanAltitudeGate(Node):
         self.gate_open = False
         self.passed = 0
         self.dropped = 0
+        # Ground-latch: ноль odom-высоты — это точка СПАВНА AirSim, а не пол
+        # (в settings.json спавн Z=-1 → на полу z≈-0.85). Порог сравниваем с
+        # ДЕЛЬТОЙ от защёлкнутой стартовой высоты, а не с абсолютным z.
+        self.ground_z: float | None = None
+        self._ground_samples: list[float] = []
         self.get_logger().info(
             f"scan_altitude_gate: pass /scan_filtered -> /scan_gated "
-            f"only above z={self.min_alt:.2f} m"
+            f"only {self.min_alt:.2f} m above latched ground level"
         )
 
     def _cb(self, msg: LaserScan) -> None:
@@ -77,13 +82,27 @@ class ScanAltitudeGate(Node):
             self.dropped += 1
             return
 
-        is_open = z >= self.min_alt
+        if self.ground_z is None:
+            self._ground_samples.append(z)
+            if len(self._ground_samples) >= 10:
+                self.ground_z = sorted(self._ground_samples)[
+                    len(self._ground_samples) // 2
+                ]
+                print(
+                    f"[scan_gate] ground latched at z={self.ground_z:+.2f} m",
+                    flush=True,
+                )
+            self.dropped += 1
+            return
+
+        is_open = (z - self.ground_z) >= self.min_alt
         if is_open != self.gate_open:
             self.gate_open = is_open
             state = "OPEN" if is_open else "CLOSED"
             print(
-                f"[scan_gate] {state} at z={z:+.2f} m "
-                f"(passed={self.passed} dropped={self.dropped})",
+                f"[scan_gate] {state} at agl={z - self.ground_z:+.2f} m "
+                f"(z={z:+.2f}, ground={self.ground_z:+.2f}, "
+                f"passed={self.passed} dropped={self.dropped})",
                 flush=True,
             )
 

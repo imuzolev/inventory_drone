@@ -118,13 +118,14 @@ if [ "${STACK_LIVE}" -eq 0 ]; then
 fi
 sleep 3  # viewer warmup
 
-echo "=== Starting explore_mission.py (altitude=${UE5_EXPLORE_ALT:-1.5}m) ==="
-# 1.5 м вместо Gazebo-дефолта 1.0: на 1 м срез LiDAR в factory ловит кольцо
-# диванов у спавна (карта без фронтиров), на 1.5 м — стены и стеллажи.
+echo "=== Starting explore_mission.py (altitude=${UE5_EXPLORE_ALT:-2.0}m) ==="
+# 2.0 м EKF-высоты (07.07.26): EKF ArduPilot на AirSim-GPS завышает набор
+# (~1.4 EKF на 1.0 физ.) — цель 2.0 даёт ~1.3-1.4 м физических, выше порога
+# scan_altitude_gate (1.0 м AGL) и мебели, срез LiDAR — стены и стеллажи.
 # argparse миссии отдаёт приоритет последнему аргументу — extra args
 # пользователя (`-- --altitude X`) перекрывают наш дефолт.
 python3 -u "${PROJECT_ROOT}/scripts/explore_mission.py" \
-    --use-sim-time --altitude "${UE5_EXPLORE_ALT:-1.5}" \
+    --use-sim-time --altitude "${UE5_EXPLORE_ALT:-2.0}" \
     "${EXTRA_ARGS[@]}" 2>&1 | tee -a "${LOG}" &
 
 # Миссия сама процесс не завершает (держит hover-loop после disarm) —
