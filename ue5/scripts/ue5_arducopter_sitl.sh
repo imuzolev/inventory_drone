@@ -89,4 +89,26 @@ SITL_PID=$!
 echo "${SITL_PID}" > "${WORKDIR}/arducopter.pid"
 trap 'kill "${SITL_PID}" 2>/dev/null || true; rm -f "${WORKDIR}/arducopter.pid"' EXIT INT TERM
 
+# Разблокировка serial0-accept: сим-цикл SITL стартует только после первого
+# TCP-клиента. Касание сокета (~2 с) запускает цикл; после дисконнекта цикл
+# живёт, порт свободен для миссии. Без этого RPC-обработчик UE виснет
+# (airsim_node умирал на simGetCameraInfo 60s timeout): AirSim-вехикл ждёт
+# servo-пакетов, которых нет, пока цикл SITL стоит.
+(
+    sleep 2
+    python3 - "${TCP_PORT}" <<'PY'
+import socket, sys, time
+port = int(sys.argv[1])
+for _ in range(30):
+    try:
+        s = socket.create_connection(("127.0.0.1", port), 2)
+        time.sleep(2)
+        s.close()
+        print(f"[sitl] serial0 touched (tcp:{port}) — sim loop running", flush=True)
+        break
+    except OSError:
+        time.sleep(1)
+PY
+) &
+
 wait "${SITL_PID}"

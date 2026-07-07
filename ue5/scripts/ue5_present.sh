@@ -141,8 +141,18 @@ tmux kill-session -t ue5_slam 2>/dev/null || true
 sleep 1
 
 # --- SITL ПЕРВЫМ, до UE (анти-отравление UDP-сокета AirSim, см. шапку) -------
+# Живой здоровый SITL переиспользуем: его рестарт под живым UE отравляет
+# UDP-сокет AirSim (ICMP unreachable → вечный WSAECONNRESET) и потребовал бы
+# рестарта UE (~5-8 мин). Принудительно свежий: UE5_FRESH_SITL=1.
 if [ "$AUTOSTART" = "1" ]; then
-    start_sitl || exit 2
+    if [ "${UE5_FRESH_SITL:-0}" != "1" ] && check_sitl \
+       && ss -tln 2>/dev/null | grep -q ':5770 '; then
+        echo "  ArduCopter SITL alive (pid $(cat "${SITL_PIDFILE}")) — переиспользуем"
+        SITL_RESTARTED=0
+    else
+        start_sitl || exit 2
+        SITL_RESTARTED=1
+    fi
 else
     if ! check_sitl; then
         echo "  ERROR: ArduCopter SITL not running (--no-autostart). Start it:" >&2
@@ -175,7 +185,16 @@ if ! check_ue; then
         exit 2
     fi
 else
-    echo "  UE on 127.0.0.1:41451 OK"
+    if [ "${SITL_RESTARTED:-0}" = "1" ] && [ "$AUTOSTART" = "1" ]; then
+        echo "  UE жив, но SITL перезапущен — сокет AirSim отравлен (10054), рестарт UE..."
+        # launch_game сам убивает старый UE и ждёт готовности API
+        if ! bash "$LAUNCH_GAME" factory; then
+            echo "  ERROR: UE restart failed." >&2
+            exit 2
+        fi
+    else
+        echo "  UE on 127.0.0.1:41451 OK"
+    fi
 fi
 
 
