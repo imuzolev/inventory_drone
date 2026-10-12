@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""Отчёт прохода (Э0.6): CSV читалки + expected_codes.csv → inventory_<stamp>.xlsx.
+"""Отчёт прохода (Э0.6): CSV читалки + expected_codes.csv → inventory_<stamp>.md.
 
-Листы (real/BARCODE_FIELD.md, «Таблица»):
-  «Сводка»     — сколько кодов ожидалось и найдено: всего, по типу (QR / Code128 — их и
-                 сравниваем), по полкам; чужие коды; критерий успеха ≥80% в отдельной ячейке.
-  «Все чтения» — все строки CSV как есть + файл + «в списке» (есть ли код в сверке).
-  «Сверка»     — каждый ожидаемый код: найден / нет, сколько кадров его видели.
-Все итоги — формулы Excel по листам «Все чтения» и «Сверка»: правка данных пересчитывает
-отчёт. Значения кодов — текст (ведущие нули: 010101).
+Markdown с таблицами (real/BARCODE_FIELD.md, «Таблица»):
+  итог прохода и критерий успеха ≥80%;
+  «По типу» — QR против Code128 (их и сравниваем); «По полкам»;
+  «Сверка» — каждый ожидаемый код: найден / нет, сколько кадров видели, первое чтение, кадр;
+  «Не найдены», «Чужие коды» (прочитаны, но нет в списке), «Все чтения» — строки CSV.
 
 Запуск на ноутбуке (после полёта CSV забирается с борта):
   py -3 real/report/make_report.py scan_20261012_154451.csv --expected real/print/out/expected_codes.csv
-  py -3 real/report/make_report.py scan_*.csv --expected ... --purpose ladder   # лесенка Э0.4
-Зависимость: openpyxl (py -3 -m pip install openpyxl).
+  py -3 real/report/make_report.py "scan_*.csv" --expected ... --purpose ladder   # лесенка Э0.4
+Без сторонних зависимостей.
 """
 
 from __future__ import annotations
@@ -25,21 +23,16 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.comments import Comment
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
-from openpyxl.worksheet.worksheet import Worksheet
-
 # Колонки CSV читалки, без которых сверка невозможна (схема — scan_log.COLUMNS).
 SCAN_REQUIRED = ("time_utc", "value", "symbology", "reads", "frame", "valid")
 EXPECTED_REQUIRED = (
     "value", "symbology", "purpose", "column", "shelf", "shelf_height_m", "position", "size",
 )
 SUCCESS_SHARE = 0.80  # критерий успеха прохода, real/BARCODE_FIELD.md: «≥80% за один проход»
-FONT = "Arial"
-HEADER_FILL = PatternFill("solid", start_color="DDE4EE")
-INPUT_FILL = PatternFill("solid", start_color="FFFF00")
+# Колонки CSV, которые показываются в «Все чтения» (остальное — в самом CSV).
+READ_COLUMNS = ("time_utc", "value", "symbology", "reads", "frame", "bbox_px", "orientation_deg", "valid")
+
+Key = tuple[str, str]  # (значение, тип)
 
 
 class ReportError(ValueError):
@@ -51,34 +44,43 @@ class ScanRow:
     file: str
     fields: dict[str, str]
 
+    @property
+    def key(self) -> Key:
+        return self.fields["value"], self.fields["symbology"]
 
-def _read_csv(path: Path, required: tuple[str, ...]) -> tuple[list[str], list[dict[str, str]]]:
-    """Заголовок и строки CSV. Колонки — из заголовка: у пустого прохода строк нет."""
+    @property
+    def reads(self) -> int:
+        try:
+            return int(self.fields.get("reads") or 0)
+        except ValueError:
+            return 0
+
+
+@dataclass(frozen=True)
+class CodeResult:
+    reads: int  # кадров с кодом за проход (reads в CSV накопительный → максимум)
+    first_time: str
+    frame: str  # кадр-доказательство первого чтения ("" — не записан)
+
+
+def _read_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, str]]:
     try:
         with path.open(encoding="utf-8", newline="") as f:
             reader = csv.DictReader(f)
-            fieldnames = list(reader.fieldnames or [])
-            missing = [c for c in required if c not in fieldnames]
+            missing = [c for c in required if c not in (reader.fieldnames or [])]
             if missing:
                 raise ReportError(f"{path.name}: нет колонок {missing}")
-            return fieldnames, list(reader)
+            return list(reader)
     except (OSError, UnicodeDecodeError) as e:
         raise ReportError(f"{path}: не читается ({e})") from e
 
 
-def load_scans(paths: list[Path]) -> tuple[list[str], list[ScanRow]]:
-    """Строки всех CSV прохода по порядку; колонки — объединение (схема могла расти в хвост)."""
-    columns: list[str] = []
-    rows: list[ScanRow] = []
-    for path in paths:
-        fieldnames, recs = _read_csv(path, SCAN_REQUIRED)
-        columns.extend(name for name in fieldnames if name not in columns)
-        rows.extend(ScanRow(path.name, rec) for rec in recs)
-    return columns, rows
+def load_scans(paths: list[Path]) -> list[ScanRow]:
+    return [ScanRow(p.name, rec) for p in paths for rec in _read_csv(p, SCAN_REQUIRED)]
 
 
 def load_expected(path: Path, purposes: set[str]) -> list[dict[str, str]]:
-    rows = [r for r in _read_csv(path, EXPECTED_REQUIRED)[1] if r["purpose"] in purposes]
+    rows = [r for r in _read_csv(path, EXPECTED_REQUIRED) if r["purpose"] in purposes]
     if not rows:
         raise ReportError(f"{path.name}: нет кодов с purpose из {sorted(purposes)}")
     keys = [(r["value"], r["symbology"]) for r in rows]
@@ -88,259 +90,154 @@ def load_expected(path: Path, purposes: set[str]) -> list[dict[str, str]]:
     return rows
 
 
-def _style_header(ws: Worksheet, ncols: int, row: int = 1) -> None:
-    for col in range(1, ncols + 1):
-        cell = ws.cell(row=row, column=col)
-        cell.font = Font(name=FONT, bold=True)
-        cell.fill = HEADER_FILL
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
+def summarize(rows: list[ScanRow]) -> dict[Key, CodeResult]:
+    """По каждому прочитанному коду: число кадров, первое чтение и его кадр."""
+    out: dict[Key, CodeResult] = {}
+    for row in rows:
+        prev = out.get(row.key)
+        if prev is None:
+            out[row.key] = CodeResult(row.reads, row.fields["time_utc"], row.fields["frame"])
+        else:
+            out[row.key] = CodeResult(
+                max(prev.reads, row.reads), prev.first_time, prev.frame or row.fields["frame"]
+            )
+    return out
 
 
-def _widths(ws: Worksheet, widths: dict[str, float]) -> None:
-    for col, w in widths.items():
-        ws.column_dimensions[col].width = w
+def _cell(value: object) -> str:
+    """Текст для ячейки Markdown: «|» и переводы строк ломают таблицу."""
+    return str(value).replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").strip()
 
 
-def _text(ws: Worksheet, row: int, col: int, value: str) -> None:
-    """Записать как текст: '010101' не должно стать числом 10101."""
-    cell = ws.cell(row=row, column=col, value=value)
-    cell.number_format = "@"
+def _table(
+    header: list[str], rows: list[list[object]], right: frozenset[int] | set[int] = frozenset()
+) -> str:
+    align = ["---:" if i in right else "---" for i in range(len(header))]
+    lines = ["| " + " | ".join(header) + " |", "| " + " | ".join(align) + " |"]
+    lines += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows]
+    return "\n".join(lines)
 
 
-def _number_or_text(raw: str) -> float | int | str:
-    if re.fullmatch(r"-?\d+", raw):
-        return int(raw)
-    if re.fullmatch(r"-?\d+\.\d*", raw):
-        return float(raw)
-    return raw
+def _share(found: int, expected: int) -> str:
+    return "—" if expected == 0 else f"{found / expected:.0%}"
 
 
 @dataclass(frozen=True)
-class Layout:
-    """Где что лежит — чтобы формулы ссылались на диапазоны, а не на угаданные адреса."""
-
-    reads_last: int  # последняя строка данных на «Все чтения» (≥2)
-    expected_last: int  # последняя строка данных на «Сверка»
-    reads_value: str  # буквы колонок на «Все чтения»
-    reads_sym: str
-    reads_reads: str
-
-
-def write_reads(ws: Worksheet, columns: list[str], rows: list[ScanRow], expected_last: int) -> Layout:
-    header = ["file", *columns, "в списке"]
-    ws.append(header)
-    _style_header(ws, len(header))
-    col_of = {name: i + 1 for i, name in enumerate(header)}
-    letter = {name: get_column_letter(i) for name, i in col_of.items()}
-    in_list = col_of["в списке"]
-    for r, scan in enumerate(rows, start=2):
-        _text(ws, r, 1, scan.file)
-        for name in columns:
-            raw = scan.fields.get(name) or ""
-            c = col_of[name]
-            if name in ("value", "symbology", "time_utc", "frame", "bbox_px"):
-                _text(ws, r, c, raw)
-            else:
-                ws.cell(row=r, column=c, value=_number_or_text(raw) if raw else None)
-        # Точное текстовое сравнение (COUNTIF превратил бы «010101» в число).
-        ws.cell(
-            row=r,
-            column=in_list,
-            value=(
-                f"=IF(SUMPRODUCT((Сверка!$A$2:$A${expected_last}={letter['value']}{r})"
-                f"*(Сверка!$B$2:$B${expected_last}={letter['symbology']}{r}))>0,\"да\",\"нет\")"
-            ),
-        )
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(header))}{max(2, len(rows) + 1)}"
-    _widths(ws, {letter["file"]: 26, letter["time_utc"]: 28, letter["value"]: 10, letter["frame"]: 22})
-    return Layout(
-        reads_last=max(2, len(rows) + 1),
-        expected_last=expected_last,
-        reads_value=letter["value"],
-        reads_sym=letter["symbology"],
-        reads_reads=letter["reads"],
-    )
+class Report:
+    markdown: str
+    expected: int
+    found: int
+    by_symbology: dict[str, tuple[int, int]]
+    missing: list[Key]
+    foreign: list[Key]
+    rows: int
 
 
-EXPECTED_HEADER = (
-    "value", "symbology", "purpose", "column", "shelf", "shelf_height_m", "position", "size",
-    "найден", "чтений",
-)
-
-
-def write_expected(ws: Worksheet, expected: list[dict[str, str]], lay: Layout) -> None:
-    ws.append(list(EXPECTED_HEADER))
-    _style_header(ws, len(EXPECTED_HEADER))
-    v, s, n = (
-        f"'Все чтения'!${lay.reads_value}$2:${lay.reads_value}${lay.reads_last}",
-        f"'Все чтения'!${lay.reads_sym}$2:${lay.reads_sym}${lay.reads_last}",
-        f"'Все чтения'!${lay.reads_reads}$2:${lay.reads_reads}${lay.reads_last}",
-    )
-    for r, rec in enumerate(expected, start=2):
-        _text(ws, r, 1, rec["value"])
-        _text(ws, r, 2, rec["symbology"])
-        _text(ws, r, 3, rec["purpose"])
-        for c, key in enumerate(("column", "shelf", "shelf_height_m", "position"), start=4):
-            raw = rec[key]
-            ws.cell(row=r, column=c, value=_number_or_text(raw) if raw else None)
-        _text(ws, r, 8, rec["size"])
-        ws.cell(row=r, column=9, value=f'=IF(SUMPRODUCT(({v}=A{r})*({s}=B{r}))>0,"да","нет")')
-        # reads в CSV накопительный: число кадров с кодом = максимум по его строкам.
-        ws.cell(row=r, column=10, value=f"=SUMPRODUCT(MAX(({v}=A{r})*({s}=B{r})*{n}))")
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = f"A1:J{lay.expected_last}"
-    _widths(ws, {"A": 10, "B": 11, "C": 9, "F": 15, "H": 12, "I": 9, "J": 9})
-
-
-def write_summary(
-    ws: Worksheet,
-    scan_files: list[str],
-    expected: list[dict[str, str]],
-    lay: Layout,
-    foreign: list[tuple[str, str]],
-) -> None:
-    exp_sym = f"Сверка!$B$2:$B${lay.expected_last}"
-    exp_found = f"Сверка!$I$2:$I${lay.expected_last}"
-    exp_shelf = f"Сверка!$E$2:$E${lay.expected_last}"
-    in_list_col = get_column_letter(ws.parent["Все чтения"].max_column)
-    in_list = f"'Все чтения'!${in_list_col}$2:${in_list_col}${lay.reads_last}"
-    reads_val = f"'Все чтения'!${lay.reads_value}$2:${lay.reads_value}${lay.reads_last}"
-
-    ws["A1"] = "Инвентаризация: сверка прохода"
-    ws["A1"].font = Font(name=FONT, bold=True, size=14)
-    ws["A2"] = "Файлы прохода"
-    ws["B2"] = ", ".join(scan_files)
-    ws["A3"] = "Критерий успеха (доля найденных)"
-    ws["B3"] = SUCCESS_SHARE
-    ws["B3"].number_format = "0%"
-    ws["B3"].fill = INPUT_FILL
-    ws["B3"].font = Font(name=FONT, color="0000FF")
-    ws["B3"].comment = Comment(
-        "Критерий успеха прохода из real/BARCODE_FIELD.md: «колонка прочитана на ≥80% за один "
-        "проход». Можно поменять — итог ниже пересчитается.",
-        "make_report",
-    )
-
-    ws["A5"] = "Тип"
-    ws["B5"], ws["C5"], ws["D5"] = "Ожидалось", "Найдено", "Доля"
-    _style_header(ws, 4, row=5)
-    syms = sorted({r["symbology"] for r in expected})
-    row = 6
-    for sym in syms:
-        ws.cell(row=row, column=1, value=sym)
-        ws.cell(row=row, column=2, value=f'=COUNTIF({exp_sym},A{row})')
-        ws.cell(row=row, column=3, value=f'=COUNTIFS({exp_sym},A{row},{exp_found},"да")')
-        ws.cell(row=row, column=4, value=f'=IF(B{row}=0,"-",C{row}/B{row})')
-        row += 1
-    total = row
-    ws.cell(row=total, column=1, value="Всего")
-    ws.cell(row=total, column=2, value=f"=SUM(B6:B{total - 1})")
-    ws.cell(row=total, column=3, value=f"=SUM(C6:C{total - 1})")
-    ws.cell(row=total, column=4, value=f'=IF(B{total}=0,"-",C{total}/B{total})')
-    for c in range(1, 5):
-        ws.cell(row=total, column=c).font = Font(name=FONT, bold=True)
-    ws.cell(row=total + 1, column=1, value="Итог")
-    ws.cell(
-        row=total + 1,
-        column=2,
-        value=f'=IF(B{total}=0,"-",IF(D{total}>=$B$3,"цель достигнута","ниже цели"))',
-    )
-    ws.cell(row=total + 1, column=2).font = Font(name=FONT, bold=True)
-
-    shelves = sorted(
-        {(int(r["shelf"]), r["shelf_height_m"]) for r in expected if r["shelf"]},
-    )
-    row = total + 3
-    if shelves:
-        for c, title in enumerate(("Полка", "Высота, м", "Ожидалось", "Найдено", "Доля"), start=1):
-            ws.cell(row=row, column=c, value=title)
-        _style_header(ws, 5, row=row)
-        first = row + 1
-        for shelf, height in shelves:
-            row += 1
-            ws.cell(row=row, column=1, value=shelf)
-            ws.cell(row=row, column=2, value=_number_or_text(height))
-            ws.cell(row=row, column=3, value=f"=COUNTIF({exp_shelf},A{row})")
-            ws.cell(row=row, column=4, value=f'=COUNTIFS({exp_shelf},A{row},{exp_found},"да")')
-            ws.cell(row=row, column=5, value=f'=IF(C{row}=0,"-",D{row}/C{row})')
-        for r in range(first, row + 1):
-            ws.cell(row=r, column=5).number_format = "0%"
-        row += 2
-
-    ws.cell(row=row, column=1, value="Строк чтений всего")
-    ws.cell(row=row, column=2, value=f"=COUNTA({reads_val})")
-    ws.cell(row=row + 1, column=1, value="Из них чужие (нет в сверке)")
-    ws.cell(row=row + 1, column=2, value=f'=COUNTIF({in_list},"нет")')
-    row += 3
-    ws.cell(row=row, column=1, value="Чужие коды (значение / тип)")
-    ws.cell(row=row, column=1).font = Font(name=FONT, bold=True)
-    for value, sym in foreign:
-        row += 1
-        _text(ws, row, 1, value)
-        _text(ws, row, 2, sym)
-    if not foreign:
-        ws.cell(row=row + 1, column=1, value="—")
-
-    for r in range(6, total + 1):
-        ws.cell(row=r, column=4).number_format = "0%"
-    _widths(ws, {"A": 34, "B": 22, "C": 12, "D": 12, "E": 10})
-
-
-def _apply_font(wb: Workbook) -> None:
-    for ws in wb.worksheets:
-        for row in ws.iter_rows():
-            for cell in row:
-                f = cell.font
-                if f.name != FONT:
-                    cell.font = Font(
-                        name=FONT, bold=f.bold, size=f.size, color=f.color, italic=f.italic
-                    )
-
-
-def build_report(scan_paths: list[Path], expected_path: Path, purposes: set[str], out: Path) -> dict:
-    """Собрать отчёт. Возвращает сводку для консоли (посчитанную в Python — для сверки)."""
-    columns, rows = load_scans(scan_paths)
+def build_report(scan_paths: list[Path], expected_path: Path, purposes: set[str]) -> Report:
+    rows = load_scans(scan_paths)
     expected = load_expected(expected_path, purposes)
-    exp_keys = {(r["value"], r["symbology"]) for r in expected}
-    seen = {(r.fields["value"], r.fields["symbology"]) for r in rows}
-    foreign = sorted(seen - exp_keys)
+    seen = summarize(rows)
+    exp_keys = [(r["value"], r["symbology"]) for r in expected]
+    found_keys = {k for k in exp_keys if k in seen}
+    missing = [k for k in exp_keys if k not in seen]
+    foreign = sorted(set(seen) - set(exp_keys))
+    share = len(found_keys) / len(exp_keys)
+    verdict = "цель достигнута" if share >= SUCCESS_SHARE else "ниже цели"
 
-    wb = Workbook()
-    ws_sum = wb.active
-    ws_sum.title = "Сводка"
-    ws_reads = wb.create_sheet("Все чтения")
-    ws_exp = wb.create_sheet("Сверка")
-    lay = write_reads(ws_reads, columns, rows, expected_last=len(expected) + 1)
-    write_expected(ws_exp, expected, lay)
-    write_summary(ws_sum, [p.name for p in scan_paths], expected, lay, foreign)
-    _apply_font(wb)
-    if out.exists():
-        raise ReportError(f"{out} уже есть — не перезаписываю")
-    wb.save(out)
-
-    found = exp_keys & seen
+    syms = sorted({k[1] for k in exp_keys})
     by_sym = {
-        sym: (
-            sum(1 for k in exp_keys if k[1] == sym),
-            sum(1 for k in found if k[1] == sym),
-        )
-        for sym in sorted({k[1] for k in exp_keys})
+        s: (sum(k[1] == s for k in exp_keys), sum(k[1] == s for k in found_keys)) for s in syms
     }
-    return {
-        "expected": len(exp_keys),
-        "found": len(found),
-        "by_symbology": by_sym,
-        "missing": sorted(exp_keys - seen),
-        "foreign": foreign,
-        "rows": len(rows),
-    }
+    shelves: dict[tuple[int, str], list[Key]] = {}
+    for r in expected:
+        if r["shelf"]:
+            shelves.setdefault((int(r["shelf"]), r["shelf_height_m"]), []).append(
+                (r["value"], r["symbology"])
+            )
+
+    times = sorted(r.fields["time_utc"] for r in rows if r.fields["time_utc"])
+    md: list[str] = [
+        "# Инвентаризация: сверка прохода",
+        "",
+        f"- Файлы прохода: {', '.join(p.name for p in scan_paths)}",
+        f"- Период: {times[0]} — {times[-1]}" if times else "- Период: чтений нет",
+        f"- Строк чтений: {len(rows)}; сверка по: {', '.join(sorted(purposes))}",
+        "",
+        f"**Найдено {len(found_keys)} из {len(exp_keys)} ({_share(len(found_keys), len(exp_keys))}) — "
+        f"{verdict}** (критерий успеха ≥{SUCCESS_SHARE:.0%}, real/BARCODE_FIELD.md).",
+        "",
+        "## По типу",
+        "",
+        _table(
+            ["Тип", "Ожидалось", "Найдено", "Доля"],
+            [[s, e, f, _share(f, e)] for s, (e, f) in by_sym.items()]
+            + [["**Всего**", len(exp_keys), len(found_keys), _share(len(found_keys), len(exp_keys))]],
+            right={1, 2, 3},
+        ),
+    ]
+    if shelves:
+        shelf_rows = []
+        for (shelf, height), keys in sorted(shelves.items()):
+            f = sum(k in found_keys for k in keys)
+            shelf_rows.append([shelf, height, len(keys), f, _share(f, len(keys))])
+        md += ["", "## По полкам", "", _table(
+            ["Полка", "Высота, м", "Ожидалось", "Найдено", "Доля"], shelf_rows, right={0, 1, 2, 3, 4}
+        )]
+
+    check_rows = []
+    for r in expected:
+        res = seen.get((r["value"], r["symbology"]))
+        check_rows.append([
+            r["value"], r["symbology"], r["shelf"] or "—", r["shelf_height_m"] or "—",
+            r["position"] or "—", r["size"], "да" if res else "**нет**",
+            res.reads if res else 0, res.first_time if res else "", res.frame if res else "",
+        ])
+    md += ["", "## Сверка", "", _table(
+        ["Код", "Тип", "Полка", "Высота, м", "Позиция", "Размер", "Найден", "Кадров",
+         "Первое чтение (UTC)", "Кадр-доказательство"],
+        check_rows, right={2, 3, 4, 7},
+    )]
+
+    md += ["", "## Не найдены", ""]
+    md += [f"- {v} {s}" for v, s in missing] or ["Все ожидаемые коды найдены."]
+
+    md += ["", "## Чужие коды", "", "Прочитаны, но их нет в сверке (другая колонка, лесенка, мусор).", ""]
+    if foreign:
+        valid_of = {r.key: r.fields["valid"] for r in rows}
+        md.append(_table(
+            ["Код", "Тип", "valid", "Кадров"],
+            [[v, s, valid_of.get((v, s), ""), seen[(v, s)].reads] for v, s in foreign],
+            right={3},
+        ))
+    else:
+        md.append("Нет.")
+
+    md += ["", "## Все чтения", ""]
+    if rows:
+        md.append(_table(
+            ["Файл", *READ_COLUMNS],
+            [[r.file, *(r.fields.get(c, "") for c in READ_COLUMNS)] for r in rows],
+            right={4},
+        ))
+    else:
+        md.append("Чтений нет.")
+    md.append("")
+
+    return Report(
+        markdown="\n".join(md),
+        expected=len(exp_keys),
+        found=len(found_keys),
+        by_symbology=by_sym,
+        missing=missing,
+        foreign=foreign,
+        rows=len(rows),
+    )
 
 
 def _default_out(first_csv: Path) -> Path:
     m = re.match(r"scan_(\d{8}_\d{6}(?:_\d+)?)\.csv$", first_csv.name)
     stamp = m.group(1) if m else first_csv.stem
-    return first_csv.with_name(f"inventory_{stamp}.xlsx")
+    return first_csv.with_name(f"inventory_{stamp}.md")
 
 
 def _expand(patterns: list[str]) -> list[Path]:
@@ -367,26 +264,29 @@ def main(argv: list[str] | None = None) -> int:
         choices=("shelf", "ladder"),
         help="какие коды сверять (по умолчанию shelf; лесенка Э0.4 — ladder)",
     )
-    ap.add_argument("--out", type=Path, help="куда писать .xlsx (по умолчанию рядом с CSV)")
+    ap.add_argument("--out", type=Path, help="куда писать .md (по умолчанию рядом с CSV)")
     args = ap.parse_args(argv)
     try:
         scans = _expand(args.scans)
         if not scans:
             raise ReportError("нет CSV прохода (только perf?)")
         out = args.out or _default_out(scans[0])
-        res = build_report(scans, args.expected, set(args.purpose or ["shelf"]), out)
+        if out.exists():
+            raise ReportError(f"{out} уже есть — не перезаписываю")
+        rep = build_report(scans, args.expected, set(args.purpose or ["shelf"]))
+        out.write_text(rep.markdown, encoding="utf-8")
     except ReportError as e:
         print(f"ошибка: {e}", file=sys.stderr)
         return 1
-    share = res["found"] / res["expected"]
+    share = rep.found / rep.expected
     print(f"Отчёт: {out}")
-    print(f"Строк чтений: {res['rows']}. Найдено {res['found']} из {res['expected']} ({share:.0%}).")
-    for sym, (exp, fnd) in res["by_symbology"].items():
+    print(f"Строк чтений: {rep.rows}. Найдено {rep.found} из {rep.expected} ({share:.0%}).")
+    for sym, (exp, fnd) in rep.by_symbology.items():
         print(f"  {sym}: {fnd} из {exp} ({fnd / exp:.0%})")
-    if res["missing"]:
-        print("Не найдены: " + ", ".join(f"{v} {s}" for v, s in res["missing"]))
-    if res["foreign"]:
-        print("Чужие коды: " + ", ".join(f"{v} {s}" for v, s in res["foreign"]))
+    if rep.missing:
+        print("Не найдены: " + ", ".join(f"{v} {s}" for v, s in rep.missing))
+    if rep.foreign:
+        print("Чужие коды: " + ", ".join(f"{v} {s}" for v, s in rep.foreign))
     verdict = "цель достигнута" if share >= SUCCESS_SHARE else "ниже цели"
     print(f"Критерий ≥{SUCCESS_SHARE:.0%}: {verdict}.")
     return 0
