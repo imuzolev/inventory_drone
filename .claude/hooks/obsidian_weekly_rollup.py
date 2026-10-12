@@ -16,8 +16,8 @@ try:
 except Exception:
     pass
 
-VAULT = "C:/CORTEXIS/Drone_new_method/docs/knowledge"
-REPO = "C:/CORTEXIS/Drone_new_method"
+VAULT = "C:/CORTEXIS/inventory_drone/docs/knowledge"
+REPO = "C:/CORTEXIS/inventory_drone"
 WEEKLY_DIR = os.path.join(VAULT, "Weekly")
 
 

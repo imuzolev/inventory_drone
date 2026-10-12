@@ -148,13 +148,13 @@ bool UnrealLidarSensor::getPointCloud(const msr::airlib::Pose& lidar_pose, const
 
 	// shoot lasers
 	//
-	// VENDORED PATCH (Drone_new_method, 05.07.26): FGCScopeGuard на время
-	// скана. LineTrace + резолв FHitResult бегут в ParallelFor-воркерах;
-	// если посреди скана стартует GC (factory.umap стримит World Partition
-	// ячейки на лету), StaticFindObjectFast падает с fatal "Illegal call ...
-	// while garbage collecting" (репро: crash в GetObstacleAdv ->
-	// AirBlueprintLib.cpp:920). Guard задерживает GC на миллисекунды скана.
-	FGCScopeGuard gc_guard;
+	// VENDORED PATCH (Drone_new_method, 05.07.26, ревизия 07.07.26):
+	// FGCScopeGuard против fatal "Illegal call ... while garbage collecting"
+	// (GC во время LineTrace/FHitResult-резолва в ParallelFor). Был один guard
+	// на весь скан — но тик в factory делает ~720 колонок и держит guard
+	// дольше периода скана → GC голодает вечно → game thread виснет
+	// (Responding=False, RPC мёртв). Теперь guard берётся ПО-КОЛОНОЧНО
+	// (32 трейса) внутри цикла — GC проскакивает между колонками.
 	for (uint32 i = 1; i <= points_to_scan_with_one_laser; ++i)
 	{
 		if (current_horizontal_angle_index_ == horizontal_angles_.Num() - 1) {
@@ -195,6 +195,7 @@ bool UnrealLidarSensor::getPointCloud(const msr::airlib::Pose& lidar_pose, const
 			continue;
 		}
 
+		FGCScopeGuard gc_guard_column; // см. VENDORED PATCH выше
 		ParallelFor(number_of_lasers, [&](uint32 laser) {
 			float vertical_angle = laser_angles_[laser];
 			uint32 current_point_index = number_of_lasers * current_horizontal_angle_index_ + laser;

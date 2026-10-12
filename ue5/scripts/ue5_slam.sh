@@ -71,4 +71,8 @@ echo "[ue5_slam] RMW=$RMW_IMPLEMENTATION (default profile)"
 echo "[ue5_slam] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "[ue5_slam] launching $LAUNCH_PY"
 
-exec ros2 launch "$LAUNCH_PY"
+# NAT-режим WSL (07.07.26): UE RPC на Windows-хосте доступен по IP шлюза
+# default route, не по 127.0.0.1 (mirrored отключён — его loopback-UDP
+# ломался под VPN TUN; см. ue5/nodes/servo_udp2tcp.py).
+WIN_HOST_IP="$(ip route show default | awk '{print $3}')"
+exec ros2 launch "$LAUNCH_PY" "host_ip:=${WIN_HOST_IP}"

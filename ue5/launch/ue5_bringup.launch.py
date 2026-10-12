@@ -100,6 +100,12 @@ def generate_launch_description() -> LaunchDescription:
         executable="airsim_node",
         name="airsim_node",
         output="screen",
+        # Свежезагруженный UE (особенно после ребилда плагина — шейдеры,
+        # World Partition) минутами держит game thread занятым: первые RPC
+        # (simGetCameraInfo) ловят 60s-timeout и нода умирает (rpc::timeout →
+        # abort). Respawn самолечится: после прогрева UE рестарт проходит.
+        respawn=True,
+        respawn_delay=5.0,
         parameters=[{
             "host_ip": host_ip,
             "host_port": host_port,

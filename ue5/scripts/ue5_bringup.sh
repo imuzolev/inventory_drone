@@ -79,5 +79,8 @@ echo "[ue5_bringup] RMW=$RMW_IMPLEMENTATION (default profile)"
 echo "[ue5_bringup] ROS_DOMAIN_ID=$ROS_DOMAIN_ID"
 echo "[ue5_bringup] publish_map_odom_identity=$PUBLISH_MAP_ODOM"
 
+# NAT-режим WSL (07.07.26): UE RPC на Windows-хосте = IP шлюза default route.
+WIN_HOST_IP="$(ip route show default | awk '{print $3}')"
 exec ros2 launch "$LAUNCH_PY" \
-    publish_map_odom_identity:="$PUBLISH_MAP_ODOM"
+    publish_map_odom_identity:="$PUBLISH_MAP_ODOM" \
+    host_ip:="${WIN_HOST_IP}"

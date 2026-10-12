@@ -18,7 +18,7 @@ try:
 except Exception:
     pass
 
-VAULT = "C:/CORTEXIS/Drone_new_method/docs/knowledge"
+VAULT = "C:/CORTEXIS/inventory_drone/docs/knowledge"
 DAILY_DIR = os.path.join(VAULT, "Daily")
 
 FRONTMATTER_TEMPLATE = """---

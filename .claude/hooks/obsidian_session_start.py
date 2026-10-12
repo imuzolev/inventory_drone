@@ -21,7 +21,7 @@ try:
 except Exception:
     pass
 
-VAULT = "C:/CORTEXIS/Drone_new_method/docs/knowledge"
+VAULT = "C:/CORTEXIS/inventory_drone/docs/knowledge"
 DAILY_N = 2
 DECISIONS_N = 3
 MAX_CHARS = 8000  # avoid overwhelming context

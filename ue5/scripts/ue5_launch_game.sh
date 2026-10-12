@@ -56,6 +56,42 @@ if [ ! -f "${SETTINGS}" ]; then echo "ERR: settings.json not found at ${SETTINGS
 "$PS" -NoProfile -Command "Get-Process | Where-Object { \$_.Name -match 'UnrealEditor|BlocksEditor|UnrealTraceServer' } | Stop-Process -Force -ErrorAction SilentlyContinue" >/dev/null 2>&1 || true
 sleep 2
 
+# === NAT-сеть WSL (07.07.26; mirrored отключён — loopback-UDP ломался под VPN TUN) ===
+# 1) Сенсорный путь Win→WSL идёт прямым UDP на ТЕКУЩИЙ IP WSL (динамический
+#    на каждый boot VM) — патчим UdpIp в settings.json перед стартом UE.
+if [ -n "${WSL_DISTRO_NAME:-}" ] || grep -qi microsoft /proc/version 2>/dev/null; then
+    WSL_IP="$(hostname -I | awk '{print $1}')"
+    PYRUN() { python3 "$@"; }
+else
+    WSL_IP="$(wsl.exe -d Ubuntu-22.04 -u imuzolev -- hostname -I 2>/dev/null | tr -d '\r' | awk '{print $1}')"
+    PYRUN() { py -3 "$@"; }
+fi
+if [ -n "${WSL_IP}" ]; then
+    PYRUN - "${SETTINGS}" "${WSL_IP}" <<'PYEOF'
+import io, re, sys
+p, ip = sys.argv[1], sys.argv[2]
+src = io.open(p, encoding="utf-8").read()
+new = re.sub(r'("UdpIp":\s*")[^"]*(")', r'\g<1>' + ip + r'\g<2>', src)
+if new != src:
+    io.open(p, "w", encoding="utf-8", newline="\n").write(new)
+    print(f"[launcher] settings.json UdpIp -> {ip}")
+else:
+    print(f"[launcher] settings.json UdpIp уже {ip}")
+PYEOF
+else
+    echo "[launcher] WARN: WSL IP не определён — UdpIp в settings.json не патчен" >&2
+fi
+
+# 2) Servo-путь WSL→Win дропается VPN — Windows-половина UDP↔TCP релея
+#    (пара к ue5/nodes/servo_udp2tcp.py, который стартует ue5_arducopter_sitl.sh).
+"$PS" -NoProfile -Command "
+    Get-CimInstance Win32_Process -Filter \"Name like '%python%'\" -ErrorAction SilentlyContinue |
+        Where-Object { \$_.CommandLine -match 'servo_tcp2udp\.py' } |
+        ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Process -WindowStyle Hidden py -ArgumentList '-3', 'C:\CORTEXIS\Drone_new_method\ue5\scripts\servo_tcp2udp.py'
+" >/dev/null 2>&1 || true
+echo "[launcher] servo_tcp2udp.py (Windows-половина релея) запущен"
+
 echo "[launcher] starting UE -game  map=${MAP}  settings=${SETTINGS_WIN}  log=${LOG}"
 # -game                 : standalone game mode (no Editor UI)
 # -settings=<path>      : force AirSim settings path (Cosys-AirSim: SimHUD::getSettingsTextFromCommandLine)

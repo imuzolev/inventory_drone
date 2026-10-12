@@ -55,6 +55,7 @@ SCAN_LEVEL_FILTER = os.path.join(PROJECT_ROOT, "scripts", "scan_level_filter.py"
 SCAN_ALT_GATE = os.path.join(PROJECT_ROOT, "ue5", "nodes", "scan_altitude_gate.py")
 SLAM_CONFIG = os.path.join(PROJECT_ROOT, "config", "slam_toolbox_online_async.yaml")
 WALL_CLOCK_PUB = os.path.join(PROJECT_ROOT, "ue5", "nodes", "wall_clock_publisher.py")
+VIZ_PUSHER = os.path.join(PROJECT_ROOT, "ue5", "nodes", "viz_pusher.py")
 
 
 def generate_launch_description() -> LaunchDescription:
@@ -141,17 +142,27 @@ def generate_launch_description() -> LaunchDescription:
         output="screen",
     )
 
+    # Бортовой TCP-пушер визуализации (S6): камеры/карта/скан/статус →
+    # ue5_viewer.py на Windows (одно окно 2×2). Без подключённого viewer'а
+    # просто слушает 0.0.0.0:9017 — безвреден.
+    viz_pusher = ExecuteProcess(
+        cmd=["python3", VIZ_PUSHER],
+        name="viz_pusher",
+        output="screen",
+    )
+
     return LaunchDescription([
         host_ip_arg,
         host_port_arg,
         img_rate_arg,
         lidar_rate_arg,
         ctrl_rate_arg,
-        LogInfo(msg="=== UE5 SLAM stack: wall-clock + bringup + pc2_to_scan + scan_filter + alt_gate + slam_toolbox ==="),
+        LogInfo(msg="=== UE5 SLAM stack: wall-clock + bringup + pc2_to_scan + scan_filter + alt_gate + slam_toolbox + viz_pusher ==="),
         wall_clock,
         bringup,
         pc2_to_scan,
         scan_level_filter,
         scan_alt_gate,
         slam_toolbox,
+        viz_pusher,
     ])

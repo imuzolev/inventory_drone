@@ -16,8 +16,8 @@ import os
 import subprocess
 import sys
 
-VAULT = "C:/CORTEXIS/Drone_new_method/docs/knowledge"
-REPO = "C:/CORTEXIS/Drone_new_method"
+VAULT = "C:/CORTEXIS/inventory_drone/docs/knowledge"
+REPO = "C:/CORTEXIS/inventory_drone"
 
 
 def _today_commits() -> list[str]:

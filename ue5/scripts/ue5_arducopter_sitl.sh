@@ -87,7 +87,18 @@ echo "[sitl] AirSim link: control udp:${SIM_PORT_CONTROL} → AirSim, sensors ud
 SITL_PID=$!
 
 echo "${SITL_PID}" > "${WORKDIR}/arducopter.pid"
-trap 'kill "${SITL_PID}" 2>/dev/null || true; rm -f "${WORKDIR}/arducopter.pid"' EXIT INT TERM
+
+# Servo-релей (07.07.26, NAT + VPN): WSL→Win UDP дропается WFP-фильтрами
+# VPN TUN — servo-пакеты к AirSim гоним UDP→TCP→UDP. WSL-половина ловит
+# локальные 127.0.0.1:${SIM_PORT_CONTROL} и дозванивается Windows-половине
+# (servo_tcp2udp.py, стартует ue5_launch_game.sh). Сенсоры Win→WSL идут
+# прямым UDP (это направление живо).
+python3 "${PROJECT_ROOT}/ue5/nodes/servo_udp2tcp.py" \
+    --udp-port "${SIM_PORT_CONTROL}" \
+    > "${WORKDIR}/servo_relay_wsl.log" 2>&1 &
+RELAY_PID=$!
+
+trap 'kill "${SITL_PID}" "${RELAY_PID}" 2>/dev/null || true; rm -f "${WORKDIR}/arducopter.pid"' EXIT INT TERM
 
 # Разблокировка serial0-accept: сим-цикл SITL стартует только после первого
 # TCP-клиента. Касание сокета (~2 с) запускает цикл; после дисконнекта цикл

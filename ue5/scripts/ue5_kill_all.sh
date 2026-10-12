@@ -38,8 +38,8 @@ kill_windows() {
         Get-Process | Where-Object { \$_.Name -match 'UnrealEditor|BlocksEditor|Blocks-Win64|UnrealTraceServer|CrashReportClient' } |
             ForEach-Object { Write-Host \"[win] killing \$(\$_.Name) pid=\$(\$_.Id)\"; Stop-Process -Id \$_.Id -Force -ErrorAction SilentlyContinue }
         Get-CimInstance Win32_Process -Filter \"Name like '%python%'\" -ErrorAction SilentlyContinue |
-            Where-Object { \$_.CommandLine -match 'ue5_viewer\.py' } |
-            ForEach-Object { Write-Host \"[win] killing viewer pid=\$(\$_.ProcessId)\"; Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Where-Object { \$_.CommandLine -match 'ue5_viewer\.py|servo_tcp2udp\.py' } |
+            ForEach-Object { Write-Host \"[win] killing \$(\$_.ProcessId) (viewer/relay)\"; Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }
     " 2>&1 | tr -d '\r' || true
 }
 
@@ -61,6 +61,7 @@ WSL_PATTERNS=(
     'arducopter.*--instance *1'
     'mavproxy.*5770'
     'mavproxy.*14560'
+    'servo_udp2tcp'
     # ROS-ноды UE5-стека
     'airsim_node'
     'ue5_frame_adapter.py'

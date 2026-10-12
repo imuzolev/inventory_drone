@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "py -3 C:/CORTEXIS/Drone_new_method/.claude/hooks/obsidian_session_start.py"
+            "command": "py -3 C:/CORTEXIS/inventory_drone/.claude/hooks/obsidian_session_start.py"
           }
         ]
       }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "py -3 C:/CORTEXIS/Drone_new_method/.claude/hooks/obsidian_stop.py"
+            "command": "py -3 C:/CORTEXIS/inventory_drone/.claude/hooks/obsidian_stop.py"
           }
         ]
       }

@@ -68,16 +68,19 @@ source "${PROJECT_ROOT}/install/setup.bash" 2>/dev/null || true
 set -u
 
 # === 1. Pre-flight checks =====================================================
+# NAT-режим (07.07.26): Windows-хост из WSL — это IP шлюза default route.
+WIN_HOST_IP="$(ip route show default 2>/dev/null | awk '{print $3}')"
+WIN_HOST_IP="${WIN_HOST_IP:-127.0.0.1}"
+
 check_ue() {
-    # UE AirSim API on Windows side, reachable through mirrored loopback
-    # from WSL. Use python3 instead of nc — nc behaviour varies across WSL
-    # distros, while python3 is always available.
-    python3 - <<'PY' 2>/dev/null
+    # UE AirSim API on Windows side (NAT: gw IP). Use python3 instead of nc —
+    # nc behaviour varies across WSL distros, python3 always available.
+    python3 - "${WIN_HOST_IP}" <<'PY' 2>/dev/null
 import socket, sys
 s = socket.socket()
 s.settimeout(1.0)
 try:
-    s.connect(("127.0.0.1", 41451))
+    s.connect((sys.argv[1], 41451))
     s.close()
     sys.exit(0)
 except Exception:
