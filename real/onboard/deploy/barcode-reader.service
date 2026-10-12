@@ -1,0 +1,23 @@
+# Читалка штрихкодов (Э0.3). Лежит в репо как образец; на борту НЕ включать (enable) —
+# запуск вручную на время замеров. Камера /dev/video1 монопольная: одновременно со
+# sling-handoff работать не может (real/HARDWARE.md §5), отсюда Conflicts=.
+# Останавливать sling-handoff — только при обесточенном полётнике / снятых винтах.
+[Unit]
+Description=inventory_drone barcode reader (E0.3)
+Conflicts=sling-handoff.service
+After=local-fs.target
+
+[Service]
+Type=simple
+User=orangepi
+WorkingDirectory=/home/orangepi/barcode/onboard
+ExecStart=/home/orangepi/barcode/.venv/bin/python barcode_reader.py --config barcode_reader.yaml
+KillSignal=SIGTERM
+# Закрытие: поток камеры (camera.close_timeout_s) + очередь кадров (log.close_timeout_s) + fsync.
+TimeoutStopSec=30
+# Для ручных замеров перезапуск не нужен: без камеры читалка выходит с кодом 1 и причиной
+# в scan_*.log и meta — пусть это будет видно, а не прячется за перезапусками.
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

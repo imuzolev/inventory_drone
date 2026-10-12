@@ -1,0 +1,11 @@
+# Читалка работает на Orange Pi: Ubuntu Jammy, Python 3.10 — не предлагать синтаксис 3.11+.
+target-version = "py310"
+line-length = 110
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "PLW", "RUF"]
+# Комментарии и строки по-русски: «похожие» кириллические буквы и знак × — не ошибка.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[lint.isort]
+known-first-party = ["barcode_reader", "decode", "frame_source", "perf", "reader_config", "scan_log", "synth"]
