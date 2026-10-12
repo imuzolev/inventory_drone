@@ -1,14 +1,14 @@
 # inventory_drone — CLAUDE.md
 
 > Репозиторий: `github.com/imuzolev/inventory_drone` (до 12.10.2026 — `Drone_new_method`).
-> Локальная папка пока прежняя: `C:\CORTEXIS\Drone_new_method`.
+> Локальная папка: `C:\CORTEXIS\inventory_drone` (до 12.10.2026 — `Drone_new_method`).
 
 > **С 12.10.2026 симуляции не используются — всё на реальном железе.** Текущая работа:
 > `ACTIVE_TASK.md` → `real/BARCODE_FIELD.md`, `real/HARDWARE.md`. Всё ниже про Gazebo,
 > PX4 SITL и ROS-стек — архив, для новых задач не применять.
 
 Автономный дрон для инвентаризации склада. Gazebo Harmonic + PX4 SITL + ROS 2 Humble + CycloneDDS.
-WSL2 Ubuntu 22.04. Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_new_method`.
+WSL2 Ubuntu 22.04. Корень проекта в WSL: `/mnt/c/CORTEXIS/inventory_drone`.
 
 **MVP-цель (Phase 0 — НОВАЯ):** дрон исследует неизвестное пространство, строит 2D карту, пользователь указывает точку — дрон туда летит.
 **Текущий статус:** реализация плана EXPLORE → MAP → NAVIGATE. Подробный план: `PLAN_EXPLORE_AND_NAV.md`

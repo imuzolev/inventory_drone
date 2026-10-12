@@ -49,7 +49,7 @@
 
 ```bash
 # В WSL: перейти в корень проекта
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 
 # Терминал 1: симуляция (PX4 + Gazebo + DDS + ros_gz_bridge)
 bash scripts/launch_sim.sh

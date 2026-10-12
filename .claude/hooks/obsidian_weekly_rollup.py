@@ -16,8 +16,9 @@ try:
 except Exception:
     pass
 
-VAULT = "C:/CORTEXIS/Drone_new_method/docs/knowledge"
-REPO = "C:/CORTEXIS/Drone_new_method"
+# Корень репо = на два уровня выше .claude/hooks — не зависит от имени папки.
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+VAULT = os.path.join(REPO, "docs", "knowledge")
 WEEKLY_DIR = os.path.join(VAULT, "Weekly")
 
 
