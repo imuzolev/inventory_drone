@@ -1,7 +1,8 @@
 # Зависимости читалки на борту: Orange Pi 4A, Ubuntu Jammy arm64, Python 3.10.
 # Ставить в отдельный venv /home/orangepi/barcode/.venv — SLING-овский perehvat/.venv не трогать.
 # Версии закреплены; на ноутбуке проверено с zxing-cpp 3.1.1 / opencv 4.10 / PyYAML 6.0.3.
-# Наличие колёс aarch64 для Python 3.10 проверить при первой установке (pip download --only-binary).
+# Колёса aarch64/cp310 есть у всех (12.10, pip download). Хеши — deploy/wheels.lock: после
+# правки версий — py -3 deploy/deploy.py lock. Ставит на борт deploy/deploy.py (офлайн).
 zxing-cpp==3.1.1
 opencv-python-headless==4.10.0.84
 numpy==2.2.6          # 2.3+ не поддерживает Python 3.10

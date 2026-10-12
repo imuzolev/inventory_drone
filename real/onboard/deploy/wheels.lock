@@ -1,0 +1,16 @@
+# Колёса читалки строго по хешам (pip --require-hashes). Не править руками —
+# deploy.py lock. Хеши: борт (wheels.platforms) + проверка в WSL (wheels.test_platforms).
+numpy==2.2.6 \
+    --hash=sha256:efd28d4e9cd7d7a8d39074a4d44c63eda73401580c5c76acda2ce969e0a38e83 \
+    --hash=sha256:fc7b73d02efb0e18c000e9ad8b83480dfcd5dfd11065997ed4c6747470ae8915
+opencv-python-headless==4.10.0.84 \
+    --hash=sha256:377d08a7e48a1405b5e84afcbe4798464ce7ee17081c1c23619c8b398ff18295 \
+    --hash=sha256:46071015ff9ab40fccd8a163da0ee14ce9846349f06c6c8c0f2870856ffa45db
+pip==26.2.1 \
+    --hash=sha256:71138adf1f4ca900cdb7d289c21b7494329f2332b6d85f0e1c42108c0384ed3e
+pyyaml==6.0.3 \
+    --hash=sha256:9c7708761fccb9397fe64bbc0395abcae8c4bf7b0eac081e12b809bf47700d0b \
+    --hash=sha256:b30236e45cf30d2b8e7b3e85881719e98507abed1011bf463a8fa23e9c3e98a8
+zxing-cpp==3.1.1 \
+    --hash=sha256:b79715e333e86d1e859bf9ea8bbd4f1974fb7459b67a672d0b1a9f415997a469 \
+    --hash=sha256:d3841a4657ea74c1d70bf0943e11a9a413a1ff4424203f5d98d06b864fb1889d

@@ -39,6 +39,8 @@
 | `barcode_reader.yaml` | `camera` (путь `/dev/v4l/by-id/…`, 1920×1080 MJPG, `v4l2_controls`), `rotate.deg: 180`, `decode`, `log` (`/home/orangepi/barcode_logs`), `perf`, `timing.cam_lag_s: 0.32` |
 | `requirements-onboard.txt` | закреплённые `zxing-cpp`, `opencv-python-headless`, `numpy`, `pyyaml` |
 | `deploy/barcode-reader.service` | в репо, на борту **не включать**; `Conflicts=sling-handoff.service` |
+| `deploy/deploy.py` (+ `deploy.yaml`, `wheels.lock`) | ноутбук: `pack` — пакет из коммита (блобы git, LF) + колёса под борт по хешам + пробные кадры; `check` — осмотр борта, только чтение (`probe_onboard.sh`); `push` — scp и установка |
+| `deploy/install_onboard.sh` | борт: SHA256SUMS → новый venv `.venv.new` офлайн → пробный прогон нового кода (`smoke_check.py`) → только потом подмена `onboard/` + `.venv/` (прежние — `*.prev`). Только в `$HOME`, не в `perehvat/`; sling-handoff, камеру, службу не трогает |
 | `tests/` | см. ниже |
 
 `alt_rel_m` — пусто (полётника нет); в хвост CSV добавляются `t_unix`, `orientation_deg`, чтобы
@@ -71,8 +73,18 @@ Python 3.10 с версиями из `requirements-onboard.txt` (как на б�
    явный `try_rotate`, служба без автоперезапуска.
 6. Ноутбук вживую: веб-камера с `--rotate-deg 0` или видео с телефона; лист в руке.
 7. ✅ До коммита: `silent-failure-hunter`, затем `python-reviewer`.
-8. Перед заливкой на Pi: `security-reviewer`. Отдельный venv `/home/orangepi/barcode/`,
-   SLING-овский `/home/orangepi/perehvat/.venv` не трогать.
+8. ✅ 12.10 заливка без Pi: `deploy/deploy.py` (ревью ECC `security-reviewer`, `silent-failure-hunter`,
+   `python-reviewer` — исправлено: защита папки SLING до ssh, venv подменяется вместе с кодом после
+   пробного прогона, колёса по хешам, проверка путей tar). Установка проверена в WSL Ubuntu 22.04
+   (`tests/test_install_onboard.py`, `BARCODE_IT=1`). На Pi:
+   ```
+   py -3 real/onboard/deploy/deploy.py check
+   py -3 real/onboard/deploy/deploy.py pack
+   py -3 real/onboard/deploy/deploy.py push real/onboard/deploy/out/onboard_<sha>_<stamp>.tar
+   ```
+   VPN на ноутбуке (happ-tun) забирает локальную сеть — ssh идёт с `-b board.bind_address`
+   (`deploy.yaml`, сейчас 192.168.0.17). Ключа SSH для Pi на ноутбуке нет — пароль вводит
+   пользователь в своём терминале. Пробный прогон печатает мс декода 1080p на A55.
 9. Pi: `systemctl is-active sling-handoff`, `fuser /dev/video1`, `v4l2-ctl --list-formats-ext`;
    остановка `sling-handoff` — только при обесточенном полётнике/снятых винтах, предупредить
    пользователя; 10 мин с листом в руке; затем вернуть `sling-handoff` и проверить.

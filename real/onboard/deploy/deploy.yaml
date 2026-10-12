@@ -1,0 +1,34 @@
+# Заливка читалки на Orange Pi (deploy.py). Пароля здесь нет и не будет: вход по ключу,
+# либо пароль вводит пользователь сам в своём терминале.
+
+board:
+  host: 192.168.0.198          # real/HARDWARE.md §1
+  user: orangepi
+  # Адрес ноутбука в сети борта для ssh -b. VPN-туннель на ноутбуке (happ-tun) забирает и
+  # локальную сеть: без привязки ping/ssh «проходят» к плате, которой нет. Адрес сменился —
+  # ssh упадёт с «Cannot assign requested address»: поправить здесь или --bind. "" — без привязки.
+  bind_address: 192.168.0.17
+  connect_timeout_s: 10
+
+remote:
+  root: /home/orangepi/barcode       # onboard/, .venv/, bundle/ — SLING-овский perehvat/ не трогаем
+  log_dir: /home/orangepi/barcode_logs
+
+wheels:
+  # Колёса скачиваются на ноутбуке под борт: на поле у Pi нет интернета. Ubuntu Jammy arm64,
+  # glibc 2.35, Python 3.10 — проверено 12.10: все пять колёс есть. Хеши — wheels.lock
+  # (deploy.py lock), версии — requirements-onboard.txt; pip закреплён здесь.
+  python_version: "3.10"
+  abi: cp310
+  pip_version: "26.2.1"
+  platforms: [manylinux2014_aarch64, manylinux_2_17_aarch64, manylinux_2_28_aarch64, manylinux_2_34_aarch64]
+  # Только для проверки установки в WSL Ubuntu 22.04 (pack --test-platforms), не для борта.
+  test_platforms: [manylinux2014_x86_64, manylinux_2_17_x86_64, manylinux_2_28_x86_64]
+
+smoke:
+  # Пробные кадры в пакете (tests/synth.py): после установки читалка прогоняется по ним на
+  # борту — так видно, что zxing-cpp/opencv на arm64 живы, и сколько мс декод 1080p на A55.
+  sizes: [qr_120mm, c128_2.5mm]
+  distance_m: 1.0
+  roll_deg: 180
+  repeats: 5                   # кадров каждого кода — чтобы мс декода были не по одному кадру
