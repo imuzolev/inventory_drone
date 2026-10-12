@@ -1,4 +1,4 @@
-# Copyright 2024 Drone New Method Project
+# Copyright 2024 Inventory Drone Project
 # SPDX-License-Identifier: Apache-2.0
 
 """SlotKPI dataclass and CSV writer (Section 7 of CONTEXT.md)."""
@@ -32,7 +32,7 @@ _FIELDS = [f.name for f in SlotKPI.__dataclass_fields__.values()]
 class SlotKPIWriter:
     """Append-only CSV writer.  Flushes after every row for crash safety."""
 
-    def __init__(self, output_dir: str = "/tmp/Drone_new_method/kpi") -> None:
+    def __init__(self, output_dir: str = "/tmp/inventory_drone/kpi") -> None:
         os.makedirs(output_dir, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self._filepath = os.path.join(output_dir, f"slot_kpi_{stamp}.csv")

@@ -1,4 +1,4 @@
-# Drone New Method — Nav2 Parameters (Phase 0)
+# Inventory Drone — Nav2 Parameters (Phase 0)
 # Used only for transit navigation between aisles, not inside aisles
 
 nav2_config:

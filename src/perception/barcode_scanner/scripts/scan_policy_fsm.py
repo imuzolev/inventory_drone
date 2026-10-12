@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024 Drone New Method Project
+# Copyright 2024 Inventory Drone Project
 # SPDX-License-Identifier: Apache-2.0
 
 """Scan Policy FSM — barcode scanning workflow manager (Section 5.2).
@@ -75,7 +75,7 @@ class ScanPolicyFSM(Node):
             "min_slot_dwell_sec", 1.0).value
         fsm_hz: float = self.declare_parameter("fsm_rate_hz", 10.0).value
         kpi_dir: str = self.declare_parameter(
-            "kpi_output_dir", "/tmp/Drone_new_method/kpi").value
+            "kpi_output_dir", "/tmp/inventory_drone/kpi").value
 
         # ── QoS ─────────────────────────────────────────────────────────
         sensor_qos = QoSProfile(

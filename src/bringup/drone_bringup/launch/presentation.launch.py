@@ -12,7 +12,7 @@ px4-VIO, aruco-детектор, scan-filter.
 
 Usage:
   # T1: bash scripts/start_all_explore.sh simple_room
-  # T2: ros2 launch /mnt/c/CORTEXIS/Drone_new_method/src/bringup/drone_bringup/launch/presentation.launch.py
+  # T2: ros2 launch /mnt/c/CORTEXIS/inventory_drone/src/bringup/drone_bringup/launch/presentation.launch.py
   # T3: ros2 run rviz2 rviz2 -d config/presentation.rviz
 Либо всё разом: bash scripts/present.sh
 """
@@ -40,7 +40,7 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration("use_sim_time")
     set_sim_time = SetParameter(name="use_sim_time", value=use_sim_time)
 
-    project_root = "/mnt/c/CORTEXIS/Drone_new_method"
+    project_root = "/mnt/c/CORTEXIS/inventory_drone"
     project_config = os.path.join(project_root, "config")
 
     slam_config = os.path.join(project_config, "slam_toolbox_online_async.yaml")

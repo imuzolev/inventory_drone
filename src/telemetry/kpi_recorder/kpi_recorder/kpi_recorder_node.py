@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024 Drone New Method Project
+# Copyright 2024 Inventory Drone Project
 # SPDX-License-Identifier: Apache-2.0
 
 """
@@ -76,7 +76,7 @@ class KPIRecorder(Node):
         super().__init__('kpi_recorder_node')
 
         # Parameters
-        self.declare_parameter('output_dir', '/tmp/Drone_new_method/kpi')
+        self.declare_parameter('output_dir', '/tmp/inventory_drone/kpi')
 
         # Mission tracking
         self._mission_id = datetime.now().strftime("%Y%m%d_%H%M%S")

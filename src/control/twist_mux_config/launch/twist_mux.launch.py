@@ -1,4 +1,4 @@
-"""Launch twist_mux with Drone New Method priority configuration."""
+"""Launch twist_mux with Inventory Drone priority configuration."""
 
 import os
 

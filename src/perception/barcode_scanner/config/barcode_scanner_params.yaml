@@ -30,4 +30,4 @@ scan_policy_fsm_node:
 
     # --- runtime ---
     fsm_rate_hz: 10.0
-    kpi_output_dir: "/tmp/Drone_new_method/kpi"
+    kpi_output_dir: "/tmp/inventory_drone/kpi"

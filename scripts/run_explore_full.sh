@@ -3,7 +3,7 @@
 # Usage: bash scripts/run_explore_full.sh [world_name]
 set -eo pipefail
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 PX4_DIR="${HOME}/PX4-Autopilot"
 WORLD="${1:-simple_room}"
 

@@ -55,7 +55,7 @@ def generate_launch_description():
     )
     kpi_output_dir_arg = DeclareLaunchArgument(
         "kpi_output_dir",
-        default_value="/tmp/Drone_new_method/kpi",
+        default_value="/tmp/inventory_drone/kpi",
         description="Directory for mission KPI CSV files",
     )
     launch_fast_lio_arg = DeclareLaunchArgument(

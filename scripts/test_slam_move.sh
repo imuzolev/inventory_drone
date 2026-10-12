@@ -2,7 +2,7 @@
 # Test SLAM by moving drone forward and checking map growth
 set -e
 source /opt/ros/humble/setup.bash
-source /mnt/c/CORTEXIS/Drone_new_method/install/setup.bash
+source /mnt/c/CORTEXIS/inventory_drone/install/setup.bash
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
 echo "=== Before moving ==="

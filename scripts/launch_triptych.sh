@@ -10,7 +10,7 @@
 #   bash scripts/launch_triptych.sh [simple_room|warehouse_phase0]
 set -eo pipefail
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 WORLD="${1:-simple_room}"
 
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp

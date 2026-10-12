@@ -131,7 +131,7 @@ Visualization Manager:
     - Class: drone_icon_rviz_plugin/DroneIconDisplay
       Enabled: true
       Frame: base_link
-      Image Path: /mnt/c/CORTEXIS/Drone_new_method/simulation/models/drone_icon/drone_icon.png
+      Image Path: /mnt/c/CORTEXIS/inventory_drone/simulation/models/drone_icon/drone_icon.png
       Name: Drone Icon
       Size (m): 0.800000011920929
       Value: true

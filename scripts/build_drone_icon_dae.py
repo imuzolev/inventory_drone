@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 
-HERE = Path("/mnt/c/CORTEXIS/Drone_new_method/simulation/models/drone_icon")
+HERE = Path("/mnt/c/CORTEXIS/inventory_drone/simulation/models/drone_icon")
 PNG = HERE / "drone_icon.png"
 OUT = HERE / "drone_icon_embed.dae"
 

@@ -17,8 +17,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='drone_new_method',
-    maintainer_email='dev@drone-new-method.local',
+    maintainer='inventory_drone',
+    maintainer_email='dev@inventory-drone.local',
     description='Handover controller: Nav2 → RackFollower at aisle entry',
     license='Apache-2.0',
     entry_points={

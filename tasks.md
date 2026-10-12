@@ -1,4 +1,4 @@
-# DRONE NEW METHOD — ПЛАН ЗАДАЧ Phase 0 MVP
+# INVENTORY DRONE — ПЛАН ЗАДАЧ Phase 0 MVP
 
 > **Инструкция для AI-агента:**
 > Это мастер-план проекта. Задачи выполняются строго последовательно сверху вниз.
@@ -7,8 +7,8 @@
 > - `[ ]` — ещё не сделаны. Бери **первую незачёркнутую** задачу и выполняй.
 > - После выполнения задачи — отметь `[x]` и зачеркни текст.
 > - Контекст проекта: `CONTEXT.md`. Правила: `.cursor/rules/*.mdc`.
-> - Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_new_method`
-> - Корень проекта в Windows: `c:\CORTEXIS\Drone_new_method`
+> - Корень проекта в WSL: `/mnt/c/CORTEXIS/inventory_drone`
+> - Корень проекта в Windows: `c:\CORTEXIS\inventory_drone`
 > - **Проверка** в конце каждой задачи — обязательный критерий приёмки.
 
 ---
@@ -89,7 +89,7 @@
   - ~~**Проверка:** `ros2 pkg list | grep twist_mux` → twist_mux, twist_mux_msgs~~
   - **Результат:** `twist_mux`, `px4_msgs`/`px4_ros_com` в workspace, Cyclone DDS — можно мультиплексировать `cmd_vel` и общаться с PX4 из ROS 2.
 - ~~**A.7** — Первая сборка workspace~~
-  - ~~`cd /mnt/c/CORTEXIS/Drone_new_method && colcon build --symlink-install`~~
+  - ~~`cd /mnt/c/CORTEXIS/inventory_drone && colcon build --symlink-install`~~
   - ~~Исправить все ошибки компиляции (rack_follower const fix, kpi_recorder **init**.py, config dirs)~~
   - ~~**Проверка:** 12 пакетов собрались за 5 мин 15 сек, 0 ошибок~~
   - **Результат:** Собранный `colcon` workspace с пакетами проекта — исполняемые ноды в `install/`.

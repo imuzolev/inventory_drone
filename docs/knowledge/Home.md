@@ -2,7 +2,7 @@
 tags: [home]
 ---
 
-# Drone New Method — Knowledge Base
+# Inventory Drone — Knowledge Base
 
 > Автономный дрон для инвентаризации склада.
 > Phase 0 MVP: Explore → Map → Navigate

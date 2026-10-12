@@ -1,4 +1,4 @@
-# DRONE NEW METHOD — Промежуточные результаты
+# INVENTORY DRONE — Промежуточные результаты
 
 ---
 
@@ -154,7 +154,7 @@
 
 ### Следующий шаг (в WSL)
 ```bash
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 colcon build --packages-select nav2_config
 source install/setup.bash
 ros2 launch nav2_config nav2.launch.py
@@ -340,7 +340,7 @@ D.2 ✅ — все 8 файлов созданы/заполнены, синта�
    - Размер: 400×300px, ~20KB каждый, чёрный QR на белом фоне, ERROR_CORRECT_H
 3. **Скрипт `scripts/update_sdf_barcodes.py`** — автоматически заменяет 48 белых заглушек в SDF на модели с PBR текстурами.
 4. **SDF обновлён** — `warehouse_phase0.sdf` содержит `<pbr><metal><albedo_map>` для каждого штрихкода.
-   - Пути: абсолютные `/mnt/c/CORTEXIS/Drone_new_method/simulation/models/barcodes/textures/barcode_X_NN_M.png`
+   - Пути: абсолютные `/mnt/c/CORTEXIS/inventory_drone/simulation/models/barcodes/textures/barcode_X_NN_M.png`
 5. **PX4 синхронизирован** — SDF и текстуры скопированы в:
    - `/home/imuzolev/PX4-Autopilot/Tools/simulation/gz/worlds/warehouse_phase0.sdf`
    - `/home/imuzolev/PX4-Autopilot/Tools/simulation/gz/models/barcodes/textures/`
@@ -438,7 +438,7 @@ D.2 ✅ — все 8 файлов созданы/заполнены, синта�
 
 ```bash
 # Терминал 1: запуск симуляции (PX4 + Gazebo + DDS + ros_gz_bridge)
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 bash scripts/launch_sim.sh
 
 # Терминал 2: запуск Loop 2

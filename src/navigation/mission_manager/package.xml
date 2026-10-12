@@ -7,7 +7,7 @@
     BehaviorTree.CPP v4 mission orchestrator for Phase 0 inventory mission.
     BT sequence: TakeOff → TransitToAisle → EnterAisle → ScanAisle → ReturnToDock → Land
   </description>
-  <maintainer email="dev@drone-new-method.local">drone_new_method</maintainer>
+  <maintainer email="dev@inventory-drone.local">inventory_drone</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

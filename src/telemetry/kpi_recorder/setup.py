@@ -14,8 +14,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='drone_new_method',
-    maintainer_email='dev@drone-new-method.local',
+    maintainer='inventory_drone',
+    maintainer_email='dev@inventory-drone.local',
     description='Mission KPI recorder: slot-level and mission-level metrics to CSV',
     license='Apache-2.0',
     entry_points={

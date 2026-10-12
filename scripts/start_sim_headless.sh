@@ -5,7 +5,7 @@ set +e  # don't exit on pkill failures
 # Redirect all output to log file
 exec > "$HOME/sim_headless.log" 2>&1
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 PX4_DIR="$HOME/PX4-Autopilot"
 
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp

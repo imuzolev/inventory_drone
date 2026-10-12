@@ -9,7 +9,7 @@ import numpy as np
 import collada
 from collada import source, geometry, material, scene
 
-HERE = Path("/mnt/c/CORTEXIS/Drone_new_method/install/drone_bringup/share/drone_bringup/drone_icon")
+HERE = Path("/mnt/c/CORTEXIS/inventory_drone/install/drone_bringup/share/drone_bringup/drone_icon")
 OUT = HERE / "drone_icon.dae"
 
 mesh = collada.Collada()

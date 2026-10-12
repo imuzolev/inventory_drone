@@ -1,4 +1,4 @@
-# Drone New Method — Drone Parameters (Phase 0)
+# Inventory Drone — Drone Parameters (Phase 0)
 # All tunable parameters in one place. No magic numbers in code.
 
 rack_follower:

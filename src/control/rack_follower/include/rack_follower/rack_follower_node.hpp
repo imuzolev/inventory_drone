@@ -1,4 +1,4 @@
-// Copyright 2024 Drone New Method Project
+// Copyright 2024 Inventory Drone Project
 // SPDX-License-Identifier: Apache-2.0
 
 #ifndef RACK_FOLLOWER__RACK_FOLLOWER_NODE_HPP_

@@ -4,7 +4,7 @@
   <name>aruco_detector</name>
   <version>0.0.1</version>
   <description>OpenCV ArUco detector for precision landing on the dock marker.</description>
-  <maintainer email="dev@drone-new-method.local">drone_new_method</maintainer>
+  <maintainer email="dev@inventory-drone.local">inventory_drone</maintainer>
   <license>Apache-2.0</license>
 
   <depend>rclpy</depend>

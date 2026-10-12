@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Launch Gazebo Harmonic with the warehouse_phase0 world.
-# Usage from WSL:  bash /mnt/c/CORTEXIS/Drone_new_method/scripts/start_gazebo.sh
-# Usage from Win:  wsl -d Ubuntu-22.04 -u imuzolev -- bash /mnt/c/CORTEXIS/Drone_new_method/scripts/start_gazebo.sh
+# Usage from WSL:  bash /mnt/c/CORTEXIS/inventory_drone/scripts/start_gazebo.sh
+# Usage from Win:  wsl -d Ubuntu-22.04 -u imuzolev -- bash /mnt/c/CORTEXIS/inventory_drone/scripts/start_gazebo.sh
 set -eu
 set -o pipefail 2>/dev/null || true
 
-PROJECT_WSL="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_WSL="/mnt/c/CORTEXIS/inventory_drone"
 WORLD="${PROJECT_WSL}/simulation/worlds/warehouse_phase0.sdf"
 
 export GZ_SIM_RESOURCE_PATH="${PROJECT_WSL}/simulation/models:${HOME}/PX4-Autopilot/Tools/simulation/gz/models:${GZ_SIM_RESOURCE_PATH:-}"

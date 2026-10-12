@@ -1,4 +1,4 @@
-# Drone New Method — slam_toolbox configuration
+# Inventory Drone — slam_toolbox configuration
 # Online async SLAM for 2D mapping from LiDAR
 
 slam_toolbox:

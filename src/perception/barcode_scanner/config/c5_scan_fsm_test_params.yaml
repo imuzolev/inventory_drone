@@ -13,4 +13,4 @@ scan_policy_fsm_node:
     aisle_id: "aisle_c5_test"
     stable_duration_sec: 0.35
     fsm_rate_hz: 20.0
-    kpi_output_dir: "/tmp/Drone_new_method/kpi_c5_test"
+    kpi_output_dir: "/tmp/inventory_drone/kpi_c5_test"

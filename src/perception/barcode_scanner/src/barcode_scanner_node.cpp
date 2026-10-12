@@ -1,4 +1,4 @@
-// Copyright 2024 Drone New Method Project
+// Copyright 2024 Inventory Drone Project
 // SPDX-License-Identifier: Apache-2.0
 
 #include "barcode_scanner/barcode_scanner_node.hpp"

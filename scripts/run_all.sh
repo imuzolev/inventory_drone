@@ -7,7 +7,7 @@
 # Watchdog: if any component dies, the whole stack is torn down.
 set -uo pipefail
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 cd "${PROJECT_ROOT}"
 
 export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp

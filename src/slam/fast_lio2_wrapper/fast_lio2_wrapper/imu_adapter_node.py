@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024 Drone New Method Project
+# Copyright 2024 Inventory Drone Project
 # SPDX-License-Identifier: Apache-2.0
 
 """IMU Adapter Node — converts PX4 SensorCombined (FRD) to sensor_msgs/Imu (FLU).

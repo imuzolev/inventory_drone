@@ -1,4 +1,4 @@
-// Copyright 2026 drone_new_method
+// Copyright 2026 inventory_drone
 // Licensed under Apache-2.0
 
 #ifndef DRONE_ICON_RVIZ_PLUGIN__DRONE_ICON_DISPLAY_HPP_

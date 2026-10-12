@@ -8,7 +8,7 @@
     Global transit from dock (-9.5, 0) to aisle entry (-1, 0)
     using NavFn A* planner + DWB controller on a static PGM map.
   </description>
-  <maintainer email="dev@drone-new-method.local">drone_new_method</maintainer>
+  <maintainer email="dev@inventory-drone.local">inventory_drone</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

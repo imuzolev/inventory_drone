@@ -1960,7 +1960,7 @@ class ExploreMission(OffboardTakeoff):
     def _save_map_and_home(self) -> None:
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
         out_dir = os.path.join(
-            "/mnt/c/CORTEXIS/Drone_new_method/maps", f"explored_{ts}"
+            "/mnt/c/CORTEXIS/inventory_drone/maps", f"explored_{ts}"
         )
         os.makedirs(out_dir, exist_ok=True)
         map_base = os.path.join(out_dir, "map")

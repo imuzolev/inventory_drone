@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 mkdir -p /tmp/test_frames
 rm -f /tmp/test_frames/*.png
 SRC=recordings/triptych_20260408_111517.mp4

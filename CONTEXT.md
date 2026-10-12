@@ -1,9 +1,9 @@
 ---
-description: Полный контекст проекта DRONE NEW METHOD. Архитектура, стек технологий, правила разработки.
+description: Полный контекст проекта INVENTORY DRONE. Архитектура, стек технологий, правила разработки.
 alwaysApply: true
 ---
 
-# DRONE NEW METHOD — ПОЛНЫЙ КОНТЕКСТ ПРОЕКТА
+# INVENTORY DRONE — ПОЛНЫЙ КОНТЕКСТ ПРОЕКТА
 
 > Версия: 2.1 | Платформа: Windows 11 + WSL2 | Фаза: Phase 0 MVP
 
@@ -37,7 +37,7 @@ alwaysApply: true
 - **ОС хоста:** Windows 11, **среда:** WSL2 Ubuntu 22.04
 - **IDE:** Cursor (Windows → Remote WSL)
 - **Симулятор:** Gazebo Harmonic (WSL2, GUI через WSLg)
-- **Корень проекта:** WSL `/mnt/c/CORTEXIS/Drone_new_method`, Windows `c:\CORTEXIS\Drone_new_method`
+- **Корень проекта:** WSL `/mnt/c/CORTEXIS/inventory_drone`, Windows `c:\CORTEXIS\inventory_drone`
 
 Установка окружения выполнена: ROS 2 Humble, Gazebo Harmonic, PX4 SITL, Micro-XRCE-DDS Agent, CycloneDDS.
 
@@ -46,7 +46,7 @@ alwaysApply: true
 ## 2. СТРУКТУРА ПРОЕКТА
 
 ```
-/mnt/c/CORTEXIS/Drone_new_method/
+/mnt/c/CORTEXIS/inventory_drone/
 ├── src/
 │   ├── px4_msgs/                ← GitHub (не редактировать)
 │   ├── px4_ros_com/             ← GitHub (не редактировать)

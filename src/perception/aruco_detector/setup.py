@@ -14,8 +14,8 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    maintainer="drone_new_method",
-    maintainer_email="dev@drone-new-method.local",
+    maintainer="inventory_drone",
+    maintainer_email="dev@inventory-drone.local",
     description="OpenCV ArUco detector for dock marker landing.",
     license="Apache-2.0",
     entry_points={

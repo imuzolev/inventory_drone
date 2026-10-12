@@ -2,7 +2,7 @@
 # After stack is up and TF is ready, run mission while capturing live gz pose
 # samples. The pose log proves the drone physically moved in Gazebo.
 set -uo pipefail
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 
 # Wait for px4 to be ready by polling vehicle_status
 source /opt/ros/humble/setup.bash

@@ -2,7 +2,7 @@
 # Launch triptych_viz.py with the proper environment for WSLg + sim time.
 set -e
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 
 source /opt/ros/humble/setup.bash
 source "${PROJECT_ROOT}/install/setup.bash" 2>/dev/null || true

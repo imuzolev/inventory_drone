@@ -1,4 +1,4 @@
-# Drone New Method — PointCloud2 → LaserScan conversion
+# Inventory Drone — PointCloud2 → LaserScan conversion
 # Converts 3D LiDAR cloud to 2D scan for slam_toolbox
 
 pointcloud_to_laserscan_node:

@@ -13,7 +13,7 @@
 
 set -eo pipefail
 
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 WORLD_NAME="${1:-simple_room}"
 shift || true
 

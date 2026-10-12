@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Orchestrator: SLAM stack + triptych + 2x2 square flight (no Gazebo GUI).
-PROJECT_ROOT="/mnt/c/CORTEXIS/Drone_new_method"
+PROJECT_ROOT="/mnt/c/CORTEXIS/inventory_drone"
 cd "$PROJECT_ROOT"
 
 source /opt/ros/humble/setup.bash

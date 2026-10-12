@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Extract trajectory frames from latest triptych recording.
-cd /mnt/c/CORTEXIS/Drone_new_method
+cd /mnt/c/CORTEXIS/inventory_drone
 SRC=$(ls -t recordings/triptych_*.mp4 | head -1)
 echo "src=${SRC}"
 ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "${SRC}"

@@ -3,7 +3,7 @@ description: Общие правила проекта — три контура 
 alwaysApply: true
 ---
 
-# Drone New Method — General Rules
+# Inventory Drone — General Rules
 
 ## Проект
 Автономный дрон для инвентаризации склада. Gazebo Harmonic + PX4 SITL + ROS 2 Humble.
@@ -16,7 +16,7 @@ MVP-цель: пролететь один проход 18м, считать ≥8
 - Пароль: 1111
 - Вход: `wsl -d Ubuntu-22.04 -u imuzolev`
 - Для root-команд: `echo 1111 | sudo -S <команда>`
-- Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_new_method`
+- Корень проекта в WSL: `/mnt/c/CORTEXIS/inventory_drone`
 - PX4 каталог: `/home/imuzolev/PX4-Autopilot`
 
 ## Три контура — НИКОГДА не смешивать

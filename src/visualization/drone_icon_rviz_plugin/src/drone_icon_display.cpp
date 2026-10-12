@@ -1,4 +1,4 @@
-// Copyright 2026 drone_new_method
+// Copyright 2026 inventory_drone
 // Licensed under Apache-2.0
 
 #include "drone_icon_rviz_plugin/drone_icon_display.hpp"
@@ -59,7 +59,7 @@ DroneIconDisplay::DroneIconDisplay()
 
   image_path_property_ = new rviz_common::properties::StringProperty(
     "Image Path",
-    "/mnt/c/CORTEXIS/Drone_new_method/simulation/models/drone_icon/drone_icon.png",
+    "/mnt/c/CORTEXIS/inventory_drone/simulation/models/drone_icon/drone_icon.png",
     "Absolute filesystem path to the PNG image (RGBA).",
     this, SLOT(updateImage()));
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright 2024 Drone New Method Project
+# Copyright 2024 Inventory Drone Project
 # SPDX-License-Identifier: Apache-2.0
 
 """SLAM Pose Bridge Node — republishes FAST-LIO2 odometry as PoseWithCovarianceStamped.

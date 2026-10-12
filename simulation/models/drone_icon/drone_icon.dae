@@ -6,7 +6,7 @@
   </asset>
   <library_images>
     <image id="drone_tex">
-      <init_from>file:///mnt/c/CORTEXIS/Drone_new_method/simulation/models/drone_icon/drone_icon.png</init_from>
+      <init_from>file:///mnt/c/CORTEXIS/inventory_drone/simulation/models/drone_icon/drone_icon.png</init_from>
     </image>
   </library_images>
   <library_effects>
