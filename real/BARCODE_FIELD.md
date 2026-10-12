@@ -156,3 +156,11 @@ QR — версия 1 (21×21), коррекция H. `check_sheets.py` деко
 печать читается вся; прогноз для DV20 без вибрации — QR читается всё до 2 м, Code128 1 мм —
 только 1 м, 1.5 мм — до 1.5 м, 2.5 мм — до 2 м (совпадает с расчётом `HARDWARE.md` §2).
 Зависимости ноутбука: `py -3 -m pip install reportlab segno pyyaml zxing-cpp pypdfium2 pillow`.
+
+## Отчёт (Э0.6, сделано 12.10)
+
+`real/report/make_report.py scan_*.csv --expected real/print/out/expected_codes.csv` →
+`inventory_<stamp>.xlsx` рядом с CSV (не перезаписывает). Листы «Сводка» (всего, QR против
+Code128, по полкам, чужие коды, критерий ≥80% в отдельной ячейке), «Все чтения», «Сверка».
+Итоги — формулы Excel; коды — текст (ведущие нули). `--purpose ladder` — сверка лесенки Э0.4.
+Зависимости: `real/report/requirements-laptop.txt`.
