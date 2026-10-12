@@ -8,4 +8,4 @@ select = ["E", "F", "W", "I", "UP", "B", "PLW", "RUF"]
 ignore = ["RUF001", "RUF002", "RUF003"]
 
 [lint.isort]
-known-first-party = ["barcode_reader", "decode", "deploy", "smoke_check", "frame_source", "perf", "reader_config", "scan_log", "synth"]
+known-first-party = ["barcode_reader", "decode", "deploy", "pass_model", "smoke_check", "frame_source", "perf", "reader_config", "scan_log", "synth"]
