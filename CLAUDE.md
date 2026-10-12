@@ -1,4 +1,7 @@
-# Drone New Method — CLAUDE.md
+# inventory_drone — CLAUDE.md
+
+> Репозиторий: `github.com/imuzolev/inventory_drone` (до 12.10.2026 — `Drone_new_method`).
+> Локальная папка пока прежняя: `C:\CORTEXIS\Drone_new_method`.
 
 > **С 12.10.2026 симуляции не используются — всё на реальном железе.** Текущая работа:
 > `ACTIVE_TASK.md` → `real/BARCODE_FIELD.md`, `real/HARDWARE.md`. Всё ниже про Gazebo,
