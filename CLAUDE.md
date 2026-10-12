@@ -1,5 +1,9 @@
 # Drone New Method — CLAUDE.md
 
+> **С 12.10.2026 симуляции не используются — всё на реальном железе.** Текущая работа:
+> `ACTIVE_TASK.md` → `real/BARCODE_FIELD.md`, `real/HARDWARE.md`. Всё ниже про Gazebo,
+> PX4 SITL и ROS-стек — архив, для новых задач не применять.
+
 Автономный дрон для инвентаризации склада. Gazebo Harmonic + PX4 SITL + ROS 2 Humble + CycloneDDS.
 WSL2 Ubuntu 22.04. Корень проекта в WSL: `/mnt/c/CORTEXIS/Drone_new_method`.
 
