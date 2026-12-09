@@ -43,7 +43,7 @@
 | Навигация | **GPS-denied** (IMU + барометр с поролоном; GPS/компаса нет) |
 | Приёмник и пульт | SpeedyBee Nano 2.4G **ExpressLRS** (CRSF) ↔ **TX12 Mk II / RadioMaster Pocket** (модель [`real/flight/config/edgetx/sling.yml`](real/flight/config/edgetx/sling.yml)) |
 | Каналы тумблеров (слева направо) | `CH5` (SE): E-Stop (`RC5_OPTION=31`, на TX12 `weight: -100` — вверх разрешено, вниз стоп); `CH7` (SB): `FLTMODE_CH=7` (`STABILIZE`/`ALT_HOLD`/`LAND`); `CH8` (SC): старт/отмена упражнения (`--go-ch 8`); `CH6` (SF): передача управления (`--sw-ch 6`, `>1700` Pi / `<1600` пилот) |
-| Ключевые параметры RC и батареи | `RC2_REVERSED=1`, `RC_OVERRIDE_TIME=0.2`, `ATC_ANGLE_MAX=30°`, `RC3 988..2011` (`hover_thr ≈ 1499`), `THR_DZ ≈ 102 мкс`, `FS_THR_ENABLE=3` (`LAND`), `BATT_VOLT_MULT=11.076768`, `BATT_LOW_VOLT=21.0`, `BATT_CRT_VOLT=19.8` |
+| Ключевые параметры RC и батареи | `RC2_REVERSED=1`, `RC_OVERRIDE_TIME=0.2`, `ATC_ANGLE_MAX=30°`, `RC3 988..2011` (`hover_thr ≈ 1499`), `THR_DZ ≈ 102 мкс`, `FS_THR_ENABLE=3` (`LAND`), `BATT_VOLT_MULT=11.076768`, `BATT_LOW_VOLT=21.0`, `BATT_CRT_VOLT=19.8`; в живом `copter-gold.param` стоит `ARMING_SKIPCHK=64` (бит 6 `RC Channels` — проверить на борту) |
 
 ---
 
@@ -55,7 +55,9 @@
 | Разрешение / FPS | MJPG `640×480` (`60 / 120 / 200 / 400 fps`; на `400 fps` фиксировались USB-отвалы — для инвентаризации использовать `60–120 fps` или `1280×720`/`1920×1080` если доступно) | `1920×1080` @ `29.7 fps` |
 | Поле зрения / поворот | `HFOV 85°`, `rotate.deg: 0` (стоит прямо) | `HFOV ~52°` (1080p) / `44°` (480p), `rotate.deg: 180` (вверх ногами) |
 | Задержка кадра (`cam_lag_s`) | **`0.10 с`** (измерено в полётах на OP5B) | **`0.32 с`** (измерено на OP4A) |
-| Профиль читалки | [`real/onboard/barcode_reader_op5b_decxin.yaml`](real/onboard/barcode_reader_op5b_decxin.yaml) | [`real/onboard/barcode_reader.yaml`](real/onboard/barcode_reader.yaml) |
+| Профиль читалки | [`real/onboard/barcode_reader_op5b_decxin.yaml`](real/onboard/barcode_reader_op5b_decxin.yaml) (`pause_marker.enabled: true`) | [`real/onboard/barcode_reader.yaml`](real/onboard/barcode_reader.yaml) (`pause_marker.enabled: false`; для Э4 передавать `--pause-marker`) |
+
+> **Выбор камеры для стеллажа (аудит оптики `09.12.2026`, `real/onboard/tests/test_optics_audit.py`):** **DV20 `1920×1080`** (`1.31 px/мм` на `1.5 м`) — **основная камера для стеллажа** (уверенно читает и QR 120 мм, и Code128 1.5 мм на `1.0–1.5 м` при `0.2–0.5 м/с`). **DECXIN `640×480`** (`0.23 px/мм` на `1.5 м`) даёт **0%** чтений на `1.5–2.0 м` (QR только `≤ 1.0 м`); режим `DECXIN 1280×720` (если поддерживается в `v4l2-ctl --list-formats-ext`) годится только для **QR-only**, без Code128 1.5 мм. Подробная таблица — в [`real/HARDWARE.md`](real/HARDWARE.md) §2.
 
 ---
 

@@ -12,8 +12,8 @@
 - [ ] **Поролон на барометре FC** установлен и не перекрыт кабелями (без него поток винтов сбивает `ALT_HOLD` и высоту прохода вдоль стеллажа).
 - [ ] **Пропеллеры затянуты**, рама и лучи целы, батарея **6S** заряжена (`~25.2 В`).
 - [ ] **Защита винтов / пропгарды** установлены (обязательно для работы в помещении / возле стеллажей).
-- [ ] На борту активен `inventory-handoff.service` с нужным пресетом в `~/inventory_drone/handoff.conf` (убедиться, что там **не** стоит стендовый `--do motors`). Для прохода со сканированием (Э4) одновременно запускается `barcode-reader.service` (`inventory-handoff` держит только `/dev/ttyS0`, `barcode-reader` — только USB-камеру; обе службы конфликтуют только со `sling-handoff.service`).
-- [ ] Проверка параметров `fpv_params.py check` — 0 расхождений (`RC_OVERRIDE_TIME=0.2`, `FLTMODE_CH=7`, `RC5_OPTION=31`, `RC6..8_OPTION=0`, `RC2_REVERSED=1`).
+- [ ] На борту установлен (`bash real/flight/deploy/install_flight.sh --preset shelf`) и активен `inventory-handoff.service` с нужным пресетом в `~/inventory_drone/handoff.conf` (убедиться, что там **не** стоит стендовый `--do motors`). Для прохода со сканированием (Э4) одновременно запускается `barcode-reader.service` (`inventory-handoff` держит только `/dev/ttyS0`, `barcode-reader` — только USB-камеру; обе службы конфликтуют только со `sling-handoff.service`).
+- [ ] Проверка параметров `fpv_params.py check` — 0 расхождений (`RC_OVERRIDE_TIME=0.2`, `FLTMODE_CH=7`, `RC5_OPTION=31`, `RC6..8_OPTION=0`, `RC2_REVERSED=1`); осознанно проверить выводимое `ARMING_SKIPCHK=64` (бит 6 `RC Channels` на эталонном `copter-gold.param`).
 - [ ] Проверен свободный коридор перед стеллажом (≥ 1.5–2.0 м до стоек, в зоне нет посторонних людей, учтена высота до потолка / светильников / спринклеров).
 
 ---
@@ -87,7 +87,11 @@
 
 1. Разоружить дрон, **снять силовую батарею 6S** (VTX и регуляторы не должны греться на земле).
 2. При необходимости работы с Orange Pi 5B по SSH — после записи файлов/логов обязательно выполнить `sync && sudo sync` перед выключением питания (на OP5B стоит `commit=600` в `/etc/fstab`).
-3. Снять логи полёта (`real/flight/logs/fpv_*.csv`) и разобрать через:
-   ```bash
-   python3 real/flight/ardupilot/fpv_report.py real/flight/logs/fpv_NNNN.csv
+3. Снять логи полёта (`real/flight/logs/fpv_*.csv`) и читалки (`/home/orangepi/barcode_logs/scan_*.csv`) и разобрать на ноутбуке:
+   ```powershell
+   # Разбор полёта (включая сводку --do shelf и проверку ovr_roll/pitch/yaw == 0)
+   py -3 real\flight\ardupilot\fpv_report.py real\flight\logs\fpv_NNNN.csv
+
+   # Итоговый отчёт инвентаризации с привязкой высоты к каждому коду
+   py -3 real\report\make_report.py scan_YYYYMMDD_HHMMSS.csv --expected real\print\out\expected_codes.csv --flight-log fpv_NNNN.csv
    ```

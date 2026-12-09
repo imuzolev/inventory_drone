@@ -60,10 +60,22 @@
 
 ---
 
+## ERR-S-003 — Замороженная высота при пропадании `SCALED_PRESSURE` в `--do shelf` (ИСПРАВЛЕНО)
+
+- **Дата:** `09.12.2026` (выявлено при 1D-моделировании замкнутого контура `ALT_HOLD`)
+- **Статус:** ✅ Исправлено и покрыто тестами
+- **Симптом:** При исчезновении пакетов `SCALED_PRESSURE` посреди подъёма переменная `alt` оставалась равной последнему значению, поэтому `ShelfController` не видел потери барометра и продолжал набор вверх до срабатывания пилота или потолка.
+- **Решение (встроено в [`real/flight/ardupilot/fpv_handoff.py`](real/flight/ardupilot/fpv_handoff.py)):**
+  - Добавлен контроль свежести барометра `t_baro` по `--tel-timeout`: при устаревании `SCALED_PRESSURE` в `ShelfController` передаётся `alt=None` → немедленный безопасный вис (`hover_thr`).
+  - Добавлен сброс `t_send = 0.0` при `RELEASE`, чтобы повторный подхват управления отправлял первую команду без задержки цикла.
+  - Защищено регрессионными тестами [`real/flight/tests/test_shelf_closed_loop.py`](real/flight/tests/test_shelf_closed_loop.py).
+
+---
+
 ## ERR-P-001 — Кодировка Windows PowerShell (`cp1251`) и пути с кириллицей в OpenCV
 
-- **Дата:** `07.09.2026` / постоянно актуально на ПК разработки
+- **Дата:** `07.09.2026` / актуализировано `09.12.2026`
 - **Симптом:** Скрипты падают на `UnicodeEncodeError` при выводе эмодзи в консоль Windows; `cv2.imread`/`cv2.imwrite` молча не работают с путями, содержащими кириллицу (`C:\Users\Иван\...`).
 - **Решение:**
-  - В консольных утилитах вызывать `sys.stdout.reconfigure(errors="replace")` (или использовать ASCII для бортовых диагностик `rawread.py`/`holdlow.py`).
+  - В консольных утилитах вызывать `sys.stdout.reconfigure(errors="replace")` и делать lazy-import `pymavlink`/`pyserial` (проверено для всех 6 CLI-утилит под `PYTHONIOENCODING=cp1251` в [`real/flight/tests/test_config_consistency.py`](real/flight/tests/test_config_consistency.py)).
   - Для OpenCV использовать `cv2.imencode` / `cv2.imdecode` через `numpy.fromfile` / `tofile`.

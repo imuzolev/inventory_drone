@@ -33,10 +33,10 @@
 |---|---|---|
 | 0.1 | Генератор листов для печати: QR и Code128 «лесенкой» размеров + `expected_codes.csv` (`real/print/`) | ✅ Готово (`12.10.2026`), печать за пользователем |
 | 0.2 | Стеллаж собран по требованиям ниже, листы наклеены | ⏳ Пользователь |
-| 0.3 | `barcode_reader.py` на Orange Pi 5B (`barcode_reader_op5b_decxin.yaml` / `barcode_reader.yaml`) | ✅ Код + 120 тестов PASS; выложить на OP5B `192.168.0.59` |
-| 0.4 | Замер на стенде: аппарат в руках (винты сняты), 1.0 / 1.5 / 2.0 м, каждый размер | Таблица «размер → максимальная дистанция», к/с, загрузка CPU. Выбран формат, размер и камера |
+| 0.3 | `barcode_reader.py` + `PauseMarker` на Orange Pi 5B (`barcode_reader.yaml` / `barcode_reader_op5b_decxin.yaml`) | ✅ Код + 127 тестов PASS (2 skipped); выложить на OP5B `192.168.0.59` (`deploy.py`) |
+| 0.4 | Замер на стенде: аппарат в руках (винты сняты), 1.0 / 1.5 / 2.0 м, каждый размер | Таблица «размер → максимальная дистанция», к/с, выдержка (`v4l2-ctl`). По аудиту оптики (`test_optics_audit.py`) основная камера для QR + Code128 на `1.5 м` — **DV20 1080p** (`DECXIN 640×480` даёт 0% на `1.5 м`) |
 | 0.5 | Проход руками: аппарат несут вверх вдоль колонки со скоростью ~0.3 м/с на 1.5 м | ≥ 90% кодов колонки за проход |
-| 0.6 | `make_report.py` на ноутбуке: CSV → `.md` (итог, по типу, по полкам, сверка, все чтения) | ✅ Код + 10 тестов PASS (`real/report/`) |
+| 0.6 | `make_report.py` на ноутбуке: CSV → `.md` (включая `--flight-log` и `--cam-lag-s`) | ✅ Код + 12 тестов PASS (`real/report/`) |
 
 ### Э1. Аппарат летает — ✅ ВЫПОЛНЕНО (`04.12.2026`)
 
@@ -49,7 +49,7 @@
 
 ### Э3. `--do shelf` на стенде без винтов
 
-Код `--do shelf` реализован в [`real/flight/ardupilot/fpv_handoff.py`](flight/ardupilot/fpv_handoff.py) и покрыт unit/loop-тестами [`real/flight/tests/test_shelf_mode.py`](flight/tests/test_shelf_mode.py).  
+Код `--do shelf` реализован в [`real/flight/ardupilot/fpv_handoff.py`](flight/ardupilot/fpv_handoff.py) (включая таймаут свежести барометра `SCALED_PRESSURE`), связка паузы `PauseMarker` (Э3.3) реализована в [`real/onboard/barcode_reader.py`](onboard/barcode_reader.py), и всё покрыто тестами [`test_shelf_mode.py`](flight/tests/test_shelf_mode.py), 1D-физикой + E2E [`test_shelf_closed_loop.py`](flight/tests/test_shelf_closed_loop.py) (16/16 = 100%) и аудитом конфигов [`test_config_consistency.py`](flight/tests/test_config_consistency.py).  
 Стенд: реальный FC на аппарате, **винты сняты**, армирование и подача батареи — только с отмашки пользователя (`AGENTS.md` §5). Высоту имитируют руками (поднимая аппарат — барометр видит).  
 Логика упражнения:
 1. `CH6` вверх в `ALT_HOLD` → Pi берёт только газ (`hover_thr`), `roll/pitch/yaw = 0` у пилота.
@@ -96,18 +96,22 @@
 
 После полёта на ноутбуке:
 ```powershell
+# Базовый отчёт по сканированию (Э0.5 / Э2 без телеметрии)
 py -3 real\report\make_report.py scan_*.csv --expected real\print\out\expected_codes.csv
+
+# Полный отчёт с привязкой высоты из полётного лога fpv_*.csv (Э2 / Э4)
+py -3 real\report\make_report.py scan_*.csv --expected real\print\out\expected_codes.csv --flight-log fpv_*.csv
 ```
-→ `inventory_<stamp>.md` (итог и критерий ≥ 80%, таблицы «По типу», «По полкам», «Сверка», «Не найдены», «Чужие коды», «Все чтения»).
+→ `inventory_<stamp>.md` (итог и критерий ≥ 80%, при `--flight-log` — секция «Телеметрия прохода» и колонки `Факт. высота, м` / `Δ высоты, м` с `⚠️` при `|Δ| ≥ 0.35 м`, таблицы «По типу», «По полкам», «Сверка», «Не найдены», «Чужие коды», «Все чтения»).
 
 ## Безопасность
 
 - Пропгарды обязательны в помещении / вблизи стеллажей.
 - Дистанция до стеллажа ≥ 1.5 м, люди за спиной пилота (на улице ≥ 10 м), ветер ≤ 4–5 м/с.
 - Действия с железом (моторы, параметры выходов, батарея на стенде) — строго по [`AGENTS.md`](../AGENTS.md) §5, только с явной отмашки пользователя.
-- На OP5B не запускать конфликтующие службы одновременно (`inventory-handoff.service` / `sling-handoff.service` / `barcode-reader.service`, `Conflicts=`); после записи файлов выполнять `sync && sudo sync`.
+- На OP5B `inventory-handoff.service` (только `/dev/ttyS0`) и `barcode-reader.service` (только USB-камера) **совместимы в режиме Э4**; обе конфликтуют только со `sling-handoff.service` (`Conflicts=`). После записи файлов обязательно выполнять `sync && sudo sync`.
 
 ## Печать (Э0.1, готово) и Отчёт (Э0.6, готово)
 
 - `real/print/make_sheets.py` (`sheets.yaml`) → `real/print/out/`: `ladder.pdf` (QR 80/120/150 мм, Code128 1/1.5/2.5 мм), `shelf.pdf` (16 листков: 4 полки × 2 позиции × QR 120 мм + Code128 1.5 мм) и `expected_codes.csv`. Проверка: `check_sheets.py`.
-- `real/report/make_report.py` — только стандартная библиотека Python, 10 unit-тестов PASS, пример `real/report/example/inventory_demo.md`.
+- `real/report/make_report.py` — только стандартная библиотека Python, 12 unit-тестов PASS (включая `--flight-log` и `--cam-lag-s`), пример `real/report/example/inventory_demo.md`.

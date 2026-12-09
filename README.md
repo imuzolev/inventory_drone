@@ -17,20 +17,23 @@
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) |
 | [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `install_flight.sh`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные конфиги OP5B |
 | [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — инструкция пилоту по пульту, порядку включения и `--do shelf` |
-| [`real/onboard/`](real/onboard/) | Читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`), профили для DV20 и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой |
+| [`real/onboard/`](real/onboard/) | Читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`, `PauseMarker` для `--do shelf`), профили для DV20 (основная для 1.5 м) и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой (`deploy.yaml` → `192.168.0.59`, `install_onboard.sh`) |
 | [`real/print/`](real/print/) | Генератор эталонных PDF-листов QR/Code128 (`make_sheets.py`, `expected_codes.csv`) |
-| [`real/report/`](real/report/) | Конвертер CSV-логов в Markdown-отчёт (`make_report.py`) |
+| [`real/report/`](real/report/) | Конвертер CSV-логов в Markdown-отчёт (`make_report.py` с `--flight-log` и `--cam-lag-s`) |
 
 ---
 
 ## Проверка на ПК (Windows PowerShell 5.1)
 
 ```powershell
-# Компиляция полётных скриптов
-py -3 -m py_compile real\flight\ardupilot\fc.py real\flight\ardupilot\fc_ardupilot.py real\flight\ardupilot\fpv_handoff.py real\flight\ardupilot\fpv_params.py real\flight\ardupilot\fpv_report.py
-
-# Полный прогон unit-тестов (работает без pymavlink и pyserial)
+# Полный прогон unit/E2E/аудит-тестов (работает без pymavlink и pyserial; 172 passed, 2 skipped)
 py -3 -m pytest real\flight\tests real\onboard\tests real\report -q
+
+# Линтер читалки, отчётов и аудита конфигов (0 ошибок)
+ruff check real\onboard real\report real\flight\tests\test_config_consistency.py
+
+# Dry-run проверки деплоя полётной части (при наличии bash)
+bash real/flight/deploy/install_flight.sh --dry-run --preset shelf
 ```
 
 ---

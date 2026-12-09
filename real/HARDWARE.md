@@ -93,7 +93,7 @@
 
 ## 5. Конфликты служб и правила ФС на Orange Pi 5B
 
-- Порт `/dev/ttyS0` и камера — монопольные ресурсы. Службы `inventory-handoff.service`, `sling-handoff.service` и `barcode-reader.service` разделены через `Conflicts=` в systemd-юнитах.
+- Порт `/dev/ttyS0` и USB-камера — раздельные монопольные ресурсы. Службы `inventory-handoff.service` (только `/dev/ttyS0`) и `barcode-reader.service` (только камера) **совместимы в режиме Э4** (`--do shelf` + читалка через `/dev/shm/inventory-barcode-pause`); обе конфликтуют только со `sling-handoff.service` (`Conflicts=sling-handoff.service`).
 - `/var/log` на OP5B в zram (исчезает при снятии питания), корень `/` смонтирован с `commit=600` — писать все логи в `/home/orangepi/...` с `fsync` и обязательно выполнять `sync && sudo sync` после записи файлов.
 - Правило [`AGENTS.md`](../AGENTS.md) §5 обязательно: любое действие, от которого железо двигается или потребляет силовую батарею (моторы, параметры выходов, батарея на стенде), — только с явной отмашки пользователя.
 

@@ -3,6 +3,14 @@
 > 12.10.2026, планировщик ECC + замер поворота. Трек — `real/BARCODE_FIELD.md`, железо —
 > `real/HARDWARE.md`. Симуляций нет: проверка на ноутбуке (картинки/видео), потом на Pi с DV20.
 
+> **Актуализация `09.12.2026` (Orange Pi 5B + Э4):**
+> - Борт переведён с Orange Pi 4A (`/dev/ttyAS2`, `192.168.0.198`) на **Orange Pi 5B** (`/dev/ttyS0`, `192.168.0.59` в `deploy/deploy.yaml`); в `deploy/install_onboard.sh` добавлен `sync` (`commit=600`, `ERR-S-001`).
+> - Добавлен атомарный `PauseMarker` (`/dev/shm/inventory-barcode-pause`, CLI `--pause-marker`, секция `pause_marker` в YAML) для паузы `fpv_handoff.py --do shelf` в Э4; добавлен профиль `barcode_reader_op5b_decxin.yaml`.
+> - По аудиту оптики (`tests/test_optics_audit.py`) **DV20 1080p** остаётся основной камерой для стеллажа QR + Code128 с `1.5 м` (`DECXIN 640×480` даёт 0% на `1.5 м`, `DECXIN 1280×720` — только QR-only).
+> - Набор тестов расширен до **127 passed, 2 skipped** (`test_pause_marker.py`, `test_optics_audit.py`), в `real/report/make_report.py` реализована привязка высоты `--flight-log` / `--cam-lag-s`.
+>
+> *Ниже сохранён исходный проектный план Э0.3 от `12.10.2026`.*
+
 ## Как стоит камера: ровно, вверх ногами (180°)
 
 **12.10, уточнение пользователя:** DV20 стоит ровно, просто перевёрнута на 180°. Запись SLING
@@ -30,21 +38,21 @@
 
 | Файл | Ответственность |
 |---|---|
-| `barcode_reader.py` | CLI (`--config`, `--source camera\|video\|images`, `--input`, `--log-dir`, `--rotate-deg`, `--duration-s`), тонкий главный цикл, SIGINT/SIGTERM |
-| `reader_config.py` | frozen dataclass-ы + загрузка YAML с проверкой (нет ключа / не тот тип → ошибка при старте) |
-| `frame_source.py` | `Frame(t_unix, t_mono, idx, bgr)`; `CameraSource` (V4L2+MJPG, как SLING `perehvat/src/hardware.py`, поток «последний кадр», переоткрытие с паузой), `VideoFileSource`, `ImageDirSource` |
+| `barcode_reader.py` | CLI (`--config`, `--source camera\|video\|images`, `--input`, `--log-dir`, `--rotate-deg`, `--duration-s`, `--pause-marker`), тонкий главный цикл, `PauseMarker`, SIGINT/SIGTERM |
+| `reader_config.py` | frozen dataclass-ы (вкл. `PauseMarkerConfig`) + загрузка YAML с проверкой (нет ключа / не тот тип → ошибка при старте) |
+| `frame_source.py` | `Frame(t_unix, t_mono, idx, bgr)`; `CameraSource` (V4L2+MJPG, поток «последний кадр», переоткрытие с паузой), `VideoFileSource`, `ImageDirSource` |
 | `decode.py` | `Decoder` (`read_barcodes` → `Detection(value, symbology, polygon_px, orientation_deg)`), фильтр `^\d{6}$` (чужое помечается, не теряется); `upright` + `upright_points` — кадр-доказательство на 0/90/180/270 |
-| `scan_log.py` | `COLUMNS` — схема для `make_report.py`; дедуп по (value, symbology); CSV только дописыванием + fsync; `EvidenceWriter` в фоне (очередь ограничена, переполнение — в лог) |
+| `scan_log.py` | `COLUMNS` — схема для `make_report.py`; дедуп по (value, symbology), `reads_for()`; CSV только дописыванием + fsync; `EvidenceWriter` в фоне (очередь ограничена, переполнение — в лог) |
 | `perf.py` | раз в секунду `scan_*_perf.csv`: к/с захвата и декода, мс декода p50/p95, CPU% (`/proc/stat`), температура — для Э0.4 |
-| `barcode_reader.yaml` | `camera` (путь `/dev/v4l/by-id/…`, 1920×1080 MJPG, `v4l2_controls`), `rotate.deg: 180`, `decode`, `log` (`/home/orangepi/barcode_logs`), `perf`, `timing.cam_lag_s: 0.32` |
+| `barcode_reader.yaml` / `barcode_reader_op5b_decxin.yaml` | Профили DV20 (`1920×1080`, `rotate.deg: 180`, `cam_lag_s: 0.32`, `pause_marker.enabled: false`) и OP5B+DECXIN (`rotate.deg: 0`, `cam_lag_s: 0.10`, `pause_marker.enabled: true`) |
 | `requirements-onboard.txt` | закреплённые `zxing-cpp`, `opencv-python-headless`, `numpy`, `pyyaml` |
-| `deploy/barcode-reader.service` | в репо, на борту **не включать**; `Conflicts=sling-handoff.service` |
-| `deploy/deploy.py` (+ `deploy.yaml`, `wheels.lock`) | ноутбук: `pack` — пакет из коммита (блобы git, LF) + колёса под борт по хешам + пробные кадры; `check` — осмотр борта, только чтение (`probe_onboard.sh`); `push` — scp и установка |
-| `deploy/install_onboard.sh` | борт: SHA256SUMS → новый venv `.venv.new` офлайн → пробный прогон нового кода (`smoke_check.py`) → только потом подмена `onboard/` + `.venv/` (прежние — `*.prev`). Только в `$HOME`, не в `perehvat/`; sling-handoff, камеру, службу не трогает |
+| `deploy/barcode-reader.service` | в репо, на борту **не включать**; `Conflicts=sling-handoff.service` (совместима с `inventory-handoff.service` в Э4) |
+| `deploy/deploy.py` (+ `deploy.yaml`, `wheels.lock`) | ноутбук: `pack` — пакет из коммита (блобы git, LF) + колёса под борт по хешам + пробные кадры; `check` — осмотр борта, только чтение (`probe_onboard.sh`); `push` — scp на `192.168.0.59` и установка |
+| `deploy/install_onboard.sh` | борт: SHA256SUMS → новый venv `.venv.new` офлайн → пробный прогон нового кода (`smoke_check.py`) → подмена `onboard/` + `.venv/` (прежние — `*.prev`) + `sync`. Только в `$HOME`, не в `perehvat/`; sling-handoff, камеру, службу не трогает |
 | `tests/` | см. ниже |
 
 `alt_rel_m` — пусто (полётника нет); в хвост CSV добавляются `t_unix`, `orientation_deg`, чтобы
-в Э2 подтянуть высоту из журнала `fpv_*.csv` по времени (порт `/dev/ttyAS2` занят `fpv_handoff`).
+в Э2/Э4 подтянуть высоту из журнала `fpv_*.csv` по времени (`make_report.py --flight-log`, порт `/dev/ttyS0` на OP5B занят `fpv_handoff`).
 Одна строка CSV — первое чтение кода (с `frame`) или повтор не чаще `repeat_row_interval_s`;
 `reads` — накопительный.
 

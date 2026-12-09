@@ -37,14 +37,14 @@
 
 | Каталог | Назначение | Статус на `09.12.2026` |
 |---|---|---|
-| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (включая `--do shelf`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` и стендовые утилиты | ✅ Интегрировано, тесты PASS |
+| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (`--do shelf`, таймаут свежести `SCALED_PRESSURE`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` (сводка `--do shelf`) и стендовые утилиты | ✅ Интегрировано, 33 теста PASS (вкл. 1D-физику, E2E и аудит конфигов) |
 | [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param` 1097/1097, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) | ✅ Готово |
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) | ✅ Готово |
-| [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные `orangepiEnv.txt`/`fstab` | ✅ Готово |
+| [`real/flight/deploy/`](real/flight/deploy/) | `install_flight.sh` (`--dry-run`, `--preset level\|shelf`, `sync`), `inventory-handoff.service` (совместим с `barcode-reader.service`), `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные `orangepiEnv.txt`/`fstab` | ✅ Готово и проверено |
 | [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — операторская инструкция по пульту, порядку включения и `--do shelf` | ✅ Готово |
-| [`real/onboard/`](real/onboard/) | Бортовая читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`), профили для DV20 и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой `deploy/deploy.py` | ✅ Код и 120 тестов PASS, готово к выкладке на OP5B |
+| [`real/onboard/`](real/onboard/) | Бортовая читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`, атомарный `PauseMarker` для `--do shelf`), профили для DV20 (основная для 1.5 м) и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой `deploy/deploy.py` (`192.168.0.59`, `sync`) | ✅ Код + 127 тестов PASS (2 skipped), аудит оптики выполнен |
 | [`real/print/`](real/print/) | Генератор эталонных PDF-листов (`ladder.pdf`, `shelf.pdf`, `expected_codes.csv`) и декодер-валидатор `check_sheets.py` | ✅ Готово |
-| [`real/report/`](real/report/) | Конвертер CSV-логов сканирования в Markdown-отчёт (`make_report.py`) со сверкой по полкам и типам кодов | ✅ Код и 10 тестов PASS |
+| [`real/report/`](real/report/) | Конвертер CSV-логов сканирования в Markdown-отчёт (`make_report.py` с `--flight-log` и `--cam-lag-s`) со сверкой по полкам, типам кодов и высотам | ✅ Код + 12 тестов PASS |
 
 ---
 
