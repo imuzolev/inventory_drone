@@ -164,9 +164,13 @@ def shelf_summary(ep):
     if in_pause and pause_t0 is not None and isinstance(ep[-1].get("t_s"), float):
         pause_dur_s += max(0.0, ep[-1]["t_s"] - pause_t0)
 
-    ceiling_hit = any(r.get("faza") == "стеллаж: потолок -> спуск" for r in ep)
+    ceiling_hit = any(
+        isinstance(r.get("faza"), str) and r["faza"].startswith("стеллаж: потолок") for r in ep
+    )
     baro_lost = sum(1 for r in ep if r.get("faza") == "стеллаж: нет барометра (вис)")
-    completed = any(r.get("faza") == "стеллаж: завершён (вис)" for r in ep)
+    completed = any(
+        isinstance(r.get("faza"), str) and r["faza"].startswith("стеллаж: завершён") for r in ep
+    )
 
     rpy_violations = 0
     for r in ep:

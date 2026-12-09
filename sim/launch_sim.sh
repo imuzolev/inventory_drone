@@ -4,8 +4,8 @@
 # Примеры:
 #   ./sim/launch_sim.sh                  # Gazebo GUI (WSLg) + ArduCopter SITL S1 + видеомост + интерактивный пульт
 #   ./sim/launch_sim.sh --headless       # Headless автопрогон Этапа S1 (run_s1_shelf.py)
-#   ./sim/launch_sim.sh --s2             # GUI + датчики S2 (MTF-01 + TF-Luna, GPS-denied)
-#   ./sim/launch_sim.sh --s2 --headless  # Headless автопрогон Этапа S2 (run_s2_gps_denied.py)
+#   ./sim/launch_sim.sh --s2 --headless  # Headless автопрогон Этапа S2 (1 секция + ветер + защита < 1.0 м)
+#   ./sim/launch_sim.sh --s3 --headless  # Headless автопрогон 3 секций «змейкой» + ArUco + Excel (run_s3_warehouse.py)
 
 set -euo pipefail
 
@@ -26,6 +26,7 @@ while [[ $# -gt 0 ]]; do
     --headless) HEADLESS=1; shift ;;
     --s1) STAGE="s1"; shift ;;
     --s2) STAGE="s2"; shift ;;
+    --s3) STAGE="s3"; shift ;;
     *) EXTRA_ARGS+=("$1"); shift ;;
   esac
 done
@@ -40,7 +41,9 @@ if [[ ! -x "${SITL_BIN}" ]]; then
 fi
 
 if [[ "${HEADLESS}" -eq 1 ]]; then
-  if [[ "${STAGE}" == "s2" ]]; then
+  if [[ "${STAGE}" == "s3" ]]; then
+    exec python3 "${REPO_ROOT}/sim/scenarios/run_s3_warehouse.py" --headless "${EXTRA_ARGS[@]}"
+  elif [[ "${STAGE}" == "s2" ]]; then
     exec python3 "${REPO_ROOT}/sim/scenarios/run_s2_gps_denied.py" --headless "${EXTRA_ARGS[@]}"
   else
     exec python3 "${REPO_ROOT}/sim/scenarios/run_s1_shelf.py" --headless "${EXTRA_ARGS[@]}"
@@ -54,7 +57,7 @@ SITL_WORK="${RUN_DIR}/sitl_work"
 mkdir -p "${SITL_WORK}"
 
 DEFAULTS="${ARDUPILOT_DIR}/Tools/autotest/default_params/copter.parm,${ARDUPILOT_DIR}/Tools/autotest/default_params/gazebo-iris.parm,${REPO_ROOT}/sim/configs/sitl_s1_base.parm"
-if [[ "${STAGE}" == "s2" ]]; then
+if [[ "${STAGE}" == "s2" || "${STAGE}" == "s3" ]]; then
   DEFAULTS="${DEFAULTS},${REPO_ROOT}/sim/configs/sitl_s2_sensors.parm"
 fi
 
@@ -84,9 +87,14 @@ echo "[launch_sim] gz_cam_bridge -> tcp://127.0.0.1:5600"
 python3 "${REPO_ROOT}/sim/bridges/gz_cam_bridge.py" --port 5600 >"${RUN_DIR}/cam_bridge.log" 2>&1 &
 PIDS+=($!)
 
-if [[ "${STAGE}" == "s2" ]]; then
+if [[ "${STAGE}" == "s2" || "${STAGE}" == "s3" ]]; then
   echo "[launch_sim] gz_sensors_bridge (MTF-01 + TF-Luna) -> tcp:127.0.0.1:5763"
   python3 "${REPO_ROOT}/sim/bridges/gz_sensors_bridge.py" --mavlink tcp:127.0.0.1:5763 >"${RUN_DIR}/sensors_bridge.log" 2>&1 &
+  PIDS+=($!)
+fi
+if [[ "${STAGE}" == "s3" ]]; then
+  echo "[launch_sim] gz_aruco_bridge (down_camera) -> /dev/shm/inventory-aruco-target.json"
+  python3 "${REPO_ROOT}/sim/bridges/gz_aruco_bridge.py" >"${RUN_DIR}/aruco_bridge.log" 2>&1 &
   PIDS+=($!)
 fi
 

@@ -200,11 +200,87 @@
       <uri>model://calibration_stand</uri>
     </include>
 
-    <!-- Квадрокоптер inventory_drone в стартовой точке прохода (нос смотрит на +X -> стеллаж) -->
+    <!-- Стартово-посадочная площадка с физическим ArUco-маркером (DICT_4X4_50, ID=0, 0.40x0.40 м) строго в точке взлёта -->
+    <include>
+      <name>aruco_landing_pad</name>
+      <pose>0.0 1.60 0.0 0 0 0</pose>
+      <uri>model://aruco_pad</uri>
+    </include>
+
+    <!-- Квадрокоптер inventory_drone в стартовой точке напротив Секции 1 (левая, y=+1.60 м, нос на +X) -->
     <include>
       <name>iris_inventory</name>
-      <pose>0.0 0.0 0.20 0 0 0</pose>
+      <pose>0.0 1.60 0.20 0 0 0</pose>
       <uri>model://iris_inventory</uri>
     </include>
+
+    <!-- Статические обзорные камеры для записи видео и live-просмотра (без коллизий и визуалов) -->
+    <model name="observer_cameras">
+      <static>true</static>
+      <link name="observer_link">
+        <!-- От 3-го лица: в кадре все 3 секции стеллажа (y in [-2.4..+2.4]), дрон и ArUco-площадка -->
+        <sensor name="cam_third_person" type="camera">
+          <pose>-4.80 -3.60 2.75 0 0.300 0.590</pose>
+          <always_on>0</always_on>
+          <update_rate>12</update_rate>
+          <visualize>false</visualize>
+          <topic>/observer/cam_third_person/image</topic>
+          <camera>
+            <horizontal_fov>1.42</horizontal_fov>
+            <image>
+              <width>800</width>
+              <height>450</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.1</near>
+              <far>35.0</far>
+            </clip>
+          </camera>
+        </sensor>
+
+        <!-- Вид сбоку (профиль прохода: дистанция 1.5 м до стеллажа и вертикаль 0..2.5 м) -->
+        <sensor name="cam_side" type="camera">
+          <pose>0.55 -4.20 1.35 0 0 1.5707963</pose>
+          <always_on>0</always_on>
+          <update_rate>15</update_rate>
+          <visualize>false</visualize>
+          <topic>/observer/cam_side/image</topic>
+          <camera>
+            <horizontal_fov>1.25</horizontal_fov>
+            <image>
+              <width>800</width>
+              <height>450</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.1</near>
+              <far>35.0</far>
+            </clip>
+          </camera>
+        </sensor>
+
+        <!-- Вид сверху: все 3 секции стеллажа, маршрут змейкой и посадочный ArUco-маркер -->
+        <sensor name="cam_top" type="camera">
+          <pose>0.20 0.0 5.60 0 1.5707963 0</pose>
+          <always_on>0</always_on>
+          <update_rate>12</update_rate>
+          <visualize>false</visualize>
+          <topic>/observer/cam_top/image</topic>
+          <camera>
+            <horizontal_fov>1.42</horizontal_fov>
+            <image>
+              <width>800</width>
+              <height>450</height>
+              <format>R8G8B8</format>
+            </image>
+            <clip>
+              <near>0.1</near>
+              <far>35.0</far>
+            </clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
   </world>
 </sdf>

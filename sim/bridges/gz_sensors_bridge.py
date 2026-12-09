@@ -164,13 +164,13 @@ class GzSensorsBridge:
     def _connect_mavlink(self, timeout_s: float = 45.0) -> bool:
         deadline = time.monotonic() + timeout_s
         while not self._stop.is_set() and time.monotonic() < deadline:
+            m = None
             try:
                 m = mavutil.mavlink_connection(self.mavlink_addr, source_system=250)
+                hb = m.wait_heartbeat(timeout=10)
             except Exception:
-                self._stop.wait(0.5)
-                continue
-            hb = m.wait_heartbeat(timeout=10)
-            if hb is not None:
+                hb = None
+            if hb is not None and m is not None:
                 self._mav = m
                 print(
                     f"[gz_sensors_bridge] connected to {self.mavlink_addr} "
@@ -179,10 +179,11 @@ class GzSensorsBridge:
                     flush=True,
                 )
                 return True
-            try:
-                m.close()
-            except Exception:
-                pass
+            if m is not None:
+                try:
+                    m.close()
+                except Exception:
+                    pass
             self._stop.wait(0.5)
         return False
 

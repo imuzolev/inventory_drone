@@ -88,12 +88,14 @@ HEARTBEAT = 0
 SYS_STATUS = 1
 SCALED_PRESSURE = 29
 ATTITUDE = 30
+LOCAL_POSITION_NED = 32
 SERVO_OUTPUT_RAW = 36
 RC_CHANNELS = 65
 DISTANCE_SENSOR = 132
 
-# Ориентация дальномера вперёд (TF-Luna) в MAV_SENSOR_ORIENTATION.
+# Ориентация дальномеров (TF-Luna вперёд, MTF-01 вниз) в MAV_SENSOR_ORIENTATION.
 DIST_ORIENT_FORWARD = 0
+DIST_ORIENT_DOWN = 25
 DIST_GUARD_HYST_M = 0.12
 
 # MAV_SYS_STATUS_SENSOR_RC_RECEIVER в SYS_STATUS: полётник сам сообщает, видит
@@ -627,17 +629,32 @@ class Supervisor:
         self.hover_thr = hover_thr
         dz_thr = dz[1] if isinstance(dz, (tuple, list)) else float(dz)
         dz_pitch = dz[0] if isinstance(dz, (tuple, list)) and len(dz) > 0 else 0.0
-        self.shelf = (
-            ShelfController(
-                a,
-                hover_thr=hover_thr,
-                dz_thr=dz_thr,
-                pitch_back_sign=pitch_back_sign,
-                dz_pitch=dz_pitch,
-            )
-            if a.do == "shelf"
-            else None
-        )
+        dz_roll = dz[2] if isinstance(dz, (tuple, list)) and len(dz) > 2 else 0.0
+        if a.do == "shelf":
+            n_sections = int(getattr(a, "shelf_sections", 1) or 1)
+            aruco_file = str(getattr(a, "aruco_file", "") or "")
+            if n_sections > 1 or aruco_file:
+                from warehouse_mission import SnakeShelfController
+
+                self.shelf = SnakeShelfController(
+                    a,
+                    hover_thr=hover_thr,
+                    dz_thr=dz_thr,
+                    pitch_back_sign=pitch_back_sign,
+                    dz_pitch=dz_pitch,
+                    dz_roll=dz_roll,
+                    read_pause_fn=read_pause_marker,
+                )
+            else:
+                self.shelf = ShelfController(
+                    a,
+                    hover_thr=hover_thr,
+                    dz_thr=dz_thr,
+                    pitch_back_sign=pitch_back_sign,
+                    dz_pitch=dz_pitch,
+                )
+        else:
+            self.shelf = None
         self.deflect_thr = getattr(a, "deflect_thr", 0) or a.deflect
         self.go_ch = getattr(a, "go_ch", 0)
         self.go_wait = getattr(a, "go_wait", 0.0)
@@ -1398,6 +1415,7 @@ def main(a):
         (RC_CHANNELS, 20000),
         (HEARTBEAT, 250000),
         (ATTITUDE, 50000),
+        (LOCAL_POSITION_NED, 50000),
         (SCALED_PRESSURE, 100000),
         (SYS_STATUS, 200000),
         (SERVO_OUTPUT_RAW, 100000),
@@ -1409,23 +1427,31 @@ def main(a):
     a.max_angle = angle_limit(m, a)
     dz_thr = throttle_dz_us(m) if a.do == "shelf" else 0.0
     dz_pitch = 0.0
+    dz_roll = 0.0
     pitch_back_sign = 1
-    if a.do == "shelf" and getattr(a, "dist_target", 0.0) > 0.0:
+    if a.do == "shelf" and (
+        getattr(a, "dist_target", 0.0) > 0.0
+        or int(getattr(a, "shelf_sections", 1) or 1) > 1
+        or getattr(a, "aruco_file", "")
+    ):
         dz_pitch = pitch_dz_us(m)
+        rc1_dz = get_param(m, "RC1_DZ")
+        dz_roll = float(rc1_dz) if rc1_dz is not None else 0.0
         sign_arg = int(getattr(a, "dist_pitch_sign", 0) or 0)
         if sign_arg in (-1, 1):
             pitch_back_sign = sign_arg
         else:
             rc2_rev = get_param(m, "RC2_REVERSED")
             pitch_back_sign = -1 if (rc2_rev is not None and int(round(rc2_rev)) == 1) else 1
-        print(
-            "дальномер TF-Luna: цель %.2f м, защита <%.2f м, знак pitch назад=%+d"
-            % (a.dist_target, getattr(a, "dist_min", 1.0), pitch_back_sign)
-        )
+        if getattr(a, "dist_target", 0.0) > 0.0:
+            print(
+                "дальномер TF-Luna: цель %.2f м, защита <%.2f м, знак pitch назад=%+d"
+                % (a.dist_target, getattr(a, "dist_min", 1.0), pitch_back_sign)
+            )
     sup = Supervisor(
         a,
         hover_throttle(m, a.hover_thr),
-        dz=(dz_pitch, dz_thr, 0.0),
+        dz=(dz_pitch, dz_thr, dz_roll),
         pitch_back_sign=pitch_back_sign,
     )
     deadline(a, sup)
@@ -1466,15 +1492,20 @@ def main(a):
         "yaw_deg": None,
         "alt": None,
         "dist_front": None,
+        "dist_down": None,
+        "ned_x": None,
+        "ned_y": None,
         "outs": (0, 0, 0, 0),
     }
     roll_deg = pitch_deg = 0.0
     yaw_deg = None
     alt = None
     dist_front = None
+    dist_down = None
+    ned_x = ned_y = None
     p0 = None
     outs = (0, 0, 0, 0)
-    t_rc = t_att = t_baro = t_dist_front = None
+    t_rc = t_att = t_baro = t_dist_front = t_dist_down = t_ned = None
     t0 = time.time()
     t_send = 0.0
     t_rel = 0.0
@@ -1501,6 +1532,7 @@ def main(a):
                 type=[
                     "RC_CHANNELS",
                     "ATTITUDE",
+                    "LOCAL_POSITION_NED",
                     "SCALED_PRESSURE",
                     "SYS_STATUS",
                     "SERVO_OUTPUT_RAW",
@@ -1565,21 +1597,29 @@ def main(a):
                 elif kind == "HEARTBEAT":
                     st["mode"] = msg.custom_mode
                     st["armed"] = bool(msg.base_mode & 128)
+                elif kind == "LOCAL_POSITION_NED":
+                    ned_x = float(msg.x)
+                    ned_y = float(msg.y)
+                    t_ned = now
                 elif kind == "DISTANCE_SENSOR":
-                    if getattr(msg, "orientation", None) == DIST_ORIENT_FORWARD:
-                        cur_cm = getattr(msg, "current_distance", 0)
-                        dmin_cm = getattr(msg, "min_distance", 0)
-                        dmax_cm = getattr(msg, "max_distance", 0)
-                        qual = getattr(msg, "signal_quality", 0)
-                        # В MAVLink signal_quality == 1 означает невалидное/вне диапазона измерение.
-                        if (
-                            cur_cm > 0
-                            and qual != 1
-                            and (dmin_cm == 0 or cur_cm >= dmin_cm)
-                            and (dmax_cm == 0 or cur_cm <= dmax_cm)
-                        ):
-                            dist_front = cur_cm / 100.0
-                            t_dist_front = now
+                    orient = getattr(msg, "orientation", None)
+                    cur_cm = getattr(msg, "current_distance", 0)
+                    dmin_cm = getattr(msg, "min_distance", 0)
+                    dmax_cm = getattr(msg, "max_distance", 0)
+                    qual = getattr(msg, "signal_quality", 0)
+                    # В MAVLink signal_quality == 1 означает невалидное/вне диапазона измерение.
+                    valid_rng = (
+                        cur_cm > 0
+                        and qual != 1
+                        and (dmin_cm == 0 or cur_cm >= dmin_cm)
+                        and (dmax_cm == 0 or cur_cm <= dmax_cm)
+                    )
+                    if valid_rng and orient == DIST_ORIENT_FORWARD:
+                        dist_front = cur_cm / 100.0
+                        t_dist_front = now
+                    elif valid_rng and orient == DIST_ORIENT_DOWN:
+                        dist_down = cur_cm / 100.0
+                        t_dist_down = now
 
             st["rc_age"] = None if t_rc is None else now - t_rc
             st["att_age"] = None if t_att is None else now - t_att
@@ -1589,10 +1629,19 @@ def main(a):
             dist_front_fresh = (
                 dist_front if (dist_age is not None and dist_age <= a.tel_timeout) else None
             )
+            down_age = None if t_dist_down is None else now - t_dist_down
+            dist_down_fresh = (
+                dist_down if (down_age is not None and down_age <= a.tel_timeout) else None
+            )
+            ned_age = None if t_ned is None else now - t_ned
+            ned_ok = ned_age is not None and ned_age <= a.tel_timeout
             st["pitch_deg"] = pitch_deg
             st["yaw_deg"] = yaw_deg
             st["alt"] = alt_fresh
             st["dist_front"] = dist_front_fresh
+            st["dist_down"] = dist_down_fresh
+            st["ned_x"] = ned_x if ned_ok else None
+            st["ned_y"] = ned_y if ned_ok else None
             st["outs"] = outs
 
             request = operator.take()
@@ -1987,6 +2036,73 @@ def build_parser():
         type=int,
         default=0,
         help="отклонение ch1 (roll) при переходе к соседней колонке, мкс (+ вправо, - влево)",
+    )
+    # --- опциональный многосекционный маршрут «змейкой» и посадка по ArUco ---
+    p.add_argument(
+        "--shelf-sections",
+        type=int,
+        default=1,
+        help="число секций стеллажа в проходе (1 = стандартный проход вверх-вниз; 3 = змейка по 3 секциям)",
+    )
+    p.add_argument(
+        "--shelf-bay-step",
+        type=float,
+        default=1.60,
+        help="шаг горизонтального перехода между соседними секциями, м",
+    )
+    p.add_argument(
+        "--shelf-shift-dir",
+        type=int,
+        choices=(-1, 1),
+        default=1,
+        help="направление перехода по секциям (+1 вправо по борту, -1 влево)",
+    )
+    p.add_argument(
+        "--shelf-lat-kp",
+        type=float,
+        default=150.0,
+        help="пропорциональный коэффициент бокового удержания/сдвига, мкс/м",
+    )
+    p.add_argument(
+        "--shelf-shift-max-us",
+        type=int,
+        default=130,
+        help="макс. отклонение roll при переходе между секциями, мкс",
+    )
+    p.add_argument(
+        "--shelf-shift-tol",
+        type=float,
+        default=0.14,
+        help="допуск выхода на ось следующей секции, м",
+    )
+    p.add_argument(
+        "--aruco-file",
+        default="",
+        help="JSON-файл цели ArUco нижней камеры (пусто = без визуальной посадки)",
+    )
+    p.add_argument(
+        "--aruco-ttl",
+        type=float,
+        default=0.6,
+        help="таймаут свежести детекции ArUco, с",
+    )
+    p.add_argument(
+        "--aruco-rel-fwd",
+        type=float,
+        default=0.0,
+        help="относительная координата ArUco вперёд от точки взлёта (0.0 = на точке взлёта), м",
+    )
+    p.add_argument(
+        "--aruco-rel-right",
+        type=float,
+        default=0.0,
+        help="относительная координата ArUco вправо от точки взлёта, м (0.0 = возврат в точку взлёта)",
+    )
+    p.add_argument(
+        "--aruco-transit-alt-rel",
+        type=float,
+        default=1.25,
+        help="высота перелёта к зоне ArUco сверх alt0, м",
     )
     p.add_argument("--log", default=next_log("fpv"))
     return p

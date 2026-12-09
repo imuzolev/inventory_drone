@@ -35,10 +35,11 @@
   - Построена с нуля отдельно от архивного стека Phase 0 (`archive/pre-cleanup-2026-12-09`): в складском мире с физическими этикетками 1:1 из `real/print/` запускает реальные бортовые модули `fpv_handoff.py`, `barcode_reader.py`, `fpv_report.py` и `make_report.py` через видеомост `gz_cam_bridge.py`, виртуальный пульт `virtual_rc.py` и мост датчиков `gz_sensors_bridge.py` (MTF-01 + TF-Luna, опция `--visual-flow`).
   - **S1 (`sim/out/s1_20261209_192706`, `ALT_HOLD`, DV20 1080p):** распознано **14/16 (88%)** (QR 7/8, Code128 7/8; полки 1–3 по 100%, полка 4 — 50%), `0` срывов `echo`/`rc_ok`, `2907/2907` строк полного 4-канального перехвата (вкл. шевеление стиков пилота), `5` пауз по штрихкоду (`0.4 с`).
   - **S2 (`sim/out/s2_20261209_195454`, честный GPS-denied `GPS_TYPE=0`, `gps_fix=0`, MTF-01 + TF-Luna, `LOITER`, 7/7 PASS):** распознано **16/16 (100%)** (QR 8/8, Code128 8/8; все 4 полки по 100%), удержание точки под порывом (`dx=0.20 м`, `dy=0.18 м`, `tilt=5.4°`), `1` срабатывание защиты `< 1.0 м` (`min=0.91 м`, медиана `1.43 м`, `max=2.34 м`), `8` пауз (`0.9 с`), `0` срывов `echo`/`rc_ok`, `5863/5863` строк 4-осевого перехвата (`0` нарушений).
-- **Точечные добавления S1–S2 в `real/` (100% обратная совместимость с реальным бортом):**
+  - **S3 (`sim/out/s3_20261209_212135`, 3 секции «змейкой» QR-only + возврат в точку взлёта на ArUco + Excel `.xlsx`, 10/10 PASS):** распознано **48/48 QR (100%)** (**24/24 ячеек `A1..F4`**, **24/24 коробок `A..X`**, **24/24 подтверждённых пар `OK`** в `inventory_report.xlsx`), ArUco ID=0 расположен строго на точке взлёта `(0.00, +1.60)` — после 3-й секции борт возвращается в стартовую точку и садится с ошибкой **`0.039 м` (3.9 см)**, TF-Luna медиана `1.50 м` (`min 1.43 м`), `17` пауз (`2.7 с`), `0` срывов `echo`/`rc_ok`, `18758/18758` строк 4-осевого перехвата (`0` нарушений), 5 валидных MP4 (на `ONBOARD (DV20)` каждый QR в реальном времени выделен bbox с распознанным значением и счётчиком `QR: 48/48`, в слоте 3 `overview_quad.mp4` — `DOWNWARD (ARUCO)`).
+- **Точечные добавления S1–S3 в `real/` (100% обратная совместимость с реальным бортом):**
   - `real/onboard/` (`frame_source.py`, `barcode_reader.py`): источник `--source stream --input tcp://host:port` (stdlib + numpy, политика *latest-frame*, без импортов Gazebo; тесты `test_stream_source.py`).
-  - `real/flight/ardupilot/fpv_handoff.py`: приём `DISTANCE_SENSOR` (`orient=0`) и колонка `dist_front_m` в `fpv_*.csv`, опциональный допуск `LOITER` (`--take-mode loiter|alt_or_loiter`), контур удержания дистанции и защиты по TF-Luna (`--dist-target`, `--dist-min`, `--dist-gap-m` и сопутствующие параметры, стоп набора и мягкий отход при `< dist-min`), опциональный шаг `--shelf-shift-sec`/`--shelf-shift-us` (тесты `test_shelf_distance_and_loiter.py`).
-  - `fpv_report.py` и `make_report.py` (`--flight-log`): сводка дистанции до стеллажа по `dist_front_m` (мин/медиана/макс) и контроль срабатываний защиты `< 1.0 м`.
+  - `real/flight/ardupilot/`: приём `DISTANCE_SENSOR` (`orient=0/25`) и `LOCAL_POSITION_NED`, колонка `dist_front_m`, опциональный допуск `LOITER`, контур дистанции TF-Luna, многосекционный контроллер `warehouse_mission.py` (`SnakeShelfController`, `--shelf-sections 3`) и визуальная посадка на ArUco `aruco_landing.py` (`ArucoDetector`, `ArucoLandingController`, `--aruco-file`; тесты `test_shelf_distance_and_loiter.py`, `test_aruco_and_snake.py`).
+  - `fpv_report.py` и `real/report/` (`make_report.py`, `excel_export.py`): сводка дистанции TF-Luna, привязка пар «ячейка ↔ коробка» по `bbox_px` и экспорт Excel `--xlsx` (листы `Инвентаризация` и `Сводка`) + `--mission-meta` (тесты `test_excel_export.py`).
 
 ---
 
@@ -55,19 +56,19 @@
 | **Э2** | Ручной облёт стеллажа пилотом с записью читалки | ⏳ После Э0.4–0.5 |
 | **Э3** | `--do shelf` + `PauseMarker` (Э3.3) + `install_flight.sh` + 1D-физика/E2E | ✅ Программная часть готова на 100%; ⏳ стенд без винтов на OP5B (Э3.1–Э3.2) |
 | **Э4** | Автономный проход вдоль стеллажа в воздухе (`--do shelf`, 4 канала + читалка) | ⏳ После Э2 и Э3.2 |
-| **S1–S2** | Изолированная 3D-симуляция [`sim/`](sim/) (Gazebo Harmonic + ArduCopter SITL на реальных модулях `real/`) | ✅ **Выполнено** (S1 `14/16 = 88%`, S2 GPS-denied MTF-01 + TF-Luna `16/16 = 100%`, 7/7 PASS) |
+| **S1–S3** | Изолированная 3D-симуляция [`sim/`](sim/) (Gazebo Harmonic + ArduCopter SITL на реальных модулях `real/`) | ✅ **Выполнено** (S1 `14/16 = 88%`, S2 GPS-denied `16/16 = 100%`, S3 3 секции «змейкой» QR-only `48/48 = 100%` + QR bbox в FPV + `.xlsx` + возврат в точку взлёта на ArUco `0.039 м`, 10/10 PASS) |
 
 ---
 
 ## 3. Текущие проверки (локально на ПК, без железа)
 
 - `py -3 -m py_compile` по всем `.py` в `real/flight/`, `real/onboard/`, `real/report/`, `real/print/` (51 файл) и `sim/` (7 файлов) — **58 файлов, 100% PASS**.
-- `py -3 -m pytest real/flight/tests real/onboard/tests real/report real/print/tests -q` — **194 passed, 2 skipped**:
-  - `real/flight/tests`: **43 passed** (`test_shelf_mode`, `test_shelf_closed_loop`, `test_shelf_distance_and_loiter`, `test_config_consistency`, `test_fpv_handoff`, `test_fpv_loop`, `test_fpv_params`, `test_fpv_report`, `test_fc_ardupilot`);
-  - `real/onboard/tests`: **130 passed, 2 skipped** (включая `test_pause_marker`, `test_stream_source` и `test_optics_audit`);
-  - `real/report`: **16 passed** (включая многопроходную сводку Э2/Э4, `--flight-log`, `--cam-lag-s` и сводку `dist_front_m`);
-  - `real/print/tests`: **5 passed** (`test_print_sheets`, включая кириллицу, 100% декодирование PDF и `cp1251`).
-- `ruff check real/onboard real/report real/print real/flight/tests/test_config_consistency.py real/flight/tests/test_shelf_closed_loop.py` — **0 ошибок** (`All checks passed!`).
+- `py -3 -m pytest real/flight/tests real/onboard/tests real/report real/print/tests -q` — **207 passed, 2 skipped**:
+  - `real/flight/tests`: **49 passed** (вкл. `test_aruco_and_snake`);
+  - `real/onboard/tests`: **130 passed, 2 skipped** (вкл. `test_pause_marker`, `test_stream_source`, `test_optics_audit`);
+  - `real/report`: **19 passed** (вкл. `test_excel_export`);
+  - `real/print/tests`: **9 passed** (вкл. `test_sim_qr_labels`).
+- `ruff check real/onboard real/report real/print real/flight/ardupilot/aruco_landing.py real/flight/ardupilot/warehouse_mission.py real/flight/tests/test_aruco_and_snake.py real/flight/tests/test_config_consistency.py real/flight/tests/test_shelf_closed_loop.py` — **0 ошибок** (`All checks passed!`).
 - `bash -n` на `install_flight.sh`, `install_onboard.sh` и `probe_onboard.sh`, а также `install_flight.sh --dry-run --preset level|shelf` — **PASS (exit 0)**.
 
 ---

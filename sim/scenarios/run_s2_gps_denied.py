@@ -245,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gust-sec", type=float, default=2.8, help="длительность порыва, с")
     ap.add_argument("--approach-dist", type=float, default=0.90, help="целевая дистанция сближения (< 1.0 м) перед CH6, м")
     ap.add_argument("--max-pass-sec", type=float, default=120.0)
+    ap.add_argument("--record-video", action="store_true", help="записывать MP4 с 4 ракурсов (onboard/3rd/side/top + quad)")
+    ap.add_argument("--video-fps", type=float, default=15.0, help="FPS записи видео")
+    ap.add_argument("--preview-port", type=int, default=0, help="TCP-порт live-просмотрщика (0 = выкл)")
     ap.add_argument("--out-dir", type=Path, default=None)
     args = ap.parse_args(argv)
 
@@ -260,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     env = _sim_env()
     rc = VirtualRC(host="127.0.0.1", port=5501, hz=50.0)
 
-    gz_proc = sitl_proc = cam_proc = sensors_proc = handoff_proc = reader_proc = None
+    gz_proc = sitl_proc = cam_proc = sensors_proc = recorder_proc = handoff_proc = reader_proc = None
     fpv_csv = run_dir / "fpv_0001.csv"
     handoff_stdout = run_dir / "fpv_handoff.log"
 
@@ -367,18 +370,46 @@ def main(argv: list[str] | None = None) -> int:
             sensors_cmd, env=env, stdout=sensors_log, stderr=subprocess.STDOUT
         )
 
+        if args.record_video or args.preview_port > 0:
+            video_dir = run_dir / "videos"
+            rec_log = (run_dir / "video_recorder.log").open("w", encoding="utf-8")
+            rec_cmd = [
+                sys.executable,
+                "-u",
+                str(SIM_DIR / "bridges" / "gz_video_recorder.py"),
+                "--out-dir",
+                str(video_dir),
+                "--fps",
+                f"{args.video_fps:.1f}",
+            ]
+            if args.preview_port > 0:
+                rec_cmd += ["--preview-port", str(args.preview_port)]
+            print(
+                f"[s2] starting gz_video_recorder.py -> {video_dir}"
+                + (f" (live tcp:{args.preview_port})" if args.preview_port > 0 else ""),
+                flush=True,
+            )
+            recorder_proc = subprocess.Popen(
+                rec_cmd, env=env, stdout=rec_log, stderr=subprocess.STDOUT
+            )
+
         # 4. Подключение наблюдателя пилота к SERIAL0 (tcp:127.0.0.1:5760)
         m = None
         for _ in range(30):
+            cand = None
             try:
                 cand = mavutil.mavlink_connection("tcp:127.0.0.1:5760")
+                hb = cand.wait_heartbeat(timeout=10)
             except Exception:
-                time.sleep(0.5)
-                continue
-            if cand.wait_heartbeat(timeout=30) is not None:
+                hb = None
+            if hb is not None and cand is not None:
                 m = cand
                 break
-            cand.close()
+            if cand is not None:
+                try:
+                    cand.close()
+                except Exception:
+                    pass
             time.sleep(0.5)
         if m is None:
             raise RuntimeError("Не удалось подключиться к SITL tcp:127.0.0.1:5760")
@@ -722,6 +753,7 @@ def main(argv: list[str] | None = None) -> int:
         _stop_proc(reader_proc, "barcode_reader", signal.SIGINT)
         _stop_proc(handoff_proc, "fpv_handoff", signal.SIGINT)
         rc.stop()
+        _stop_proc(recorder_proc, "video_recorder", signal.SIGINT, timeout=20.0)
         _stop_proc(sensors_proc, "sensors_bridge", signal.SIGINT)
         _stop_proc(cam_proc, "cam_bridge", signal.SIGINT)
         _stop_proc(sitl_proc, "sitl", signal.SIGTERM)

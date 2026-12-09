@@ -165,6 +165,27 @@
           </clip>
         </camera>
       </sensor>
+
+      <!-- Нижняя обзорная / посадочная камера ArUco (строго вниз -Z, под корпусом, 800x450 @ 12 Hz, HFOV 86 deg) -->
+      <sensor name="down_aruco_camera" type="camera">
+        <pose>0.0 0 -0.11 0 1.5707963 0</pose>
+        <always_on>1</always_on>
+        <update_rate>12</update_rate>
+        <visualize>false</visualize>
+        <topic>/iris_inventory/down_camera/image</topic>
+        <camera>
+          <horizontal_fov>1.5009832</horizontal_fov>
+          <image>
+            <width>800</width>
+            <height>450</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.02</near>
+            <far>15.0</far>
+          </clip>
+        </camera>
+      </sensor>
     </link>
 
     <joint name="payload_joint" type="fixed">
@@ -346,7 +367,7 @@
     <plugin name="ArduPilotPlugin" filename="ArduPilotPlugin">
       <fdm_addr>127.0.0.1</fdm_addr>
       <fdm_port_in>9002</fdm_port_in>
-      <connectionTimeoutMaxCount>5</connectionTimeoutMaxCount>
+      <connectionTimeoutMaxCount>25</connectionTimeoutMaxCount>
       <lock_step>1</lock_step>
       <no_time_sync>1</no_time_sync>
       <have_32_channels>0</have_32_channels>

@@ -614,6 +614,16 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         help="явная поправка задержки камеры, с (вычитается из t_unix при привязке к --flight-log)",
     )
+    ap.add_argument(
+        "--xlsx",
+        type=Path,
+        help="путь для экспорта Excel-таблицы (.xlsx) с привязкой «ячейка ↔ коробка» и сводкой",
+    )
+    ap.add_argument(
+        "--mission-meta",
+        type=Path,
+        help="опциональный JSON с метаданными миссии (GPS-denied, ошибка посадки ArUco и др.) для Excel",
+    )
     args = ap.parse_args(argv)
     try:
         scans = _expand(args.scans)
@@ -622,19 +632,56 @@ def main(argv: list[str] | None = None) -> int:
         out = args.out or _default_out(scans[0])
         if out.exists():
             raise ReportError(f"{out} уже есть — не перезаписываю")
+        if args.xlsx is not None and args.xlsx.exists():
+            raise ReportError(f"{args.xlsx} уже есть — не перезаписываю")
+        mission_meta = None
+        if args.mission_meta is not None:
+            try:
+                mission_meta = json.loads(args.mission_meta.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise ReportError(f"{args.mission_meta}: не читается JSON ({e})") from e
+        purposes = set(args.purpose or ["shelf"])
         rep = build_report(
             scans,
             args.expected,
-            set(args.purpose or ["shelf"]),
+            purposes,
             flight_log_path=args.flight_log,
             cam_lag_s=args.cam_lag_s,
         )
         out.write_text(rep.markdown, encoding="utf-8")
+        if args.xlsx is not None:
+            report_dir = str(Path(__file__).resolve().parent)
+            if report_dir not in sys.path:
+                sys.path.insert(0, report_dir)
+            import excel_export
+
+            scan_rows = load_scans(scans)
+            expected_rows = load_expected(args.expected, purposes)
+            telemetry = load_flight_log(args.flight_log) if args.flight_log is not None else None
+            extra_lag_s, _ = (
+                _resolve_cam_lag(scans, args.cam_lag_s) if telemetry is not None else (0.0, "")
+            )
+            pairing = excel_export.pair_cells_and_boxes(
+                scan_rows,
+                expected_rows,
+                telemetry=telemetry,
+                extra_lag_s=extra_lag_s,
+                interpolate_alt_fn=interpolate_alt,
+            )
+            excel_export.export_xlsx(
+                args.xlsx,
+                pairing,
+                telemetry=telemetry,
+                mission_meta=mission_meta,
+                scan_files=[p.name for p in scans],
+            )
     except ReportError as e:
         print(f"ошибка: {e}", file=sys.stderr)
         return 1
     share = rep.found / rep.expected
     print(f"Отчёт: {out}")
+    if args.xlsx is not None:
+        print(f"Excel: {args.xlsx}")
     print(f"Строк чтений: {rep.rows}. Найдено {rep.found} из {rep.expected} ({share:.0%}).")
     for sym, (exp, fnd) in rep.by_symbology.items():
         print(f"  {sym}: {fnd} из {exp} ({fnd / exp:.0%})")
