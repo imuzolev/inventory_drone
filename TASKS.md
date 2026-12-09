@@ -16,7 +16,7 @@
 - [x] Провести воспроизводимый аудит оптики DECXIN vs DV20 (`real/onboard/tests/test_optics_audit.py`) и зафиксировать выводы в [`real/HARDWARE.md`](real/HARDWARE.md) и `barcode_reader_op5b_decxin.yaml` (для стеллажа QR + Code128 с 1.5 м нужна DV20 1080p; DECXIN 640×480 даёт 0% чтений на 1.5 м).
 - [x] Подготовить и проверить деплой/конфиги: создать `real/flight/deploy/install_flight.sh`, обновить `real/onboard/deploy/deploy.yaml` (`192.168.0.59`), добавить `sync` в `install_onboard.sh`, починить `--help` под `cp1251` без `pymavlink`, согласовать `ARMING_SKIPCHK` в `fpv_params.py` с живым `copter-gold.param` (`64`), покрыть всё автоаудитом `real/flight/tests/test_config_consistency.py`.
 - [x] Перевести правила и корневую документацию на стандарт Gemini (`AGENTS.md`, `PROJECT_SUMMARY.md`, `HARDWARE_SPEC.md`, `CURRENT_STATE.md`, `TASKS.md`, `ERROR_LOG.md`) и очистить `main` от устаревших файлов Claude/Cursor/симуляции (архивный снимок сохранён в теге `archive/pre-cleanup-2026-12-09`).
-- [x] Полная локальная верификация без железа: `py_compile` (48 файлов PASS), `pytest` (**172 passed, 2 skipped**), `ruff check real/onboard real/report` (**0 ошибок**).
+- [x] Полная локальная верификация без железа: `py_compile` (48 файлов PASS), `pytest` (**173 passed, 2 skipped**), `ruff check real/onboard real/report` (**0 ошибок**).
 
 ---
 
@@ -29,7 +29,7 @@
 - [ ] **Э0.5:** Пройти руками вдоль колонки (`~0.3 м/с` на `1.5 м`), собрать отчёт `real/report/make_report.py` — критерий **≥ 90%** кодов.
 
 ### Э3 — Стенд `--do shelf` на реальном FC (⚠️ ВИНТЫ СНЯТЫ)
-- [ ] **Э3.1:** Проверить на OP5B `fpv_params.py check` (осознанно проверить живое значение `ARMING_SKIPCHK=64` — бит 6 `RC Channels`: оставить или обнулить после проверки пределов `RC5..8`) и `fpv_handoff.py --scan`.
+- [ ] **Э3.1:** Проверить на OP5B `fpv_params.py check` (осознанно проверить `ARMING_SKIPCHK=64` — бит 6 `RC Channels`, и фактическое `RC5_OPTION` для `CH5` = арм: `153` vs `31` в дампе `04.12.2026`) и `fpv_handoff.py --scan`.
 - [ ] **Э3.2:** С согласия оператора проверить `--do shelf` на столе (винты сняты, поднимая аппарат руками для имитации барометра) совместно с `barcode-reader.service`: убедиться по `fpv_report.py`, что `ovr_roll=0, ovr_pitch=0, ovr_yaw=0`, `ovr_thr` отрабатывает подъём / паузу по `/dev/shm/inventory-barcode-pause` / потолок / спуск, а `CH6` вниз мгновенно снимает подмену.
 
 ### Э2 и Э4 — Лётные испытания (пропгарды обязательны)

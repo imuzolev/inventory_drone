@@ -133,11 +133,12 @@ def test_copter_params_match_checks_and_preflight(monkeypatch):
     assert round(gold["SERIAL4_BAUD"]) == 115
     assert round(gold["FS_THR_ENABLE"]) == 3
 
-    # 4. Сквозной прогон fpv_handoff.preflight() по живому дампу copter-gold.param.
+    # 4. Сквозной прогон fpv_handoff.preflight() по живому дампу copter-gold.param
+    #    с неиспользуемым CH8 (chan8_raw=0, дефолт --go-ch 0).
     class FakeLink:
         def recv_match(self, type=None, blocking=False, timeout=0):
             return types.SimpleNamespace(
-                chancount=8,
+                chancount=7,
                 chan1_raw=1500,
                 chan2_raw=1500,
                 chan3_raw=1000,
@@ -145,11 +146,12 @@ def test_copter_params_match_checks_and_preflight(monkeypatch):
                 chan5_raw=2000,
                 chan6_raw=1000,
                 chan7_raw=1500,
-                chan8_raw=1000,
+                chan8_raw=0,
             )
 
     monkeypatch.setattr(fpv_handoff, "get_param", lambda _m, n: gold.get(n))
     args = fpv_handoff.build_parser().parse_args(["--do", "shelf", "--rc-probe", "0.02"])
+    assert args.go_ch == 0
     rate = fpv_handoff.preflight(FakeLink(), args)
     assert rate > 0.0
 
@@ -171,6 +173,7 @@ def test_handoff_execstart_and_presets_parse():
     base_ns = parser.parse_args(base_args)
     assert base_ns.do == "level"
     assert base_ns.take_mode == "alt_hold"
+    assert base_ns.go_ch == 0
 
     conf_lines = (FLIGHT_DEPLOY_DIR / "handoff.conf.example").read_text(encoding="utf-8").splitlines()
     preset_re = re.compile(r'^(#\s*)?HANDOFF_ARGS="([^"]*)"\s*$')

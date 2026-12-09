@@ -803,3 +803,24 @@ def test_shelf_main_loop_refuses_stabilize(tmp_path):
     )
     assert "shelf только в ALT_HOLD" in out, out[-400:]
     assert all(_is_release(f) for _, f in wire)
+
+
+def test_shelf_starts_immediately_without_ch8():
+    """По умолчанию (--go-ch 0, CH8 не используется) CH6 вверх сразу запускает --do shelf."""
+    cfg = shelf_cfg(go_ch=0, shelf_top=2.0, shelf_climb_us=80)
+    sup = Supervisor(cfg, hover_thr=HOVER)
+
+    # CH6 вниз — управление у пилота
+    cmd, _ = sup.step(0.0, st_frame(sw=1000, go=0, alt=1.0))
+    assert cmd is None
+
+    # CH6 вверх (CH8 = 0) -> сразу подъём только по ch3
+    cmd, ev = sup.step(1.0, st_frame(sw=1900, go=0, alt=1.0))
+    assert ev is not None and "ПРИНЯТО Pi" in ev
+    assert cmd == (0, 0, HOVER + 80, 0)
+    assert sup.phase == "стеллаж: подъём"
+
+    # CH6 вниз -> мгновенный возврат пилоту
+    cmd, _ = sup.step(2.0, st_frame(sw=1000, go=0, alt=1.5))
+    assert cmd is RELEASE
+

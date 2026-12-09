@@ -24,7 +24,7 @@
 |---|---|
 | `fc.py` | общий MAVLink-хелпер: `connect` (`DRONE_FC`/`SLING_FC`/USB `1209:5741`), параметры, режимы ArduCopter, `arm`/`disarm_hard`, `rc_override`/`rc_release`, `next_log`, `body_axes_ned` |
 | `fc_ardupilot.py` | подтверждённый `ARM` / аварийный `DISARM` / режимы `STABILIZE`/`ALT_HOLD`/`LAND` / `--listen` по `HEARTBEAT` |
-| `fpv_handoff.py` | боевой контур передачи управления **Пульт ↔ Orange Pi 5B** (`CH6` кто рулит, `CH8` упражнение; упражнения `level`, `pitch`, `roll`, `doublet`, `sine`, `climb`, `motors`, **`shelf`**) |
+| `fpv_handoff.py` | боевой контур передачи управления **Пульт ↔ Orange Pi 5B** (`CH6` кто рулит и старт упражнения, `--go-ch 0` — `CH8` не используется; упражнения `level`, `pitch`, `roll`, `doublet`, `sine`, `climb`, `motors`, **`shelf`**) |
 | `fpv_params.py` | сверка (`check`) и запись (`apply --write`) параметров FC с аппаратным замком `motor_guard` (урок `ERR-H-005`) |
 | `fpv_report.py` | разбор полётных CSV-логов `fpv_*.csv` (задержка тумблера, t90, перерегулирование, дрожь, баланс моторов + автоматическая сводка `--do shelf`: высоты, паузы, потолок, потеря барометра, проверка инварианта `ovr_roll=ovr_pitch=ovr_yaw=0`) |
 | `params.py` | чтение (`get`), точечная запись (`set`) и полный дамп (`dump`) параметров FC |
@@ -58,5 +58,5 @@ DRONE_FC=/dev/ttyS0 python3 fpv_handoff.py --do shelf \
 python3 fpv_params.py check       # сверить ключевые параметры FC (проверить живое значение ARMING_SKIPCHK=64)
 python3 ahrs_check.py             # знаки наклона (нос вниз = -, крен вправо = +)
 python3 arm.py check              # PreArm должен молчать
-python3 fpv_handoff.py --scan     # проверить каналы пульта (CH5/CH6/CH7/CH8)
+python3 fpv_handoff.py --scan     # проверить каналы пульта (CH5/CH6/CH7; CH8 не используется)
 ```

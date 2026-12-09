@@ -21,10 +21,10 @@
 
 ```text
 Пульт EdgeTX (ELRS)                 Orange Pi 5B (/dev/ttyS0)                SoloGood F405 (ArduCopter)
-  CH5 (SE): E-Stop (RC5_OPTION=31) ────────────────────────────────────────► Аппаратный стоп моторов
+  CH5 (SE): Арм / дизарм ──────────────────────────────────────────────────► ARM / DISARM моторов
   CH7 (SB): STABILIZE/ALT_HOLD/LAND ───────────────────────────────────────► Режим полёта (FLTMODE_CH=7)
-  CH6 (SF): Кто рулит (Pi / пилот)  ──► real/flight/ardupilot/fpv_handoff.py
-  CH8 (SC): Старт/отмена упражнения ──►   --do shelf (только ALT_HOLD)  ───► RC_CHANNELS_OVERRIDE (ch3=газ)
+  CH6 (SF): Передача пилот ↔ Pi ────► real/flight/ardupilot/fpv_handoff.py
+            (--go-ch 0, CH8 не исп.)►   --do shelf (только ALT_HOLD)  ───► RC_CHANNELS_OVERRIDE (ch3=газ)
   Стики roll/pitch/yaw ─────────────────── 0 (остаются пилоту) ────────────► Пилот держит позицию/дистанцию
                                          ▲ /dev/shm/inventory-barcode-pause
   Камера DECXIN / DV20 ─────────────► real/onboard/barcode_reader.py (zxing-cpp)
@@ -37,7 +37,7 @@
 
 | Каталог | Назначение | Статус на `09.12.2026` |
 |---|---|---|
-| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (`--do shelf`, таймаут свежести `SCALED_PRESSURE`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` (сводка `--do shelf`) и стендовые утилиты | ✅ Интегрировано, 33 теста PASS (вкл. 1D-физику, E2E и аудит конфигов) |
+| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (`--do shelf`, `--go-ch 0`, таймаут свежести `SCALED_PRESSURE`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` (сводка `--do shelf`) и стендовые утилиты | ✅ Интегрировано, 34 теста PASS (вкл. 1D-физику, E2E и аудит конфигов) |
 | [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param` 1097/1097, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) | ✅ Готово |
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) | ✅ Готово |
 | [`real/flight/deploy/`](real/flight/deploy/) | `install_flight.sh` (`--dry-run`, `--preset level\|shelf`, `sync`), `inventory-handoff.service` (совместим с `barcode-reader.service`), `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные `orangepiEnv.txt`/`fstab` | ✅ Готово и проверено |

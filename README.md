@@ -26,7 +26,7 @@
 ## Проверка на ПК (Windows PowerShell 5.1)
 
 ```powershell
-# Полный прогон unit/E2E/аудит-тестов (работает без pymavlink и pyserial; 172 passed, 2 skipped)
+# Полный прогон unit/E2E/аудит-тестов (работает без pymavlink и pyserial; 173 passed, 2 skipped)
 py -3 -m pytest real\flight\tests real\onboard\tests real\report -q
 
 # Линтер читалки, отчётов и аудита конфигов (0 ошибок)

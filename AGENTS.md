@@ -25,13 +25,13 @@
 ## Архитектура системы (актуально на 09.12.2026)
 
 - **Полётная база (`real/flight/`):** перенесена из проверенного эталона Коптера (`v1.0-copter-gold`, `04.12.2026`) и полностью самодостаточна:
-  - `real/flight/ardupilot/fpv_handoff.py` (`inventory-handoff.service`) → MAVLink `RC_CHANNELS_OVERRIDE` → **ArduCopter V4.8.0-dev** (`ALT_HOLD`, передача `CH6` / упражнение `CH8`).
+  - `real/flight/ardupilot/fpv_handoff.py` (`inventory-handoff.service`) → MAVLink `RC_CHANNELS_OVERRIDE` → **ArduCopter V4.8.0-dev** (`ALT_HOLD`, передача и запуск упражнения по `CH6`, `--go-ch 0`, `CH8` не используется).
   - Инвентаризационный режим **`--do shelf`** (Э3–Э4): работает только в `ALT_HOLD`, Pi подменяет **только газ (`ch3`)**, отдавая `roll=0, pitch=0, yaw=0` пилоту; подъём до `--shelf-top`, пауза по маркеру `/dev/shm/inventory-barcode-pause` с таймаутом и лимитом `--shelf-pause-max`, жёсткий потолок `--shelf-top + --shelf-ceiling-margin`, безопасный вис при потере барометра.
 - **Бортовая читалка штрихкодов (`real/onboard/`):** `barcode_reader.py` (`zxing-cpp`, CSV + кадры-доказательства, профили `barcode_reader.yaml` под DV20 и `barcode_reader_op5b_decxin.yaml` под OP5B + DECXIN, служба `barcode-reader.service`).
 - **Печать и отчётность (`real/print/`, `real/report/`):** генерация PDF-лесенок и этикеток (`make_sheets.py`) и сборка Markdown-отчёта (`make_report.py`).
 - **Бортовой компьютер:** **Orange Pi 5B** (RK3588, `orangepi@192.168.0.59`, время `MSK +0300`), UART к FC **`/dev/ttyS0`** (`overlays=uart0-m2`, `115200` бод, `DRONE_FC=/dev/ttyS0`).
   - Корень `/` на OP5B смонтирован с **`commit=600`** → **после любой записи файлов на борт обязательно `sync && sudo sync`**.
-- **Полётный контроллер (FC):** **SoloGood F405** → цель ArduPilot **`FlyFishRCF405`** (`board_id = 1226`), прошивка **`ArduCopter V4.8.0-dev`**, рама `QUAD/BF_X` (`FRAME_TYPE=12`), `MOT_PWM_TYPE=5` (`DShot300`), `AHRS_ORIENTATION=14`, `RC_OVERRIDE_TIME=0.2`, `FLTMODE_CH=7`, `RC5_OPTION=31` (E-Stop), `RC2_REVERSED=1`.
+- **Полётный контроллер (FC):** **SoloGood F405** → цель ArduPilot **`FlyFishRCF405`** (`board_id = 1226`), прошивка **`ArduCopter V4.8.0-dev`**, рама `QUAD/BF_X` (`FRAME_TYPE=12`), `MOT_PWM_TYPE=5` (`DShot300`), `AHRS_ORIENTATION=14`, `RC_OVERRIDE_TIME=0.2`, `FLTMODE_CH=7`, `CH5` = арм (сверить `RC5_OPTION` на живом FC: `153` ArmDisarm / в дампе `04.12.2026` — `31`), `RC2_REVERSED=1`.
 - **Радиоуправление:** ExpressLRS 2.4 ГГц (`SERIAL1=23`), пульт EdgeTX (TX12 Mk II / Pocket, модель `real/flight/config/edgetx/sling.yml`).
 - **Камеры:** USB 3.0 **DECXIN** (`/dev/v4l/by-id/usb-Generic_USB_Camera_20000001-video-index0`, `cam_lag_s: 0.10`, `rotate.deg: 0`) и/или **Jieli DV20** (1080p, `cam_lag_s: 0.32`, `rotate.deg: 180`).
 - **Навигация:** GPS-denied (IMU + барометр; в плане — MTF-01 вниз + TF-Luna вперёд, позже Livox Mid-360).
@@ -102,8 +102,8 @@
 
 1. **Пропгарды / защита винтов** обязательны при работе в помещении или вблизи стеллажей.
 2. **Дистанция до стеллажа:** не ближе **1.5 м** без активного дальномера вперёд; люди — за спиной пилота на безопасной дистанции (на улице ≥ 10 м).
-3. **Приоритет пилота:** взлёт, посадка и аварийный стоп (`CH5` E-Stop) всегда за пилотом; `CH6` вниз мгновенно возвращает все каналы; в `--do shelf` Pi никогда не подменяет `roll/pitch/yaw` (всегда `0` пилоту).
+3. **Приоритет пилота:** взлёт, посадка и арм/дизарм (`CH5`) всегда за пилотом; `CH6` вниз мгновенно возвращает все каналы; в `--do shelf` Pi никогда не подменяет `roll/pitch/yaw` (всегда `0` пилоту).
 4. **Запрет disarm в воздухе:** полётный скрипт `fpv_handoff.py` ни при каких обстоятельствах не разоружает дрон в воздухе (в `finally` — только `rc_release`).
 5. **Жёсткий потолок:** в `--do shelf` потолок `alt0 + --shelf-top + --shelf-ceiling-margin` обязателен и не отключается сигналом читалки штрихкодов; учитывать высоту потолка, балок, светильников и спринклеров.
-6. **Порядок включения:** сначала пульт (ELRS), проверка тумблеров (`CH5` вверх, `CH6/CH7/CH8` вниз), затем силовая батарея 6S.
+6. **Порядок включения:** сначала пульт (ELRS), проверка тумблеров (`CH5` дизарм, `CH6` пилот, `CH7` `STABILIZE`; `CH8` не используется), затем силовая батарея 6S.
 7. **Логи вне zram:** на Orange Pi 5B `/var/log` в zram — все полётные логи и CSV читалки писать в `/home/orangepi/...`, с `fsync` и `sync && sudo sync` перед снятием питания.

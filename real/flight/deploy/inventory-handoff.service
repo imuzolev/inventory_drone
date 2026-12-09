@@ -1,5 +1,5 @@
 [Unit]
-Description=Inventory Drone handoff: RC ch6/ch8 -> Orange Pi 5B (fpv_handoff.py)
+Description=Inventory Drone handoff: RC ch6 -> Orange Pi 5B (fpv_handoff.py)
 After=multi-user.target
 # Holds ONLY /dev/ttyS0 (FC UART) and does not touch the USB camera.
 # Compatible with barcode-reader.service in E4 (--do shelf + barcode reader).
@@ -18,11 +18,11 @@ Environment=PYTHONUNBUFFERED=1
 # Optional field preset file (see handoff.conf.example). Leading "-" allows absence.
 EnvironmentFile=-/home/orangepi/inventory_drone/handoff.conf
 # Flight defaults:
-#   ch6 (--sw-ch) WHO flies      up = Orange Pi, down = pilot
-#   ch8 (--go-ch) WHAT it does   up = start exercise, down = hold level
+#   ch6 (--sw-ch) WHO flies      up = Orange Pi (starts exercise), down = pilot
+#   --go-ch 0                    CH8 is not used; exercise starts immediately on ch6 up
 #   --take-mode alt_hold         takeover allowed only in ALT_HOLD
-#   --go-wait 0 --max-sec 0      Pi holds until ch6 down (override in handoff.conf if needed)
-ExecStart=/home/orangepi/inventory_drone/.venv/bin/python3 /home/orangepi/inventory_drone/real/flight/ardupilot/fpv_handoff.py --do level --take-mode alt_hold --go-wait 0 --max-sec 0 $HANDOFF_ARGS
+#   --max-sec 0                  Pi holds until ch6 down (override in handoff.conf if needed)
+ExecStart=/home/orangepi/inventory_drone/.venv/bin/python3 /home/orangepi/inventory_drone/real/flight/ardupilot/fpv_handoff.py --do level --take-mode alt_hold --go-ch 0 --go-wait 0 --max-sec 0 $HANDOFF_ARGS
 Restart=always
 RestartSec=5
 

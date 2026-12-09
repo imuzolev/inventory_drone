@@ -10,7 +10,7 @@
 Квадрокоптер X на 9" винтах, общий физический носитель с эталонным коптером (`v1.0-copter-gold`):
 - **Полётный контроллер (FC):** **SoloGood F405** (`FlyFishRCF405`, `board_id=1226`, **ArduCopter V4.8.0-dev**). Стабилизация (`STABILIZE`/`ALT_HOLD`/`LAND`), барометр, приём ELRS и `RC_CHANNELS_OVERRIDE` от компаньона по MAVLink2.
 - **Бортовой компьютер:** **Orange Pi 5B** (Rockchip RK3588, eMMC, Ubuntu Jammy arm64) — полётный контур `fpv_handoff.py` (`--do shelf`) и читалка штрихкодов `barcode_reader.py`.
-- **Управление:** пульт EdgeTX (TX12 Mk II / RadioMaster Pocket, ELRS 2.4 ГГц) имеет абсолютный приоритет; `CH6` (SF) мгновенно передаёт/забирает управление, `CH5` (SE) — аппаратный E-Stop моторов.
+- **Управление:** пульт EdgeTX (TX12 Mk II / RadioMaster Pocket, ELRS 2.4 ГГц) имеет абсолютный приоритет; `CH5` — арм/дизарм, `CH6` мгновенно передаёт/забирает управление (пилот ↔ Pi), `CH7` — режимы (`STABILIZE` / `ALT_HOLD` / `LAND`), `CH8` не используется.
 
 ---
 
@@ -42,7 +42,7 @@
 | Логирование FC | Встроенный флеш W25Q128 16 МБ (`LOG_BACKEND_TYPE=4`), скачивание через `dl_log.py` |
 | Навигация | **GPS-denied** (IMU + барометр с поролоном; GPS/компаса нет) |
 | Приёмник и пульт | SpeedyBee Nano 2.4G **ExpressLRS** (CRSF) ↔ **TX12 Mk II / RadioMaster Pocket** (модель [`real/flight/config/edgetx/sling.yml`](real/flight/config/edgetx/sling.yml)) |
-| Каналы тумблеров (слева направо) | `CH5` (SE): E-Stop (`RC5_OPTION=31`, на TX12 `weight: -100` — вверх разрешено, вниз стоп); `CH7` (SB): `FLTMODE_CH=7` (`STABILIZE`/`ALT_HOLD`/`LAND`); `CH8` (SC): старт/отмена упражнения (`--go-ch 8`); `CH6` (SF): передача управления (`--sw-ch 6`, `>1700` Pi / `<1600` пилот) |
+| Каналы тумблеров | `CH5`: арм / дизарм *(в дампе `copter-gold.param` от `04.12.2026` стояло `RC5_OPTION=31` — сверить фактическое `RC5_OPTION` на живом FC: `153` ArmDisarm / `31` E-Stop)*; `CH6`: передача управления пилот ↔ Orange Pi (`--sw-ch 6`, `>1700` Pi / `<1600` пилот); `CH7`: режимы полёта (`FLTMODE_CH=7`: `STABILIZE` / `ALT_HOLD` / `LAND`); `CH8`: **не используется** (`--go-ch 0`) |
 | Ключевые параметры RC и батареи | `RC2_REVERSED=1`, `RC_OVERRIDE_TIME=0.2`, `ATC_ANGLE_MAX=30°`, `RC3 988..2011` (`hover_thr ≈ 1499`), `THR_DZ ≈ 102 мкс`, `FS_THR_ENABLE=3` (`LAND`), `BATT_VOLT_MULT=11.076768`, `BATT_LOW_VOLT=21.0`, `BATT_CRT_VOLT=19.8`; в живом `copter-gold.param` стоит `ARMING_SKIPCHK=64` (бит 6 `RC Channels` — проверить на борту) |
 
 ---

@@ -49,8 +49,8 @@
 ## 3. Текущие проверки (локально на ПК, без железа)
 
 - `py -3 -m py_compile` по всем `.py` в `real/flight/`, `real/onboard/`, `real/report/`, `real/print/` — **48 файлов, 100% PASS**.
-- `py -3 -m pytest real/flight/tests real/onboard/tests real/report -q` — **172 passed, 2 skipped**:
-  - `real/flight/tests`: **33 passed** (`test_shelf_mode`, `test_shelf_closed_loop`, `test_config_consistency`, `test_fpv_handoff`, `test_fpv_loop`, `test_fpv_params`, `test_fpv_report`, `test_fc_ardupilot`);
+- `py -3 -m pytest real/flight/tests real/onboard/tests real/report -q` — **173 passed, 2 skipped**:
+  - `real/flight/tests`: **34 passed** (`test_shelf_mode`, `test_shelf_closed_loop`, `test_config_consistency`, `test_fpv_handoff`, `test_fpv_loop`, `test_fpv_params`, `test_fpv_report`, `test_fc_ardupilot`);
   - `real/onboard/tests`: **127 passed, 2 skipped** (включая `test_pause_marker` и `test_optics_audit`);
   - `real/report`: **12 passed** (включая `--flight-log` и `--cam-lag-s`).
 - `ruff check real/onboard real/report` — **0 ошибок** (`All checks passed!`).
@@ -63,5 +63,5 @@
 1. Собрать тестовую колонку стеллажа (3–4 яруса) и наклеить распечатанные `ladder.pdf` и `shelf.pdf` (Э0.2).
 2. Выложить `real/flight/` (`install_flight.sh --preset shelf`) и `real/onboard/` (`deploy.py` → `192.168.0.59`) на Orange Pi 5B, выполнить `sync && sudo sync`; механически зафиксировать USB-кабель и добавить `usbcore.autosuspend=-1` в `/boot/orangepiEnv.txt` (ERR-H-011).
 3. Проверить живые режимы камер (`v4l2-ctl --list-formats-ext`): для стеллажа QR + Code128 с `1.5 м` поставить **DV20 1080p** (или проверить наличие `1280×720` у DECXIN для QR-only), выполнить Э0.4–Э0.5 руками (цель **≥ 90%**).
-4. На стенде **без винтов** прогнать `fpv_params.py check` (осознанно проверить `ARMING_SKIPCHK=64` — бит 6 `RC Channels`), `fpv_handoff.py --scan`, и стендовую проверку `--do shelf` + `/dev/shm/inventory-barcode-pause` (Э3.1–Э3.2).
+4. На стенде **без винтов** прогнать `fpv_params.py check` (осознанно проверить `ARMING_SKIPCHK=64` — бит 6 `RC Channels`, и фактическое `RC5_OPTION` под `CH5` = арм), `fpv_handoff.py --scan`, и стендовую проверку `--do shelf` (`--go-ch 0`, старт по `CH6`, `CH8` не используется) + `/dev/shm/inventory-barcode-pause` (Э3.1–Э3.2).
 5. Выполнить 3 ручных пролёта (Э2) и 3 полуавтоматических прохода `--do shelf` + читалка (Э4) с отчётами `fpv_report.py` и `make_report.py --flight-log` (цель **≥ 80%** трижды подряд).
