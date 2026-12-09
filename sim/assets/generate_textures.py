@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
-"""Генератор текстур QR-этикеток (3 секции), ArUco-площадки и пола для 3D-симуляции Gazebo.
+"""Генератор текстур QR-этикеток (двухсторонний коридор: Левый + Правый стеллажи), ArUco-площадки и пола.
 
-Разметка тестового стеллажа (`warehouse_rack`, только QR-коды, без Code128):
-  - 3 секции (левая=1, центральная=2, правая=3) × 4 яруса (0.5 / 1.0 / 1.5 / 2.0 м) × 2 паллетоместа
-    = 24 паллетоместа = 48 QR-кодов (24 QR ячеек + 24 QR коробок).
-  - Схема сетки (при взгляде со стороны прохода +X на стеллаж):
-      * 6 вертикальных линий A..F слева (+Y) направо (-Y):
-          Секция 1 (левая,       by=+1.60 м): линии A (y=+1.95), B (y=+1.25)
-          Секция 2 (центральная, by= 0.00 м): линии C (y=+0.35), D (y=-0.35)
-          Секция 3 (правая,      by=-1.60 м): линии E (y=-1.25), F (y=-1.95)
-      * 4 яруса 1..4 снизу вверх: 0.50, 1.00, 1.50, 2.00 м.
-      * QR паллетоместа (ячейки): `A1`..`F4` (`^[A-Z]\\d+$`), где `A1` — строго левая нижняя,
-        а `F4` — строго правая верхняя ячейка.
-      * QR коробки: 24 уникальные заглавные латинские буквы `A`..`X` (`^[A-Z]$`) по порядку
-        линий и ярусов (`A1↔A`, `A2↔B`, ..., `F4↔X`), наклеены на передней грани каждой коробки
-        строго над QR своей ячейки.
-  - Посадочная площадка ArUco: `DICT_4X4_50`, ID `0`, размер маркера `0.40×0.40 м` на белом поле `0.64×0.64 м`.
-  - Калибровочный стенд (`calibration_stand`) сохраняет `ladder.pdf` из `real/print/make_sheets.py` (`purpose=ladder`).
+Разметка двухстороннего прохода (только QR-коды, без Code128):
+  - 2 стороны коридора: Левый стеллаж (`L`, `y = +1.58 м`, нормаль `-Y`) и
+    Правый стеллаж (`R`, `y = -1.58 м`, нормаль `+Y`).
+  - На каждой стороне: 3 секции (`x = -1.60 / 0.00 / +1.60 м`) × 4 яруса (`0.5 / 1.0 / 1.5 / 2.0 м`)
+    × 2 паллетоместа = 24 паллетоместа на сторону.
+  - Всего: 48 паллетомест = 96 QR-кодов (48 QR ячеек + 48 QR коробок):
+      * Левый ряд (`L`): ячейки `LA1`..`LF4`, коробки `LA`..`LX` (`LA1↔LA`, ..., `LF4↔LX`);
+      * Правый ряд (`R`): ячейки `RA1`..`RF4`, коробки `RA`..`RX` (`RA1↔RA`, ..., `RF4↔RX`).
+  - Посадочная площадка ArUco: `DICT_4X4_50`, ID `0`, `0.40×0.40 м` на белом поле `0.64×0.64 м`,
+    расположена на входе в коридор строго в точке взлёта `(-2.60, 0.00, 0.00)`.
+  - Калибровочный стенд (`calibration_stand`) сохраняет `ladder.pdf` из `real/print/make_sheets.py`.
 
 Запуск на Windows / WSL:
     py -3 sim/assets/generate_textures.py
@@ -41,22 +36,33 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PRINT_DIR = REPO_ROOT / "real" / "print"
 SIM_DIR = REPO_ROOT / "sim"
 
-# Геометрия 3-секционного стеллажа в мире Gazebo (передняя плоскость x = 1.64 м).
-RACK_WORLD_X = 1.64
+# Геометрия двухстороннего коридора в мире Gazebo:
+# проход идёт вдоль оси X (`x in [-2.40, +2.40]`), центр прохода `y = 0.0 м`.
+# Передняя плоскость Левого стеллажа: `y = +1.58 м`, Правого: `y = -1.58 м`.
+# При бортовых боковых камерах на `y = ±0.08 м` дистанция до каждого стеллажа ровно `1.50 м`.
+RACK_FRONT_Y_M = 1.58
 BAY_WIDTH_M = 1.60
-SLOT_OFFSET_Y_M = 0.35
+SLOT_OFFSET_X_M = 0.35
 SHELVES_M: tuple[float, ...] = (0.5, 1.0, 1.5, 2.0)
 
-# Секция -> (bay_center_y, (line_left, line_right))
+# Секция -> (bay_center_x, (line_first, line_second)) вдоль прохода от старта (-X) к концу (+X)
 SECTIONS: tuple[tuple[int, float, tuple[str, str]], ...] = (
-    (1, +BAY_WIDTH_M, ("A", "B")),
+    (1, -BAY_WIDTH_M, ("A", "B")),
     (2, 0.0, ("C", "D")),
-    (3, -BAY_WIDTH_M, ("E", "F")),
+    (3, +BAY_WIDTH_M, ("E", "F")),
 )
 
-# Локальные координаты этикеток относительно передней плоскости стеллажа (x=0.0) и высоты яруса (sh).
-CELL_X_LOCAL_M = -0.002
-BOX_X_LOCAL_M = 0.022
+# Стороны коридора: (side_code, side_label, front_y_world, depth_sign)
+# depth_sign = +1 -> глубина уходит в +Y (Левый стеллаж, нормаль -Y)
+# depth_sign = -1 -> глубина уходит в -Y (Правый стеллаж, нормаль +Y)
+SIDES: tuple[tuple[str, str, float, int], ...] = (
+    ("L", "Левый", +RACK_FRONT_Y_M, +1),
+    ("R", "Правый", -RACK_FRONT_Y_M, -1),
+)
+
+# Смещение этикеток вдоль глубины стеллажа (от передней плоскости внутрь по depth_sign) и по Z от яруса
+CELL_DEPTH_OFFSET_M = -0.002
+BOX_DEPTH_OFFSET_M = 0.022
 CELL_Z_OFFSET_M = -0.140
 BOX_Z_OFFSET_M = 0.085
 
@@ -67,24 +73,26 @@ BOX_QR_SYMBOL_MM = 120.0
 BOX_QR_CAPTION_MM = 16.0
 QR_QUIET_MODULES = 4
 
-# Посадочный ArUco-маркер на полу склада строго в точке взлёта (напротив Секции 1).
+# Стартово-посадочный ArUco-маркер на полу склада на входе в коридор (строго в точке взлёта).
 ARUCO_DICT_NAME = "DICT_4X4_50"
 ARUCO_ID = 0
 ARUCO_MARKER_SIZE_M = 0.40
 ARUCO_PAD_SIZE_M = 0.64
-ARUCO_PAD_WORLD_POSE: tuple[float, float, float] = (0.0, 1.60, 0.0)
+ARUCO_PAD_WORLD_POSE: tuple[float, float, float] = (-2.60, 0.0, 0.0)
 
 
 @dataclass(frozen=True)
 class PalletSlot:
-    cell: str
-    expected_box: str
+    side: str  # "L" | "R"
+    side_label: str  # "Левый" | "Правый"
+    cell: str  # e.g. "LA1" .. "LF4", "RA1" .. "RF4"
+    expected_box: str  # e.g. "LA" .. "LX", "RA" .. "RX"
     section: int
-    line: str
+    line: str  # "LA".."LF" | "RA".."RF"
     shelf: int
     shelf_height_m: float
-    position: int  # 1 = левая в секции (+Y), 2 = правая в секции (-Y)
-    y_local: float
+    position: int  # 1 = ближе к старту (-X), 2 = ближе к концу (+X)
+    x_local: float
     cell_xyz_local: tuple[float, float, float]
     box_xyz_local: tuple[float, float, float]
     cell_xyz_world: tuple[float, float, float]
@@ -92,40 +100,48 @@ class PalletSlot:
 
 
 def build_pallet_grid() -> list[PalletSlot]:
-    """Построить однозначную сетку 24 паллетомест (6 линий A..F × 4 яруса 1..4).
+    """Построить однозначную сетку 48 паллетомест (2 стороны L/R × 6 линий A..F × 4 яруса 1..4).
 
-    `A1` — левая нижняя ячейка (секция 1, линия A, ярус 1, коробка `A`),
-    `F4` — правая верхняя ячейка (секция 3, линия F, ярус 4, коробка `X`).
+    Левый ряд (`L`): `LA1`..`LF4`, коробки `LA`..`LX`.
+    Правый ряд (`R`): `RA1`..`RF4`, коробки `RA`..`RX`.
     """
     slots: list[PalletSlot] = []
-    line_idx = 0
-    for section, bay_y, lines in SECTIONS:
-        for pos, line in enumerate(lines, start=1):
-            y_local = bay_y + (SLOT_OFFSET_Y_M if pos == 1 else -SLOT_OFFSET_Y_M)
-            for shelf, sh in enumerate(SHELVES_M, start=1):
-                box_letter = chr(ord("A") + line_idx * len(SHELVES_M) + (shelf - 1))
-                cell_code = f"{line}{shelf}"
-                c_loc = (CELL_X_LOCAL_M, round(y_local, 4), round(sh + CELL_Z_OFFSET_M, 4))
-                b_loc = (BOX_X_LOCAL_M, round(y_local, 4), round(sh + BOX_Z_OFFSET_M, 4))
-                c_wld = (round(RACK_WORLD_X + c_loc[0], 4), c_loc[1], c_loc[2])
-                b_wld = (round(RACK_WORLD_X + b_loc[0], 4), b_loc[1], b_loc[2])
-                slots.append(
-                    PalletSlot(
-                        cell=cell_code,
-                        expected_box=box_letter,
-                        section=section,
-                        line=line,
-                        shelf=shelf,
-                        shelf_height_m=sh,
-                        position=pos,
-                        y_local=round(y_local, 4),
-                        cell_xyz_local=c_loc,
-                        box_xyz_local=b_loc,
-                        cell_xyz_world=c_wld,
-                        box_xyz_world=b_wld,
+    for side_code, side_label, front_y, depth_sign in SIDES:
+        line_idx = 0
+        for section, bay_x, lines in SECTIONS:
+            for pos, base_line in enumerate(lines, start=1):
+                x_local = bay_x + (-SLOT_OFFSET_X_M if pos == 1 else +SLOT_OFFSET_X_M)
+                full_line = f"{side_code}{base_line}"
+                for shelf, sh in enumerate(SHELVES_M, start=1):
+                    box_letter = chr(ord("A") + line_idx * len(SHELVES_M) + (shelf - 1))
+                    box_code = f"{side_code}{box_letter}"
+                    cell_code = f"{full_line}{shelf}"
+
+                    cy_loc = round(depth_sign * CELL_DEPTH_OFFSET_M, 4)
+                    by_loc = round(depth_sign * BOX_DEPTH_OFFSET_M, 4)
+                    c_loc = (round(x_local, 4), cy_loc, round(sh + CELL_Z_OFFSET_M, 4))
+                    b_loc = (round(x_local, 4), by_loc, round(sh + BOX_Z_OFFSET_M, 4))
+                    c_wld = (c_loc[0], round(front_y + c_loc[1], 4), c_loc[2])
+                    b_wld = (b_loc[0], round(front_y + b_loc[1], 4), b_loc[2])
+                    slots.append(
+                        PalletSlot(
+                            side=side_code,
+                            side_label=side_label,
+                            cell=cell_code,
+                            expected_box=box_code,
+                            section=section,
+                            line=full_line,
+                            shelf=shelf,
+                            shelf_height_m=sh,
+                            position=pos,
+                            x_local=round(x_local, 4),
+                            cell_xyz_local=c_loc,
+                            box_xyz_local=b_loc,
+                            cell_xyz_world=c_wld,
+                            box_xyz_world=b_wld,
+                        )
                     )
-                )
-            line_idx += 1
+                line_idx += 1
     return slots
 
 
@@ -162,7 +178,6 @@ def render_qr_sticker(
     cap_px = max(0, int(round((caption_h_mm / module_mm) * mod_px))) if caption else 0
 
     canvas = np.full((qr_px + cap_px, qr_px, 3), 255, dtype=np.uint8)
-    # Заполняем модули строго попиксельно (без сглаживания)
     for r in range(n_mod):
         y0 = (r + quiet_modules) * mod_px
         for c in range(n_mod):
@@ -172,7 +187,6 @@ def render_qr_sticker(
 
     if caption and cap_px > 20:
         font = cv2.FONT_HERSHEY_SIMPLEX
-        # Подбираем масштаб подписи под полосу ниже quiet zone
         scale = max(0.7, cap_px / 48.0)
         thick = max(2, int(round(scale * 2.2)))
         (tw, th), _ = cv2.getTextSize(caption, font, scale, thick)
@@ -205,7 +219,6 @@ def generate_aruco_pad_texture(
     marker_gray = cv2.aruco.generateImageMarker(aruco_dict, marker_id, marker_px)
 
     canvas = np.full((img_px, img_px, 3), 250, dtype=np.uint8)
-    # Тонкая внешняя рамка площадки по самому краю (далеко за белым полем маркера)
     cv2.rectangle(canvas, (4, 4), (img_px - 5, img_px - 5), (50, 95, 160), 8)
 
     off = (img_px - marker_px) // 2
@@ -213,7 +226,6 @@ def generate_aruco_pad_texture(
         marker_gray, cv2.COLOR_GRAY2BGR
     )
 
-    # Проверяем детекцию сгенерированной текстуры штатным детектором OpenCV
     detector = cv2.aruco.ArucoDetector(aruco_dict, cv2.aruco.DetectorParameters())
     _corners, ids, _rej = detector.detectMarkers(cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY))
     if ids is None or marker_id not in [int(x) for x in ids.flatten()]:
@@ -320,6 +332,7 @@ def _generate_ladder_textures(
                     "value": code.value,
                     "symbology": code.symbology,
                     "purpose": "ladder",
+                    "side": "",
                     "column": code.column,
                     "shelf": "",
                     "shelf_height_m": "",
@@ -353,18 +366,19 @@ def generate_all(
     verify_decode: bool = True,
     with_ladder: bool = True,
 ) -> dict[str, Any]:
-    """Сгенерировать все текстуры (48 QR стеллажа, ArUco, пол, опционально лесенку), manifest и CSV."""
+    """Сгенерировать все текстуры (96 QR двух стеллажей, ArUco, пол, опц. лесенку), manifest и CSV."""
     print_out = sim_dir / "assets" / "print_out"
-    rack_tex_dir = sim_dir / "models" / "warehouse_rack" / "textures"
+    rack_left_tex = sim_dir / "models" / "warehouse_rack_left" / "textures"
+    rack_right_tex = sim_dir / "models" / "warehouse_rack_right" / "textures"
     stand_tex_dir = sim_dir / "models" / "calibration_stand" / "textures"
     aruco_tex_dir = sim_dir / "models" / "aruco_pad" / "textures"
     world_tex_dir = sim_dir / "worlds" / "textures"
-    for d in (print_out, rack_tex_dir, stand_tex_dir, aruco_tex_dir, world_tex_dir):
+    for d in (print_out, rack_left_tex, rack_right_tex, stand_tex_dir, aruco_tex_dir, world_tex_dir):
         d.mkdir(parents=True, exist_ok=True)
 
-    # Удаляем устаревшие текстуры стеллажа (в т.ч. старые Code128)
-    for stale in rack_tex_dir.glob("*.png"):
-        stale.unlink()
+    for tex_dir in (rack_left_tex, rack_right_tex):
+        for stale in tex_dir.glob("*.png"):
+            stale.unlink()
 
     zxingcpp = None
     if verify_decode:
@@ -384,7 +398,8 @@ def generate_all(
             return p.as_posix()
 
     for slot in slots:
-        # 1. QR паллетоместа (ячейки)
+        tex_dir = rack_left_tex if slot.side == "L" else rack_right_tex
+
         cell_img, cw_m, ch_m, c_mod_mm = render_qr_sticker(
             slot.cell,
             f"CELL {slot.cell}",
@@ -394,10 +409,9 @@ def generate_all(
             px_per_mm=px_per_mm,
         )
         cell_fname = f"cell_{slot.cell}_qr.png"
-        cell_path = rack_tex_dir / cell_fname
+        cell_path = tex_dir / cell_fname
         _imwrite_unicode(cell_path, cell_img)
 
-        # 2. QR коробки (одна буква A..X)
         box_img, bw_m, bh_m, b_mod_mm = render_qr_sticker(
             slot.expected_box,
             f"BOX {slot.expected_box}",
@@ -407,7 +421,7 @@ def generate_all(
             px_per_mm=px_per_mm,
         )
         box_fname = f"box_{slot.cell}_{slot.expected_box}_qr.png"
-        box_path = rack_tex_dir / box_fname
+        box_path = tex_dir / box_fname
         _imwrite_unicode(box_path, box_img)
 
         if zxingcpp is not None:
@@ -430,6 +444,8 @@ def generate_all(
             "value": slot.cell,
             "symbology": "QR",
             "kind": "cell",
+            "side": slot.side,
+            "side_label": slot.side_label,
             "cell": slot.cell,
             "expected_box": slot.expected_box,
             "section": slot.section,
@@ -455,6 +471,8 @@ def generate_all(
             "value": slot.expected_box,
             "symbology": "QR",
             "kind": "box",
+            "side": slot.side,
+            "side_label": slot.side_label,
             "cell": slot.cell,
             "expected_box": slot.expected_box,
             "section": slot.section,
@@ -481,6 +499,8 @@ def generate_all(
 
         pair_items.append(
             {
+                "side": slot.side,
+                "side_label": slot.side_label,
                 "cell": slot.cell,
                 "expected_box": slot.expected_box,
                 "section": slot.section,
@@ -501,6 +521,7 @@ def generate_all(
                     "value": entry["value"],
                     "symbology": "QR",
                     "purpose": "shelf",
+                    "side": slot.side,
                     "column": slot.section,
                     "shelf": slot.shelf,
                     "shelf_height_m": slot.shelf_height_m,
@@ -530,11 +551,11 @@ def generate_all(
             cfg, print_out, stand_tex_dir, px_per_mm=12.0
         )
 
-    # Перезаписываем expected_codes.csv под новую 3-секционную QR-разметку (+ ladder для стенда)
     csv_fields = [
         "value",
         "symbology",
         "purpose",
+        "side",
         "column",
         "shelf",
         "shelf_height_m",
@@ -563,11 +584,9 @@ def generate_all(
         for row in csv_rows:
             w.writerow(row)
 
-    # Текстура ArUco-площадки
     aruco_path = aruco_tex_dir / f"aruco_id{ARUCO_ID}.png"
     generate_aruco_pad_texture(aruco_path)
 
-    # Текстура пола
     floor_path = world_tex_dir / "floor_tiles.png"
     generate_floor_texture(floor_path)
 
@@ -576,18 +595,21 @@ def generate_all(
         "expected_codes_csv": _rel(exp_csv_path),
         "grid_scheme": {
             "description": (
-                "6 вертикальных линий A..F слева (+Y) направо (-Y) × 4 яруса 1..4 снизу вверх "
-                "(3 секции × 2 позиции = 24 паллетоместа); A1 — левая нижняя, F4 — правая верхняя; "
-                "на каждом паллетоместе QR ячейки (^[A-Z]\\d+$) на балке и QR коробки (^[A-Z]$, A..X) "
-                "на коробке строго над ячейкой; Code128 на стеллаже отсутствуют."
+                "Двухсторонний коридор вдоль X (y=0): Левый стеллаж (L, y=+1.58 м) и Правый стеллаж "
+                "(R, y=-1.58 м). На каждой стороне 3 секции × 2 линии × 4 яруса (0.5/1.0/1.5/2.0 м) = "
+                "24 паллетоместа (всего 48 паллетомест, 96 QR-кодов: ячейки LA1..LF4 и RA1..RF4 + "
+                "коробки LA..LX и RA..RX; 0 Code128)."
             ),
-            "sections": 3,
-            "lines": ["A", "B", "C", "D", "E", "F"],
+            "layout": "corridor_dual_sided",
+            "sides": ["L", "R"],
+            "sections_per_side": 3,
+            "lines": ["LA", "LB", "LC", "LD", "LE", "LF", "RA", "RB", "RC", "RD", "RE", "RF"],
             "shelves_m": list(SHELVES_M),
-            "cell_pattern": r"^[A-Z]\d+$",
-            "box_pattern": r"^[A-Z]$",
-            "rack_world_x_m": RACK_WORLD_X,
+            "cell_pattern": r"^[A-Z]{1,2}\d+$",
+            "box_pattern": r"^[A-Z]{1,2}$",
+            "rack_front_y_m": RACK_FRONT_Y_M,
             "bay_width_m": BAY_WIDTH_M,
+            "aisle_x_span_m": [-2.40, +2.40],
         },
         "pairs": pair_items,
         "shelf": shelf_items,
@@ -624,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
         with_ladder=not args.no_ladder,
     )
     print(
-        f"OK: pairs={len(manifest['pairs'])}, shelf_qr={len(manifest['shelf'])} (0 Code128), "
+        f"OK: pairs={len(manifest['pairs'])} (L+R), shelf_qr={len(manifest['shelf'])} (0 Code128), "
         f"ladder={len(manifest['ladder'])}, aruco={manifest['aruco_pad']['texture']}, "
         f"manifest=labels_manifest.json"
     )

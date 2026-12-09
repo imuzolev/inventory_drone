@@ -242,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
                 sys.executable,
                 "-u",
                 str(SIM_DIR / "bridges" / "gz_video_recorder.py"),
+                "--mode",
+                "single",
                 "--out-dir",
                 str(video_dir),
                 "--fps",

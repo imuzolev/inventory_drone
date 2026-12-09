@@ -13,12 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-CELL_PATTERN = re.compile(r"^[A-Z]\d+$", re.ASCII)
-BOX_PATTERN = re.compile(r"^[A-Z]$", re.ASCII)
+CELL_PATTERN = re.compile(r"^[A-Z]{1,2}\d+$", re.ASCII)
+BOX_PATTERN = re.compile(r"^[A-Z]{1,2}$", re.ASCII)
 
 
 def classify_qr(value: str) -> str:
-    """Классифицировать QR-код стеллажа: `cell` (`A1`..), `box` (`A`..`X`) или `other`."""
+    """Классифицировать QR-код стеллажа: `cell` (`A1`/`LA1`..), `box` (`A`/`LA`..) или `other`."""
     if CELL_PATTERN.fullmatch(value):
         return "cell"
     if BOX_PATTERN.fullmatch(value):
@@ -59,6 +59,7 @@ class _Obs:
     frame: str
     reads: int
     bbox: tuple[float, float, float, float] | None  # (cx, cy, w, h)
+    source_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class PalletMatch:
     first_time_utc: str
     evidence_frame: str
     note: str
+    side: str = ""
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,7 @@ def _extract_expected_pallets(expected_rows: list[dict[str, str]]) -> list[dict[
             rec = by_cell.setdefault(
                 cell,
                 {
+                    "side": (r.get("side") or "").strip(),
                     "cell": cell,
                     "expected_box": "",
                     "section": int(r.get("section") or r.get("column") or 0),
@@ -127,7 +130,7 @@ def _extract_expected_pallets(expected_rows: list[dict[str, str]]) -> list[dict[
                 rec["expected_box"] = r["value"].strip()
         return sorted(
             by_cell.values(),
-            key=lambda item: (item["section"], item["line"], item["shelf"], item["cell"]),
+            key=lambda item: (item["side"], item["section"], item["line"], item["shelf"], item["cell"]),
         )
 
     # Fallback: legacy expected_codes.csv без cell/box — группируем уникальные значения
@@ -140,6 +143,7 @@ def _extract_expected_pallets(expected_rows: list[dict[str, str]]) -> list[dict[
         added.add(val)
         seen_vals.append(
             {
+                "side": (r.get("side") or "").strip(),
                 "cell": val,
                 "expected_box": val,
                 "section": int(r.get("column") or 0),
@@ -187,6 +191,7 @@ def pair_cells_and_boxes(
             frame=(f.get("frame") or "").strip(),
             reads=sr.reads,
             bbox=parse_bbox_px(f.get("bbox_px")),
+            source_id=getattr(sr, "source_id", "") or sr.file,
         )
         all_seen_qr.setdefault(val, []).append(obs)
         kind = classify_qr(val)
@@ -203,6 +208,9 @@ def pair_cells_and_boxes(
         for b_val, b_list in box_obs.items():
             for co in c_list:
                 for bo in b_list:
+                    # Не смешиваем наблюдения из разных камер (левая + правая одновременно).
+                    if co.source_id and bo.source_id and co.source_id != bo.source_id:
+                        continue
                     same_frame = bool(co.frame and bo.frame and co.frame == bo.frame)
                     dt: float | None = None
                     if co.t_unix is not None and bo.t_unix is not None:
@@ -255,6 +263,8 @@ def pair_cells_and_boxes(
             best_dt = 99.0
             for co in cell_obs[c_val]:
                 for bo in box_obs[b_val]:
+                    if co.source_id and bo.source_id and co.source_id != bo.source_id:
+                        continue
                     if co.t_unix is None or bo.t_unix is None:
                         continue
                     dt = abs(co.t_unix - bo.t_unix)
@@ -389,6 +399,7 @@ def pair_cells_and_boxes(
                 first_time_utc=first_time,
                 evidence_frame=evidence,
                 note=note,
+                side=pal.get("side", ""),
             )
         )
 
@@ -446,6 +457,7 @@ def export_xlsx(
     ws1.title = "Инвентаризация"
     ws1.freeze_panes = "A2"
 
+    has_sides = any(r.side for r in pairing.records)
     headers1 = [
         "Ячейка",
         "QR коробки",
@@ -461,6 +473,8 @@ def export_xlsx(
         "Кадр-доказательство",
         "Примечание",
     ]
+    if has_sides:
+        headers1.append("Сторона")
     ws1.append(headers1)
     for col_idx in range(1, len(headers1) + 1):
         c = ws1.cell(row=1, column=col_idx)
@@ -469,6 +483,13 @@ def export_xlsx(
         c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
         c.border = border
     ws1.row_dimensions[1].height = 24
+
+    def _side_display(code: str) -> str:
+        if code == "L":
+            return "Левый (L)"
+        if code == "R":
+            return "Правый (R)"
+        return code or "—"
 
     for row_idx, rec in enumerate(pairing.records, start=2):
         vals = [
@@ -486,12 +507,14 @@ def export_xlsx(
             rec.evidence_frame,
             rec.note,
         ]
+        if has_sides:
+            vals.append(_side_display(rec.side))
         ws1.append(vals)
         for col_idx in range(1, len(headers1) + 1):
             c = ws1.cell(row=row_idx, column=col_idx)
             c.font = bold_font if col_idx in (1, 2, 8) else body_font
             c.border = border
-            if col_idx in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10):
+            if col_idx in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14):
                 c.alignment = Alignment(horizontal="center", vertical="center")
             else:
                 c.alignment = Alignment(horizontal="left", vertical="center")
@@ -507,6 +530,8 @@ def export_xlsx(
         ws1.auto_filter.ref = f"A1:{get_column_letter(len(headers1))}{len(pairing.records) + 1}"
 
     widths1 = [11, 13, 15, 9, 8, 16, 16, 15, 16, 17, 27, 26, 36]
+    if has_sides:
+        widths1.append(13)
     for idx, w in enumerate(widths1, start=1):
         ws1.column_dimensions[get_column_letter(idx)].width = w
 
@@ -549,13 +574,15 @@ def export_xlsx(
             )
         row_cursor += 1
 
+    sides = sorted({r.side for r in pairing.records if r.side})
     sections = sorted({r.section for r in pairing.records if r.section})
     tiers = sorted({(r.shelf, r.shelf_height_m) for r in pairing.records if r.shelf})
-    layout_note = (
-        f"{len(sections)} секц. × {len(tiers)} ярус."
-        if sections and tiers
-        else ""
-    )
+    if sides and sections and tiers:
+        layout_note = f"{len(sides)} стор. × {len(sections)} секц. × {len(tiers)} ярус."
+    elif sections and tiers:
+        layout_note = f"{len(sections)} секц. × {len(tiers)} ярус."
+    else:
+        layout_note = ""
 
     # Блок 1: Общие итоги
     _section_title("1. Общие итоги инвентаризации", ncols=4)
@@ -597,9 +624,31 @@ def export_xlsx(
         _table_row(["Файлы сканирования", ", ".join(scan_files), "", ""])
     row_cursor += 1
 
+    # Блок 2а: По сторонам коридора (если есть Левый / Правый стеллажи)
+    if sides:
+        _section_title("2. Разбивка по сторонам коридора", ncols=7)
+        _table_header([
+            "Сторона",
+            "Ячеек (план)",
+            "Ячеек (факт)",
+            "Ячеек, %",
+            "Коробок (факт)",
+            "Пар OK",
+            "Пар OK, %",
+        ])
+        for sd in sides:
+            sub = [r for r in pairing.records if r.side == sd]
+            n = len(sub)
+            fc = sum(1 for r in sub if r.cell_found)
+            fb = sum(1 for r in sub if r.box_found)
+            ok = sum(1 for r in sub if r.status == "OK")
+            _table_row([_side_display(sd), n, fc, _pct_str(fc, n), fb, ok, _pct_str(ok, n)])
+        row_cursor += 1
+
     # Блок 2: По секциям (1–3)
     if sections:
-        _section_title("2. Разбивка по секциям стеллажа", ncols=7)
+        sec_idx_title = "3. Разбивка по секциям стеллажа" if sides else "2. Разбивка по секциям стеллажа"
+        _section_title(sec_idx_title, ncols=7)
         _table_header([
             "Секция",
             "Ячеек (план)",
@@ -620,7 +669,8 @@ def export_xlsx(
 
     # Блок 3: По ярусам (1–4)
     if tiers:
-        _section_title("3. Разбивка по ярусам стеллажа", ncols=7)
+        tier_idx_title = "4. Разбивка по ярусам стеллажа" if sides else "3. Разбивка по ярусам стеллажа"
+        _section_title(tier_idx_title, ncols=7)
         _table_header([
             "Ярус",
             "Высота, м",
@@ -649,7 +699,10 @@ def export_xlsx(
 
     # Блок 4: Ключевые метрики полётного лога и посадки ArUco
     meta = mission_meta or {}
-    _section_title("4. Метрики полётного лога и навигации", ncols=4)
+    met_idx_title = (
+        "5. Метрики полётного лога и навигации" if sides else "4. Метрики полётного лога и навигации"
+    )
+    _section_title(met_idx_title, ncols=4)
     _table_header(["Параметр", "Значение", "Норма / критерий", "Примечание"])
     if telemetry is not None:
         dur_s = (
@@ -726,7 +779,8 @@ def export_xlsx(
             f"ArUco ID={meta.get('aruco_id', 0)}",
         ])
     if "route_summary" in meta:
-        _table_row(["Маршрут прохода", str(meta["route_summary"]), "змейка 3 секций + ArUco", ""])
+        route_norm = "коридор L+R (4 яруса + развороты 180°) + ArUco" if sides else "змейка 3 секций + ArUco"
+        _table_row(["Маршрут прохода", str(meta["route_summary"]), route_norm, ""])
 
     widths2 = [38, 22, 22, 34, 16, 12, 13]
     for idx, w in enumerate(widths2, start=1):

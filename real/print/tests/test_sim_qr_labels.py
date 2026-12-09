@@ -1,4 +1,4 @@
-"""Тесты 3-секционной QR-разметки стеллажа симуляции (24 ячейки + 24 коробки, 0 Code128) и ArUco."""
+"""Тесты двухсторонней QR-разметки коридора симуляции (48 ячеек + 48 коробок = 96 QR, 0 Code128) и ArUco."""
 
 from __future__ import annotations
 
@@ -19,32 +19,44 @@ if str(SIM_ASSETS) not in sys.path:
 import generate_textures
 
 
-def test_pallet_grid_24_cells_and_unique_box_letters() -> None:
+def test_pallet_grid_48_cells_both_sides_and_unique_boxes() -> None:
     slots = generate_textures.build_pallet_grid()
-    assert len(slots) == 24
+    assert len(slots) == 48
 
-    # A1 — строго левая нижняя (секция 1, линия A, ярус 1), F4 — строго правая верхняя (секция 3, линия F, ярус 4)
-    first, last = slots[0], slots[-1]
-    assert first.cell == "A1" and first.section == 1 and first.shelf == 1 and first.expected_box == "A"
-    assert last.cell == "F4" and last.section == 3 and last.shelf == 4 and last.expected_box == "X"
-    assert first.y_local > 0 and last.y_local < 0
-    assert first.shelf_height_m < last.shelf_height_m
+    left_slots = [s for s in slots if s.side == "L"]
+    right_slots = [s for s in slots if s.side == "R"]
+    assert len(left_slots) == 24 and len(right_slots) == 24
+
+    assert left_slots[0].cell == "LA1" and left_slots[0].expected_box == "LA"
+    assert left_slots[-1].cell == "LF4" and left_slots[-1].expected_box == "LX"
+    assert right_slots[0].cell == "RA1" and right_slots[0].expected_box == "RA"
+    assert right_slots[-1].cell == "RF4" and right_slots[-1].expected_box == "RX"
+
+    # Левый стеллаж в +Y, Правый стеллаж в -Y
+    assert all(s.cell_xyz_world[1] > 1.0 for s in left_slots)
+    assert all(s.cell_xyz_world[1] < -1.0 for s in right_slots)
 
     cells = [s.cell for s in slots]
     boxes = [s.expected_box for s in slots]
-    assert len(set(cells)) == 24
-    assert len(set(boxes)) == 24
-    assert boxes == [chr(ord("A") + i) for i in range(24)]
-    assert all(re.fullmatch(r"^[A-Z]\d+$", c) for c in cells)
-    assert all(re.fullmatch(r"^[A-Z]$", b) for b in boxes)
-    # QR коробки расположен строго над QR ячейки (z_box > z_cell) на той же линии Y
+    assert len(set(cells)) == 48
+    assert len(set(boxes)) == 48
+    assert set(cells).isdisjoint(set(boxes))
+    assert all(re.fullmatch(r"^[A-Z]{1,2}\d+$", c) for c in cells)
+    assert all(re.fullmatch(r"^[A-Z]{1,2}$", b) for b in boxes)
+
+    # QR коробки строго над QR ячейки на той же линии X
     for s in slots:
-        assert s.box_xyz_local[1] == s.cell_xyz_local[1]
-        assert s.box_xyz_local[2] > s.cell_xyz_local[2]
+        assert s.box_xyz_world[0] == s.cell_xyz_world[0]
+        assert s.box_xyz_world[2] > s.cell_xyz_world[2]
 
 
 def test_render_qr_stickers_decode_with_zxing_and_zero_code128() -> None:
-    for val, cap, sym_mm in (("A1", "CELL A1", 105.0), ("F4", "CELL F4", 105.0), ("A", "BOX A", 120.0), ("X", "BOX X", 120.0)):
+    for val, cap, sym_mm in (
+        ("LA1", "CELL LA1", 105.0),
+        ("RF4", "CELL RF4", 105.0),
+        ("LA", "BOX LA", 120.0),
+        ("RX", "BOX RX", 120.0),
+    ):
         bgr, w_m, h_m, mod_mm = generate_textures.render_qr_sticker(val, cap, sym_mm, px_per_mm=6.0)
         assert w_m > 0.10 and h_m > w_m and mod_mm >= 4.5
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
@@ -61,29 +73,30 @@ def test_aruco_pad_texture_generation_and_detection(tmp_path: Path) -> None:
     assert img.shape == (512, 512, 3)
 
 
-def test_generated_manifest_and_expected_csv_qr_only() -> None:
+def test_generated_manifest_and_expected_csv_dual_sided_qr_only() -> None:
     manifest_path = SIM_ASSETS / "labels_manifest.json"
     exp_csv = SIM_ASSETS / "print_out" / "expected_codes.csv"
     assert manifest_path.is_file()
     assert exp_csv.is_file()
 
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert len(manifest["pairs"]) == 24
-    assert len(manifest["shelf"]) == 48
-    # Строго 0 Code128 на стеллаже
+    assert len(manifest["pairs"]) == 48
+    assert len(manifest["shelf"]) == 96
     assert all(item["symbology"] == "QR" for item in manifest["shelf"])
-    assert sum(1 for item in manifest["shelf"] if item["kind"] == "cell") == 24
-    assert sum(1 for item in manifest["shelf"] if item["kind"] == "box") == 24
+    assert sum(1 for item in manifest["shelf"] if item["kind"] == "cell") == 48
+    assert sum(1 for item in manifest["shelf"] if item["kind"] == "box") == 48
+    assert {item["side"] for item in manifest["shelf"]} == {"L", "R"}
 
     for item in manifest["shelf"]:
         assert (REPO_ROOT / item["rel_path"]).is_file()
     assert (REPO_ROOT / manifest["aruco_pad"]["rel_path"]).is_file()
-    # ArUco-маркер расположен строго на точке взлёта (0.0, +1.60, 0.0)
-    assert manifest["aruco_pad"]["world_pose"] == [0.0, 1.6, 0.0]
+    # ArUco-маркер расположен строго на точке взлёта на входе в коридор (-2.60, 0.0, 0.0)
+    assert manifest["aruco_pad"]["world_pose"] == [-2.6, 0.0, 0.0]
 
     with exp_csv.open(encoding="utf-8", newline="") as f:
         shelf_rows = [r for r in csv.DictReader(f) if r["purpose"] == "shelf"]
-    assert len(shelf_rows) == 48
+    assert len(shelf_rows) == 96
     assert {r["symbology"] for r in shelf_rows} == {"QR"}
+    assert {r["side"] for r in shelf_rows} == {"L", "R"}
     assert {r["section"] for r in shelf_rows} == {"1", "2", "3"}
     assert {r["shelf"] for r in shelf_rows} == {"1", "2", "3", "4"}

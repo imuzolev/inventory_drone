@@ -83,9 +83,17 @@ echo "[launch_sim] ArduCopter SITL (${STAGE}): tcp:127.0.0.1:5760 / 5762 / 5763"
 ) >"${RUN_DIR}/sitl.log" 2>&1 &
 PIDS+=($!)
 
-echo "[launch_sim] gz_cam_bridge -> tcp://127.0.0.1:5600"
-python3 "${REPO_ROOT}/sim/bridges/gz_cam_bridge.py" --port 5600 >"${RUN_DIR}/cam_bridge.log" 2>&1 &
-PIDS+=($!)
+if [[ "${STAGE}" == "s3" ]]; then
+  echo "[launch_sim] gz_cam_bridge left -> tcp://127.0.0.1:5601, right -> tcp://127.0.0.1:5602"
+  python3 "${REPO_ROOT}/sim/bridges/gz_cam_bridge.py" --topic /iris_inventory/cam_left/image --port 5601 >"${RUN_DIR}/cam_bridge_left.log" 2>&1 &
+  PIDS+=($!)
+  python3 "${REPO_ROOT}/sim/bridges/gz_cam_bridge.py" --topic /iris_inventory/cam_right/image --port 5602 >"${RUN_DIR}/cam_bridge_right.log" 2>&1 &
+  PIDS+=($!)
+else
+  echo "[launch_sim] gz_cam_bridge -> tcp://127.0.0.1:5600"
+  python3 "${REPO_ROOT}/sim/bridges/gz_cam_bridge.py" --port 5600 >"${RUN_DIR}/cam_bridge.log" 2>&1 &
+  PIDS+=($!)
+fi
 
 if [[ "${STAGE}" == "s2" || "${STAGE}" == "s3" ]]; then
   echo "[launch_sim] gz_sensors_bridge (MTF-01 + TF-Luna) -> tcp:127.0.0.1:5763"

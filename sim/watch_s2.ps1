@@ -48,12 +48,15 @@ if ($GazeboGui) {
     exit $LASTEXITCODE
 }
 
-Write-Host "[watch_s2] Opening native Windows 4-view window (port $PreviewPort)..." -ForegroundColor Cyan
+$Layout = if ($S1 -or $S2Single) { "single" } else { "corridor" }
+
+Write-Host "[watch_s2] Opening native Windows 4-view window (port $PreviewPort, layout $Layout)..." -ForegroundColor Cyan
 $viewer = Start-Process -FilePath "pyw" -ArgumentList @(
     "-3",
     (Join-Path $RepoWin "sim\bridges\live_viewer.py"),
     "--host", "127.0.0.1",
     "--port", "$PreviewPort",
+    "--layout", "$Layout",
     "--wait-timeout", "120",
     "--linger-sec", "15"
 ) -WorkingDirectory $RepoWin -WindowStyle Normal -PassThru

@@ -1,0 +1,2000 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="warehouse_rack_left">
+    <static>true</static>
+    <link name="rack_link">
+      <collision name="upright_front_0_col">
+        <pose>-2.4000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_front_0_vis">
+        <pose>-2.4000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_back_0_col">
+        <pose>-2.4000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_back_0_vis">
+        <pose>-2.4000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_front_1_col">
+        <pose>-0.8000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_front_1_vis">
+        <pose>-0.8000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_back_1_col">
+        <pose>-0.8000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_back_1_vis">
+        <pose>-0.8000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_front_2_col">
+        <pose>0.8000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_front_2_vis">
+        <pose>0.8000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_back_2_col">
+        <pose>0.8000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_back_2_vis">
+        <pose>0.8000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_front_3_col">
+        <pose>2.4000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_front_3_vis">
+        <pose>2.4000 0.0300 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="upright_back_3_col">
+        <pose>2.4000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+      </collision>
+      <visual name="upright_back_3_vis">
+        <pose>2.4000 0.8200 1.3250 0 0 0</pose>
+        <geometry><box><size>0.0600 0.0600 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.160 0.280 0.480 1.000</ambient>
+          <diffuse>0.160 0.280 0.480 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s1_t1_col">
+        <pose>-1.6000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s1_t1_vis">
+        <pose>-1.6000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s1_t1_col">
+        <pose>-1.6000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s1_t1_vis">
+        <pose>-1.6000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s1_t1_col">
+        <pose>-1.6000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s1_t1_vis">
+        <pose>-1.6000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s1_t1_col">
+        <pose>-1.9500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s1_t1_vis">
+        <pose>-1.9500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s1_t1_col">
+        <pose>-1.2500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s1_t1_vis">
+        <pose>-1.2500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s1_t2_col">
+        <pose>-1.6000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s1_t2_vis">
+        <pose>-1.6000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s1_t2_col">
+        <pose>-1.6000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s1_t2_vis">
+        <pose>-1.6000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s1_t2_col">
+        <pose>-1.6000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s1_t2_vis">
+        <pose>-1.6000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s1_t2_col">
+        <pose>-1.9500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s1_t2_vis">
+        <pose>-1.9500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s1_t2_col">
+        <pose>-1.2500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s1_t2_vis">
+        <pose>-1.2500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s1_t3_col">
+        <pose>-1.6000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s1_t3_vis">
+        <pose>-1.6000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s1_t3_col">
+        <pose>-1.6000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s1_t3_vis">
+        <pose>-1.6000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s1_t3_col">
+        <pose>-1.6000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s1_t3_vis">
+        <pose>-1.6000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s1_t3_col">
+        <pose>-1.9500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s1_t3_vis">
+        <pose>-1.9500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s1_t3_col">
+        <pose>-1.2500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s1_t3_vis">
+        <pose>-1.2500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s1_t4_col">
+        <pose>-1.6000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s1_t4_vis">
+        <pose>-1.6000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s1_t4_col">
+        <pose>-1.6000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s1_t4_vis">
+        <pose>-1.6000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s1_t4_col">
+        <pose>-1.6000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s1_t4_vis">
+        <pose>-1.6000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s1_t4_col">
+        <pose>-1.9500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s1_t4_vis">
+        <pose>-1.9500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s1_t4_col">
+        <pose>-1.2500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s1_t4_vis">
+        <pose>-1.2500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s2_t1_col">
+        <pose>0.0000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s2_t1_vis">
+        <pose>0.0000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s2_t1_col">
+        <pose>0.0000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s2_t1_vis">
+        <pose>0.0000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s2_t1_col">
+        <pose>0.0000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s2_t1_vis">
+        <pose>0.0000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s2_t1_col">
+        <pose>-0.3500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s2_t1_vis">
+        <pose>-0.3500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s2_t1_col">
+        <pose>0.3500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s2_t1_vis">
+        <pose>0.3500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s2_t2_col">
+        <pose>0.0000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s2_t2_vis">
+        <pose>0.0000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s2_t2_col">
+        <pose>0.0000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s2_t2_vis">
+        <pose>0.0000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s2_t2_col">
+        <pose>0.0000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s2_t2_vis">
+        <pose>0.0000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s2_t2_col">
+        <pose>-0.3500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s2_t2_vis">
+        <pose>-0.3500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s2_t2_col">
+        <pose>0.3500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s2_t2_vis">
+        <pose>0.3500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s2_t3_col">
+        <pose>0.0000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s2_t3_vis">
+        <pose>0.0000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s2_t3_col">
+        <pose>0.0000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s2_t3_vis">
+        <pose>0.0000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s2_t3_col">
+        <pose>0.0000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s2_t3_vis">
+        <pose>0.0000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s2_t3_col">
+        <pose>-0.3500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s2_t3_vis">
+        <pose>-0.3500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s2_t3_col">
+        <pose>0.3500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s2_t3_vis">
+        <pose>0.3500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s2_t4_col">
+        <pose>0.0000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s2_t4_vis">
+        <pose>0.0000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s2_t4_col">
+        <pose>0.0000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s2_t4_vis">
+        <pose>0.0000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s2_t4_col">
+        <pose>0.0000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s2_t4_vis">
+        <pose>0.0000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s2_t4_col">
+        <pose>-0.3500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s2_t4_vis">
+        <pose>-0.3500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s2_t4_col">
+        <pose>0.3500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s2_t4_vis">
+        <pose>0.3500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s3_t1_col">
+        <pose>1.6000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s3_t1_vis">
+        <pose>1.6000 0.0300 0.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s3_t1_col">
+        <pose>1.6000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s3_t1_vis">
+        <pose>1.6000 0.4250 0.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s3_t1_col">
+        <pose>1.6000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s3_t1_vis">
+        <pose>1.6000 0.0080 0.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s3_t1_col">
+        <pose>1.2500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s3_t1_vis">
+        <pose>1.2500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s3_t1_col">
+        <pose>1.9500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s3_t1_vis">
+        <pose>1.9500 0.3650 0.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s3_t2_col">
+        <pose>1.6000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s3_t2_vis">
+        <pose>1.6000 0.0300 0.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s3_t2_col">
+        <pose>1.6000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s3_t2_vis">
+        <pose>1.6000 0.4250 0.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s3_t2_col">
+        <pose>1.6000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s3_t2_vis">
+        <pose>1.6000 0.0080 0.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s3_t2_col">
+        <pose>1.2500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s3_t2_vis">
+        <pose>1.2500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s3_t2_col">
+        <pose>1.9500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s3_t2_vis">
+        <pose>1.9500 0.3650 1.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s3_t3_col">
+        <pose>1.6000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s3_t3_vis">
+        <pose>1.6000 0.0300 1.3750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s3_t3_col">
+        <pose>1.6000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s3_t3_vis">
+        <pose>1.6000 0.4250 1.3900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s3_t3_col">
+        <pose>1.6000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s3_t3_vis">
+        <pose>1.6000 0.0080 1.3600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s3_t3_col">
+        <pose>1.2500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s3_t3_vis">
+        <pose>1.2500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s3_t3_col">
+        <pose>1.9500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s3_t3_vis">
+        <pose>1.9500 0.3650 1.5850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="beam_s3_t4_col">
+        <pose>1.6000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+      </collision>
+      <visual name="beam_s3_t4_vis">
+        <pose>1.6000 0.0300 1.8750 0 0 0</pose>
+        <geometry><box><size>1.5400 0.0500 0.0600</size></box></geometry>
+        <material>
+          <ambient>0.820 0.360 0.100 1.000</ambient>
+          <diffuse>0.820 0.360 0.100 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="deck_s3_t4_col">
+        <pose>1.6000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+      </collision>
+      <visual name="deck_s3_t4_vis">
+        <pose>1.6000 0.4250 1.8900 0 0 0</pose>
+        <geometry><box><size>1.5200 0.7700 0.0300</size></box></geometry>
+        <material>
+          <ambient>0.580 0.560 0.520 1.000</ambient>
+          <diffuse>0.580 0.560 0.520 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="fascia_s3_t4_col">
+        <pose>1.6000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+      </collision>
+      <visual name="fascia_s3_t4_vis">
+        <pose>1.6000 0.0080 1.8600 0 0 0</pose>
+        <geometry><box><size>1.2000 0.0160 0.1650</size></box></geometry>
+        <material>
+          <ambient>0.840 0.840 0.840 1.000</ambient>
+          <diffuse>0.840 0.840 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p1_s3_t4_col">
+        <pose>1.2500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p1_s3_t4_vis">
+        <pose>1.2500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.560 0.430 0.290 1.000</ambient>
+          <diffuse>0.560 0.430 0.290 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="cargo_p2_s3_t4_col">
+        <pose>1.9500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+      </collision>
+      <visual name="cargo_p2_s3_t4_vis">
+        <pose>1.9500 0.3650 2.0850 0 0 0</pose>
+        <geometry><box><size>0.6600 0.6800 0.3000</size></box></geometry>
+        <material>
+          <ambient>0.640 0.500 0.340 1.000</ambient>
+          <diffuse>0.640 0.500 0.340 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="rack_back_panel_col">
+        <pose>0.0000 0.8700 1.3250 0 0 0</pose>
+        <geometry><box><size>4.8000 0.0200 2.6500</size></box></geometry>
+      </collision>
+      <visual name="rack_back_panel_vis">
+        <pose>0.0000 0.8700 1.3250 0 0 0</pose>
+        <geometry><box><size>4.8000 0.0200 2.6500</size></box></geometry>
+        <material>
+          <ambient>0.420 0.440 0.470 1.000</ambient>
+          <diffuse>0.420 0.440 0.470 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="base_pallet_s1_col">
+        <pose>-1.6000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+      </collision>
+      <visual name="base_pallet_s1_vis">
+        <pose>-1.6000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+        <material>
+          <ambient>0.550 0.450 0.320 1.000</ambient>
+          <diffuse>0.550 0.450 0.320 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="base_pallet_s2_col">
+        <pose>0.0000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+      </collision>
+      <visual name="base_pallet_s2_vis">
+        <pose>0.0000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+        <material>
+          <ambient>0.550 0.450 0.320 1.000</ambient>
+          <diffuse>0.550 0.450 0.320 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="base_pallet_s3_col">
+        <pose>1.6000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+      </collision>
+      <visual name="base_pallet_s3_vis">
+        <pose>1.6000 0.3800 0.1300 0 0 0</pose>
+        <geometry><box><size>1.4600 0.7200 0.2600</size></box></geometry>
+        <material>
+          <ambient>0.550 0.450 0.320 1.000</ambient>
+          <diffuse>0.550 0.450 0.320 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <visual name="qr_cell_LA1_LA1">
+        <pose>-1.95000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LA1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LA1_LA">
+        <pose>-1.95000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LA1_LA_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LA2_LA2">
+        <pose>-1.95000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LA2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LA2_LB">
+        <pose>-1.95000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LA2_LB_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LA3_LA3">
+        <pose>-1.95000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LA3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LA3_LC">
+        <pose>-1.95000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LA3_LC_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LA4_LA4">
+        <pose>-1.95000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LA4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LA4_LD">
+        <pose>-1.95000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LA4_LD_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LB1_LB1">
+        <pose>-1.25000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LB1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LB1_LE">
+        <pose>-1.25000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LB1_LE_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LB2_LB2">
+        <pose>-1.25000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LB2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LB2_LF">
+        <pose>-1.25000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LB2_LF_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LB3_LB3">
+        <pose>-1.25000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LB3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LB3_LG">
+        <pose>-1.25000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LB3_LG_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LB4_LB4">
+        <pose>-1.25000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LB4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LB4_LH">
+        <pose>-1.25000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LB4_LH_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LC1_LC1">
+        <pose>-0.35000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LC1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LC1_LI">
+        <pose>-0.35000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LC1_LI_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LC2_LC2">
+        <pose>-0.35000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LC2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LC2_LJ">
+        <pose>-0.35000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LC2_LJ_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LC3_LC3">
+        <pose>-0.35000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LC3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LC3_LK">
+        <pose>-0.35000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LC3_LK_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LC4_LC4">
+        <pose>-0.35000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LC4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LC4_LL">
+        <pose>-0.35000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LC4_LL_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LD1_LD1">
+        <pose>0.35000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LD1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LD1_LM">
+        <pose>0.35000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LD1_LM_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LD2_LD2">
+        <pose>0.35000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LD2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LD2_LN">
+        <pose>0.35000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LD2_LN_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LD3_LD3">
+        <pose>0.35000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LD3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LD3_LO">
+        <pose>0.35000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LD3_LO_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LD4_LD4">
+        <pose>0.35000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LD4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LD4_LP">
+        <pose>0.35000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LD4_LP_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LE1_LE1">
+        <pose>1.25000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LE1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LE1_LQ">
+        <pose>1.25000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LE1_LQ_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LE2_LE2">
+        <pose>1.25000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LE2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LE2_LR">
+        <pose>1.25000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LE2_LR_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LE3_LE3">
+        <pose>1.25000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LE3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LE3_LS">
+        <pose>1.25000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LE3_LS_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LE4_LE4">
+        <pose>1.25000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LE4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LE4_LT">
+        <pose>1.25000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LE4_LT_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LF1_LF1">
+        <pose>1.95000 -0.00200 0.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LF1_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LF1_LU">
+        <pose>1.95000 0.02200 0.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LF1_LU_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LF2_LF2">
+        <pose>1.95000 -0.00200 0.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LF2_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LF2_LV">
+        <pose>1.95000 0.02200 1.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LF2_LV_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LF3_LF3">
+        <pose>1.95000 -0.00200 1.36000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LF3_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LF3_LW">
+        <pose>1.95000 0.02200 1.58500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LF3_LW_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_cell_LF4_LF4">
+        <pose>1.95000 -0.00200 1.86000 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.14500 0.15900</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/cell_LF4_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="qr_box_LF4_LX">
+        <pose>1.95000 0.02200 2.08500 1.5707963 0.0000000 0.0000000</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18171</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/box_LF4_LX_qr.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>

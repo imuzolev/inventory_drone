@@ -3,10 +3,10 @@
 
 camera:
   device: /dev/video0
-  width: 1920
-  height: 1080
+  width: 1280
+  height: 720
   fourcc: MJPG
-  fps: 20
+  fps: 15
   reopen_pause_s: 0.5
   stall_fail_s: 60.0
   require_format: false
@@ -19,7 +19,7 @@ rotate:
 
 decode:
   formats: [QR]
-  value_pattern: '^[A-Z](?:\d+)?$'
+  value_pattern: '^[A-Z]{1,2}(?:\d+)?$'
 
 log:
   dir: /mnt/c/CORTEXIS/inventory_drone/sim/out/scan_logs

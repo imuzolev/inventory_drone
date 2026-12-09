@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """Запись синхронных MP4-видео с камер Gazebo Harmonic + live JPEG-поток 2x2 для просмотрщика.
 
-Сетка `overview_quad.mp4` (`1280x720`, H.264 `yuv420p`):
-  - верх-лево  (слот 1): `ONBOARD (DV20)`   — фронтальная камера дрона (`/iris_inventory/camera/image`)
-  - верх-право (слот 2): `3RD PERSON`       — обзор 3 секций и зоны посадки (`/observer/cam_third_person/image`)
-  - низ-лево   (слот 3): `DOWNWARD (ARUCO)` — нижняя камера дрона (`/iris_inventory/down_camera/image`) с оверлеем ArUco
-  - низ-право  (слот 4): `TOP VIEW`         — вид сверху на весь проход и ArUco (`/observer/cam_top/image`)
-
-Отдельные MP4-файлы:
-  `cam_onboard.mp4`, `cam_3rd_person.mp4`, `cam_downward.mp4`, `cam_top.mp4`, `cam_side.mp4` + `overview_quad.mp4`.
+Режимы сетки `overview_quad.mp4` (`1280x720`, H.264 `yuv420p`):
+  * `--mode corridor` (по умолчанию для двухстороннего коридора):
+      - верх-лево  (слот 1): `LEFT CAM (QR)`     — левая камера (`/iris_inventory/cam_left/image`) + live QR bbox
+      - верх-право (слот 2): `RIGHT CAM (QR)`    — правая камера (`/iris_inventory/cam_right/image`) + live QR bbox
+      - низ-лево   (слот 3): `DOWNWARD (ARUCO)`  — нижняя камера (`/iris_inventory/down_camera/image`) + оверлей ArUco
+      - низ-право  (слот 4): `3RD PERSON (AISLE)` — обзор коридора с обоими стеллажами (`/observer/cam_third_person/image`)
+      + дополнительно пишется отдельный `cam_top.mp4` (вид сверху на весь коридор).
+  * `--mode single` (S1/S2 с одной фронтальной камерой):
+      - `ONBOARD (DV20)` | `3RD PERSON` / `DOWNWARD (ARUCO)` | `TOP VIEW`.
 """
 
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import shutil
@@ -39,8 +41,8 @@ try:
 except ImportError:
     zxingcpp = None  # type: ignore[assignment]
 
-QR_CELL_RE = re.compile(r"^[A-Z]\d+$", re.ASCII)
-QR_BOX_RE = re.compile(r"^[A-Z]$", re.ASCII)
+QR_CELL_RE = re.compile(r"^[A-Z]{1,2}\d+$", re.ASCII)
+QR_BOX_RE = re.compile(r"^[A-Z]{1,2}$", re.ASCII)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "real" / "flight" / "ardupilot"))
@@ -49,20 +51,27 @@ from aruco_landing import DEFAULT_ARUCO_FILE, ArucoDetector, draw_aruco_overlay,
 JPG_MAGIC = b"JPG1"
 JPG_HEADER = struct.Struct("<4sI")
 
-# 4 слота сетки 2x2 (overview_quad.mp4 и live_viewer.py):
-QUAD_SPECS = [
+# Сетка 2x2 для двухстороннего коридора (S3):
+CORRIDOR_QUAD_SPECS = [
+    ("cam_left", "/iris_inventory/cam_left/image", "cam_left.mp4", (960, 540), "LEFT CAM (QR)"),
+    ("cam_right", "/iris_inventory/cam_right/image", "cam_right.mp4", (960, 540), "RIGHT CAM (QR)"),
+    ("downward", "/iris_inventory/down_camera/image", "cam_downward.mp4", (800, 450), "DOWNWARD (ARUCO)"),
+    ("third_person", "/observer/cam_third_person/image", "cam_3rd_person.mp4", (800, 450), "3RD PERSON (AISLE)"),
+]
+CORRIDOR_EXTRA_SPECS = [
+    ("top", "/observer/cam_top/image", "cam_top.mp4", (800, 450), "TOP VIEW"),
+]
+
+# Сетка 2x2 для односторонней конфигурации (S1/S2):
+SINGLE_QUAD_SPECS = [
     ("onboard", "/iris_inventory/camera/image", "cam_onboard.mp4", (960, 540), "ONBOARD (DV20)"),
     ("third_person", "/observer/cam_third_person/image", "cam_3rd_person.mp4", (800, 450), "3RD PERSON"),
     ("downward", "/iris_inventory/down_camera/image", "cam_downward.mp4", (800, 450), "DOWNWARD (ARUCO)"),
     ("top", "/observer/cam_top/image", "cam_top.mp4", (800, 450), "TOP VIEW"),
 ]
-
-# Дополнительный отдельный ракурс (пишется в cam_side.mp4, не занимает слот в 2x2):
-EXTRA_SPECS = [
+SINGLE_EXTRA_SPECS = [
     ("side", "/observer/cam_side/image", "cam_side.mp4", (800, 450), "SIDE VIEW"),
 ]
-
-ALL_SPECS = QUAD_SPECS + EXTRA_SPECS
 
 
 class _FfmpegWriter:
@@ -172,7 +181,7 @@ class _FfmpegWriter:
 
 def _draw_badge(img: np.ndarray, text: str, x: int = 10, y: int = 24) -> None:
     font = cv2.FONT_HERSHEY_SIMPLEX
-    scale = 0.58
+    scale = 0.54
     thickness = 1
     (tw, th), _ = cv2.getTextSize(text, font, scale, thickness)
     cv2.rectangle(img, (x - 6, y - th - 6), (x + tw + 8, y + 6), (18, 22, 28), -1)
@@ -188,9 +197,11 @@ def _placeholder(width: int, height: int, label: str) -> np.ndarray:
 def _draw_qr_overlay(
     bgr: np.ndarray,
     seen_qrs: set[str],
-    total_expected: int = 48,
+    *,
+    total_expected: int = 96,
+    prefix: str = "QR",
 ) -> np.ndarray:
-    """Распознать все QR-коды в кадре фронтальной камеры и выделить их bbox + текстом."""
+    """Распознать все QR-коды в кадре камеры и выделить их bbox + расшифрованным значением."""
     out = bgr.copy()
     if zxingcpp is None:
         return out
@@ -204,9 +215,9 @@ def _draw_qr_overlay(
     ]
     h, w = out.shape[:2]
     font = cv2.FONT_HERSHEY_SIMPLEX
-    scale_k = max(1.0, w / 960.0)
+    scale_k = max(0.85, w / 960.0)
     thick = max(2, round(3.0 * scale_k))
-    font_scale = 0.68 * scale_k
+    font_scale = 0.65 * scale_k
     font_thick = max(2, round(1.8 * scale_k))
 
     live_count = 0
@@ -241,13 +252,11 @@ def _draw_qr_overlay(
             color = (255, 160, 60)
             tag = f"QR {txt}"
 
-        # Прямоугольный bbox + точный полигон QR-кода
         cv2.rectangle(out, (x0, y0), (x1, y1), color, thick, cv2.LINE_AA)
         cv2.polylines(out, [pts.reshape((-1, 1, 2))], True, (255, 255, 255), max(1, thick // 2), cv2.LINE_AA)
 
-        # Читаемая плашка с распознанным значением прямо над bbox
         (tw, th), _ = cv2.getTextSize(tag, font, font_scale, font_thick)
-        pad = round(6 * scale_k)
+        pad = round(5 * scale_k)
         ly1 = max(th + 2 * pad, y0 - round(4 * scale_k))
         ly0 = ly1 - th - 2 * pad
         lx0 = min(max(0, x0), max(0, w - tw - 2 * pad - 1))
@@ -256,13 +265,12 @@ def _draw_qr_overlay(
         cv2.rectangle(out, (lx0, ly0), (lx1, ly1), color, max(1, thick // 2))
         cv2.putText(out, tag, (lx0 + pad, ly1 - pad), font, font_scale, color, font_thick, cv2.LINE_AA)
 
-    # Компактный счётчик распознанных QR в правом верхнем углу FPV-кадра
-    hud_txt = f"QR: {len(seen_qrs)}/{total_expected} (live:{live_count})"
-    hud_scale = 0.60 * scale_k
+    hud_txt = f"{prefix}: {len(seen_qrs)}/{total_expected} (live:{live_count})"
+    hud_scale = 0.58 * scale_k
     hud_thick = max(1, round(1.5 * scale_k))
     (hw, hh), _ = cv2.getTextSize(hud_txt, font, hud_scale, hud_thick)
-    hpad = round(8 * scale_k)
-    hx0 = max(10, w - hw - 2 * hpad - round(12 * scale_k))
+    hpad = round(7 * scale_k)
+    hx0 = max(10, w - hw - 2 * hpad - round(10 * scale_k))
     hy0 = round(10 * scale_k)
     cv2.rectangle(out, (hx0, hy0), (hx0 + hw + 2 * hpad, hy0 + hh + 2 * hpad), (18, 26, 22), -1)
     cv2.putText(
@@ -282,7 +290,8 @@ class GzVideoRecorder:
     def __init__(
         self,
         out_dir: Path,
-        fps: float = 15.0,
+        fps: float = 12.0,
+        mode: str = "corridor",
         preview_host: str = "0.0.0.0",
         preview_port: int = 0,
         jpeg_quality: int = 82,
@@ -291,21 +300,33 @@ class GzVideoRecorder:
     ) -> None:
         self.out_dir = out_dir
         self.fps = max(1.0, float(fps))
+        self.mode = mode
         self.preview_host = preview_host
         self.preview_port = int(preview_port)
         self.jpeg_quality = int(jpeg_quality)
         self.aruco_file = aruco_file
-        self.specs = ALL_SPECS if record_side else QUAD_SPECS
+
+        if mode == "corridor":
+            self.quad_specs = CORRIDOR_QUAD_SPECS
+            self.specs = CORRIDOR_QUAD_SPECS + CORRIDOR_EXTRA_SPECS
+            self.qr_cam_keys = ("cam_left", "cam_right")
+            self.total_expected_qrs = 96
+        else:
+            self.quad_specs = SINGLE_QUAD_SPECS
+            self.specs = SINGLE_QUAD_SPECS + (SINGLE_EXTRA_SPECS if record_side else [])
+            self.qr_cam_keys = ("onboard",)
+            self.total_expected_qrs = 48
 
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._frames: dict[str, np.ndarray | None] = {spec[0]: None for spec in self.specs}
         self._rx_counts: dict[str, int] = {spec[0]: 0 for spec in self.specs}
-        self._odom = {"x": 0.0, "y": 0.0, "z": 0.0, "ready": False}
+        self._odom = {"x": 0.0, "y": 0.0, "z": 0.0, "yaw_deg": 0.0, "ready": False}
         self._aruco_detector = ArucoDetector(target_id=0, marker_size_m=0.40, hfov_rad=1.5009832)
+
         self._seen_qrs: set[str] = set()
-        self._last_onboard_rx = -1
-        self._last_onboard_annot: np.ndarray | None = None
+        self._last_qr_rx: dict[str, int] = {k: -1 for k in self.qr_cam_keys}
+        self._last_qr_annot: dict[str, np.ndarray | None] = {k: None for k in self.qr_cam_keys}
 
         self._preview_cond = threading.Condition()
         self._preview_seq = 0
@@ -328,10 +349,18 @@ class GzVideoRecorder:
         return _cb
 
     def _on_odom(self, msg: Odometry) -> None:
+        qx = float(msg.pose.orientation.x)
+        qy = float(msg.pose.orientation.y)
+        qz = float(msg.pose.orientation.z)
+        qw = float(msg.pose.orientation.w)
+        siny = 2.0 * (qw * qz + qx * qy)
+        cosy = 1.0 - 2.0 * (qy * qy + qz * qz)
+        yaw_deg = math.degrees(math.atan2(siny, cosy))
         with self._lock:
             self._odom["x"] = float(msg.pose.position.x)
             self._odom["y"] = float(msg.pose.position.y)
             self._odom["z"] = float(msg.pose.position.z)
+            self._odom["yaw_deg"] = yaw_deg
             self._odom["ready"] = True
 
     def _serve_preview_client(self, conn: socket.socket) -> None:
@@ -395,27 +424,32 @@ class GzVideoRecorder:
             det = self._aruco_detector.detect(raw, alt_m=alt_m)
         return draw_aruco_overlay(raw, det)
 
-    def _annotate_onboard(self, raw: np.ndarray, rx_count: int) -> np.ndarray:
-        if rx_count == self._last_onboard_rx and self._last_onboard_annot is not None:
-            return self._last_onboard_annot
-        annot = _draw_qr_overlay(raw, self._seen_qrs)
-        self._last_onboard_rx = rx_count
-        self._last_onboard_annot = annot
+    def _annotate_qr_cam(self, key: str, raw: np.ndarray, rx_count: int) -> np.ndarray:
+        if rx_count == self._last_qr_rx.get(key, -1) and self._last_qr_annot.get(key) is not None:
+            return self._last_qr_annot[key]  # type: ignore[return-value]
+        annot = _draw_qr_overlay(
+            raw,
+            self._seen_qrs,
+            total_expected=self.total_expected_qrs,
+            prefix="QR",
+        )
+        self._last_qr_rx[key] = rx_count
+        self._last_qr_annot[key] = annot
         return annot
 
     def _build_quad(
         self,
         snap: dict[str, np.ndarray | None],
-        onboard_annot: np.ndarray | None,
+        qr_annots: dict[str, np.ndarray | None],
         downward_annot: np.ndarray | None,
         elapsed_s: float,
         odom: dict,
     ) -> np.ndarray:
         tw, th = 640, 360
         tiles: list[np.ndarray] = []
-        for key, _topic, _fname, _size, label in QUAD_SPECS:
-            if key == "onboard":
-                raw = onboard_annot
+        for key, _topic, _fname, _size, label in self.quad_specs:
+            if key in qr_annots:
+                raw = qr_annots[key]
             elif key == "downward":
                 raw = downward_annot
             else:
@@ -435,15 +469,18 @@ class GzVideoRecorder:
         cv2.line(quad, (0, th), (tw * 2 - 1, th), (45, 52, 62), 2)
 
         if odom["ready"]:
-            dist_est = max(0.0, 1.50 - odom["x"])
             hud = (
                 f"t={elapsed_s:5.1f}s | X={odom['x']:+0.2f} Y={odom['y']:+0.2f} "
-                f"Z={odom['z']:0.2f}m | d~{dist_est:0.2f}m"
+                f"Z={odom['z']:0.2f}m | yaw={odom['yaw_deg']:+0.0f}deg"
             )
         else:
             hud = f"t={elapsed_s:5.1f}s"
         (hud_w, _), _ = cv2.getTextSize(hud, cv2.FONT_HERSHEY_SIMPLEX, 0.54, 1)
-        _draw_badge(quad, hud, max(tw + 135, tw * 2 - hud_w - 14), 24)
+        # В режиме corridor слот 4 (низ-право) — 3RD PERSON, размещаем HUD внизу справа без наезда на счётчики QR
+        if self.mode == "corridor":
+            _draw_badge(quad, hud, max(tw + 10, tw * 2 - hud_w - 12), th * 2 - 12)
+        else:
+            _draw_badge(quad, hud, max(tw + 135, tw * 2 - hud_w - 14), 24)
         return quad
 
     def stop(self) -> None:
@@ -473,7 +510,7 @@ class GzVideoRecorder:
         quad_writer: _FfmpegWriter | None = None
 
         print(
-            f"[gz_video_recorder] waiting for camera frames -> {self.out_dir} @ {self.fps:.1f} fps",
+            f"[gz_video_recorder] mode={self.mode}, waiting for camera frames -> {self.out_dir} @ {self.fps:.1f} fps",
             flush=True,
         )
 
@@ -510,16 +547,18 @@ class GzVideoRecorder:
 
                 with self._lock:
                     snap = {k: v for k, v in self._frames.items()}
-                    onboard_rx = self._rx_counts.get("onboard", 0)
+                    rx_snap = dict(self._rx_counts)
                     odom = dict(self._odom)
 
                 elapsed = now - t0
-                onboard_raw = snap.get("onboard")
-                onboard_annot = (
-                    self._annotate_onboard(onboard_raw, onboard_rx)
-                    if onboard_raw is not None
-                    else None
-                )
+                qr_annots: dict[str, np.ndarray | None] = {}
+                for qkey in self.qr_cam_keys:
+                    raw_q = snap.get(qkey)
+                    qr_annots[qkey] = (
+                        self._annotate_qr_cam(qkey, raw_q, rx_snap.get(qkey, 0))
+                        if raw_q is not None
+                        else None
+                    )
                 down_raw = snap.get("downward")
                 down_annot = (
                     self._annotate_downward(down_raw, odom["z"] if odom["ready"] else None)
@@ -528,8 +567,8 @@ class GzVideoRecorder:
                 )
 
                 for key, _topic, _fname, (w, h), label in self.specs:
-                    if key == "onboard":
-                        frame = onboard_annot if onboard_annot is not None else _placeholder(w, h, label)
+                    if key in qr_annots:
+                        frame = qr_annots[key] if qr_annots[key] is not None else _placeholder(w, h, label)
                     elif key == "downward":
                         frame = down_annot if down_annot is not None else _placeholder(w, h, label)
                     else:
@@ -537,7 +576,7 @@ class GzVideoRecorder:
                         frame = raw if raw is not None else _placeholder(w, h, label)
                     writers[key].write(frame)
 
-                quad = self._build_quad(snap, onboard_annot, down_annot, elapsed, odom)
+                quad = self._build_quad(snap, qr_annots, down_annot, elapsed, odom)
                 quad_writer.write(quad)
                 frame_idx += 1
 
@@ -568,6 +607,7 @@ class GzVideoRecorder:
         summary.append(f"overview_quad.mp4={qkb}KB")
         print(
             f"[gz_video_recorder] saved {frame_idx} frames ({frame_idx / self.fps:.1f}s), "
+            f"qr_seen={len(self._seen_qrs)}/{self.total_expected_qrs}, "
             f"rx={self._rx_counts}: {', '.join(summary)}",
             flush=True,
         )
@@ -577,17 +617,24 @@ class GzVideoRecorder:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out-dir", type=Path, required=True, help="каталог для сохранения MP4")
-    ap.add_argument("--fps", type=float, default=15.0, help="частота кадров записи")
+    ap.add_argument("--fps", type=float, default=12.0, help="частота кадров записи")
+    ap.add_argument(
+        "--mode",
+        choices=("corridor", "single"),
+        default="corridor",
+        help="раскладка камер: corridor (левая+правая+нижняя+3rd person) или single (S1/S2)",
+    )
     ap.add_argument("--preview-host", default="0.0.0.0", help="хост live-сервера")
     ap.add_argument("--preview-port", type=int, default=0, help="TCP-порт live-просмотра (0 = выкл)")
     ap.add_argument("--jpeg-quality", type=int, default=82, help="качество JPEG live-потока")
-    ap.add_argument("--with-side", action="store_true", help="также писать отдельный cam_side.mp4")
+    ap.add_argument("--with-side", action="store_true", help="в режиме single также писать cam_side.mp4")
     ap.add_argument("--aruco-file", default=DEFAULT_ARUCO_FILE, help="JSON детекции ArUco для оверлея")
     args = ap.parse_args(argv)
 
     rec = GzVideoRecorder(
         out_dir=args.out_dir,
         fps=args.fps,
+        mode=args.mode,
         preview_host=args.preview_host,
         preview_port=args.preview_port,
         jpeg_quality=args.jpeg_quality,

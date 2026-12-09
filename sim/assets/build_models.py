@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Генератор SDF-моделей стеллажа (`warehouse_rack`), ArUco-площадки (`aruco_pad`) и стенда (`calibration_stand`).
+"""Генератор SDF-моделей двухсторонних стеллажей (`warehouse_rack_left`, `warehouse_rack_right`),
+ArUco-площадки (`aruco_pad`) и калибровочного стенда (`calibration_stand`).
 
-Координаты и размеры всех 48 QR-этикеток (3 секции × 4 яруса × 2 паллетоместа, 0 Code128)
+Координаты и размеры всех 96 QR-этикеток (2 стороны × 3 секции × 4 яруса × 2 паллетоместа, 0 Code128)
 и посадочного ArUco-маркера берутся строго из `sim/assets/labels_manifest.json`.
 """
 
@@ -18,6 +19,7 @@ MANIFEST_PATH = SIM_DIR / "assets" / "labels_manifest.json"
 MODELS_DIR = SIM_DIR / "models"
 
 HALF_PI = math.pi / 2.0
+PI = math.pi
 
 
 def _model_config(name: str, description: str) -> str:
@@ -42,11 +44,11 @@ def _label_visual(
     w_m: float,
     h_m: float,
     tex_rel: str,
-    roll: float = HALF_PI,
-    pitch: float = 0.0,
-    yaw: float = -HALF_PI,
+    roll: float,
+    pitch: float,
+    yaw: float,
 ) -> str:
-    """Плоский визуал этикетки с матовым PBR-материалом (без бликов), нормаль смотрит вдоль -X."""
+    """Плоский визуал этикетки с матовым PBR-материалом (без бликов)."""
     return f"""      <visual name="{name}">
         <pose>{x:.5f} {y:.5f} {z:.5f} {roll:.7f} {pitch:.7f} {yaw:.7f}</pose>
         <cast_shadows>false</cast_shadows>
@@ -101,21 +103,29 @@ def _box_visual_and_collision(
     return col + vis
 
 
-def build_warehouse_rack(manifest: dict[str, Any]) -> None:
-    """Собрать 3-секционный складской стеллаж: 24 паллетоместа, 48 QR-кодов (0 Code128)."""
-    rack_dir = MODELS_DIR / "warehouse_rack"
+def build_corridor_rack(manifest: dict[str, Any], side: str) -> int:
+    """Собрать 3-секционный стеллаж стороны коридора (`L` -> нормаль -Y, `R` -> нормаль +Y)."""
+    assert side in ("L", "R")
+    model_name = "warehouse_rack_left" if side == "L" else "warehouse_rack_right"
+    depth_sign = +1.0 if side == "L" else -1.0
+    # Левый стеллаж (нормаль -Y, текстура вправо +X, вверх +Z): roll=+pi/2, yaw=0
+    # Правый стеллаж (нормаль +Y, текстура вправо -X, вверх +Z): roll=+pi/2, yaw=pi
+    label_roll = HALF_PI
+    label_pitch = 0.0
+    label_yaw = 0.0 if side == "L" else PI
+
+    side_items = [item for item in manifest["shelf"] if item.get("side") == side]
+    rack_dir = MODELS_DIR / model_name
     rack_dir.mkdir(parents=True, exist_ok=True)
     (rack_dir / "model.config").write_text(
         _model_config(
-            "warehouse_rack",
-            "3-bay warehouse rack with 48 QR labels (24 cell QRs A1..F4 + 24 box QRs A..X, 0 Code128)",
+            model_name,
+            f"3-bay corridor warehouse rack (side {side}, {len(side_items)} QR labels, 0 Code128)",
         ),
         encoding="utf-8",
     )
 
     parts: list[str] = []
-    # Локальная система стеллажа: передняя кромка балок находится при x = 0.0 (нормаль -X),
-    # глубина стеллажа уходит в +X (0.0 .. 0.85 м).
     depth = 0.85
     bay_w = float(manifest.get("grid_scheme", {}).get("bay_width_m", 1.60))
     total_h = 2.65
@@ -124,37 +134,49 @@ def build_warehouse_rack(manifest: dict[str, Any]) -> None:
     shelf_deck = (0.58, 0.56, 0.52, 1.0)
     cardboard_a = (0.64, 0.50, 0.34, 1.0)
     cardboard_b = (0.56, 0.43, 0.29, 1.0)
-    fascia_gray = (0.82, 0.82, 0.82, 1.0)
+    fascia_gray = (0.84, 0.84, 0.84, 1.0)
 
-    # 4 вертикальные рамы (образуют 3 секции: [+0.8,+2.4], [-0.8,+0.8], [-2.4,-0.8])
-    upright_ys = (-1.5 * bay_w, -0.5 * bay_w, 0.5 * bay_w, 1.5 * bay_w)
-    for idx, uy in enumerate(upright_ys):
+    # 4 вертикальные стойки вдоль оси X (образуют 3 секции: [-2.4,-0.8], [-0.8,+0.8], [+0.8,+2.4])
+    upright_xs = (-1.5 * bay_w, -0.5 * bay_w, 0.5 * bay_w, 1.5 * bay_w)
+    for idx, ux in enumerate(upright_xs):
         parts.append(
             _box_visual_and_collision(
-                f"upright_front_{idx}", 0.03, uy, total_h / 2.0, 0.06, 0.06, total_h, steel_blue
+                f"upright_front_{idx}",
+                ux,
+                depth_sign * 0.03,
+                total_h / 2.0,
+                0.06,
+                0.06,
+                total_h,
+                steel_blue,
             )
         )
         parts.append(
             _box_visual_and_collision(
-                f"upright_back_{idx}", depth - 0.03, uy, total_h / 2.0, 0.06, 0.06, total_h, steel_blue
+                f"upright_back_{idx}",
+                ux,
+                depth_sign * (depth - 0.03),
+                total_h / 2.0,
+                0.06,
+                0.06,
+                total_h,
+                steel_blue,
             )
         )
 
-    shelves_m = sorted({float(item["shelf_height_m"]) for item in manifest["shelf"]})
-    # Секция 1 (левая, +bay_w), Секция 2 (центр, 0.0), Секция 3 (правая, -bay_w)
-    bay_centers = (+bay_w, 0.0, -bay_w)
-    for sec_idx, by in enumerate(bay_centers, start=1):
+    shelves_m = sorted({float(item["shelf_height_m"]) for item in side_items})
+    bay_centers = (-bay_w, 0.0, +bay_w)
+    for sec_idx, bx in enumerate(bay_centers, start=1):
         for s_idx, sh in enumerate(shelves_m, start=1):
-            # Несущая оранжевая балка (чуть ниже коробки) и светлая пластина-держатель для QR ячейки
             beam_z = sh - 0.125
             parts.append(
                 _box_visual_and_collision(
                     f"beam_s{sec_idx}_t{s_idx}",
-                    0.030,
-                    by,
+                    bx,
+                    depth_sign * 0.030,
                     beam_z,
-                    0.05,
                     bay_w - 0.06,
+                    0.05,
                     0.06,
                     beam_orange,
                 )
@@ -162,87 +184,86 @@ def build_warehouse_rack(manifest: dict[str, Any]) -> None:
             parts.append(
                 _box_visual_and_collision(
                     f"deck_s{sec_idx}_t{s_idx}",
-                    depth / 2.0,
-                    by,
+                    bx,
+                    depth_sign * (depth / 2.0),
                     beam_z + 0.015,
-                    depth - 0.08,
                     bay_w - 0.08,
+                    depth - 0.08,
                     0.03,
                     shelf_deck,
                 )
             )
-            # Светлая панель под два QR паллетомест на каждой секции и ярусе (x_front = 0.0 м)
+            # Светлая панель под два QR паллетомест (передняя кромка строго y_local = 0.0)
             parts.append(
                 _box_visual_and_collision(
                     f"fascia_s{sec_idx}_t{s_idx}",
-                    0.008,
-                    by,
+                    bx,
+                    depth_sign * 0.008,
                     sh - 0.140,
-                    0.016,
                     1.20,
+                    0.016,
                     0.165,
                     fascia_gray,
                 )
             )
-            # Два картонных короба на полке (передняя грань x = 0.025 м, центр по Z = sh + 0.085 м)
-            # Короб: x in [0.025, 0.705], z in [sh - 0.065, sh + 0.235], y = by +- 0.35
+            # Два картонных короба на полке (передняя грань |y| = 0.025 м, z = sh + 0.085 м)
             box_h = 0.30
             box_z = sh + 0.085
             parts.append(
                 _box_visual_and_collision(
-                    f"cargo_left_s{sec_idx}_t{s_idx}",
-                    0.365,
-                    by + 0.35,
+                    f"cargo_p1_s{sec_idx}_t{s_idx}",
+                    bx - 0.35,
+                    depth_sign * 0.365,
                     box_z,
-                    0.68,
                     0.66,
+                    0.68,
                     box_h,
                     cardboard_a if (sec_idx + s_idx) % 2 == 0 else cardboard_b,
                 )
             )
             parts.append(
                 _box_visual_and_collision(
-                    f"cargo_right_s{sec_idx}_t{s_idx}",
-                    0.365,
-                    by - 0.35,
+                    f"cargo_p2_s{sec_idx}_t{s_idx}",
+                    bx + 0.35,
+                    depth_sign * 0.365,
                     box_z,
-                    0.68,
                     0.66,
+                    0.68,
                     box_h,
                     cardboard_b if (sec_idx + s_idx) % 2 == 0 else cardboard_a,
                 )
             )
 
-    # Задняя стенка за стеллажом (чтобы луч TF-Luna не уходил в пустоту при промахе между коробами)
+    # Задняя стенка за стеллажом (стабильное отражение боковых дальномеров)
     parts.append(
         _box_visual_and_collision(
             "rack_back_panel",
-            depth + 0.02,
             0.0,
+            depth_sign * (depth + 0.02),
             total_h / 2.0,
-            0.02,
             3 * bay_w,
+            0.02,
             total_h,
             (0.42, 0.44, 0.47, 1.0),
         )
     )
-    # Нижний паллетный цоколь на полу под 1-м ярусом (z = 0..0.26 м), чтобы TF-Luna видел ~1.5 м на старте
-    for sec_idx, by in enumerate(bay_centers, start=1):
+    # Нижний паллетный цоколь
+    for sec_idx, bx in enumerate(bay_centers, start=1):
         parts.append(
             _box_visual_and_collision(
                 f"base_pallet_s{sec_idx}",
-                0.38,
-                by,
+                bx,
+                depth_sign * 0.38,
                 0.13,
-                0.72,
                 bay_w - 0.14,
+                0.72,
                 0.26,
                 (0.55, 0.45, 0.32, 1.0),
             )
         )
 
-    # Все 48 QR-этикеток (24 QR ячеек + 24 QR коробок, 0 Code128)
-    for item in manifest["shelf"]:
+    # Все 48 QR-этикеток этой стороны (24 ячеек + 24 коробок, 0 Code128)
+    for item in side_items:
         if item.get("symbology") != "QR":
             raise RuntimeError(f"На стеллаже допускаются только QR-коды, получено: {item}")
         kind = str(item["kind"])
@@ -258,12 +279,15 @@ def build_warehouse_rack(manifest: dict[str, Any]) -> None:
                 w_m=float(item["width_m"]),
                 h_m=float(item["height_m"]),
                 tex_rel=f"textures/{item['texture']}",
+                roll=label_roll,
+                pitch=label_pitch,
+                yaw=label_yaw,
             )
         )
 
     sdf = f"""<?xml version="1.0"?>
 <sdf version="1.9">
-  <model name="warehouse_rack">
+  <model name="{model_name}">
     <static>true</static>
     <link name="rack_link">
 {chr(10).join(parts)}
@@ -272,6 +296,7 @@ def build_warehouse_rack(manifest: dict[str, Any]) -> None:
 </sdf>
 """
     (rack_dir / "model.sdf").write_text(sdf, encoding="utf-8")
+    return len(side_items)
 
 
 def build_aruco_pad(manifest: dict[str, Any]) -> None:
@@ -292,8 +317,6 @@ def build_aruco_pad(manifest: dict[str, Any]) -> None:
         encoding="utf-8",
     )
 
-    # Плоскость на z = 0.004 м (чуть выше пола z=0, без z-fighting), нормаль строго вверх (+Z).
-    # Тонкая коллизия (0.004 м) позволяет мягко садиться шасси прямо на площадку.
     sdf = f"""<?xml version="1.0"?>
 <sdf version="1.9">
   <model name="aruco_pad">
@@ -373,6 +396,9 @@ def build_calibration_stand(manifest: dict[str, Any]) -> None:
                 w_m=float(item["width_m"]),
                 h_m=float(item["height_m"]),
                 tex_rel=f"textures/{item['texture']}",
+                roll=HALF_PI,
+                pitch=0.0,
+                yaw=-HALF_PI,
             )
         )
     for idx, item in enumerate(c128_items[:3]):
@@ -385,6 +411,9 @@ def build_calibration_stand(manifest: dict[str, Any]) -> None:
                 w_m=float(item["width_m"]),
                 h_m=float(item["height_m"]),
                 tex_rel=f"textures/{item['texture']}",
+                roll=HALF_PI,
+                pitch=0.0,
+                yaw=-HALF_PI,
             )
         )
 
@@ -405,12 +434,13 @@ def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-    build_warehouse_rack(manifest)
+    n_left = build_corridor_rack(manifest, "L")
+    n_right = build_corridor_rack(manifest, "R")
     build_aruco_pad(manifest)
     if manifest.get("ladder"):
         build_calibration_stand(manifest)
     print(
-        f"OK: generated warehouse_rack ({len(manifest['shelf'])} QR labels), "
+        f"OK: generated warehouse_rack_left ({n_left} QR) + warehouse_rack_right ({n_right} QR), "
         f"aruco_pad (ID={manifest['aruco_pad']['marker_id']}), "
         f"calibration_stand ({len(manifest.get('ladder', []))} labels)"
     )

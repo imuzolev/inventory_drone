@@ -16,7 +16,7 @@ if str(ARDU_DIR) not in sys.path:
 
 import aruco_landing
 import fpv_handoff
-from warehouse_mission import SnakeShelfController
+from warehouse_mission import CorridorShelfController, SnakeShelfController
 
 
 def _make_downward_frame_with_aruco(
@@ -301,3 +301,116 @@ def test_supervisor_ch6_down_and_ch5_disarm_release_during_snake() -> None:
     st_disarm = dict(base_st, armed=False)
     cmd4, _ = sup.step(1.6, st_disarm)
     assert cmd4 is fpv_handoff.RELEASE and sup.pi_rules is False and sup.blocked is True
+
+
+def test_corridor_controller_4_tiers_turns_side_guard_and_aruco_landing() -> None:
+    """Полный 4-ярусный проход по коридору с 3 разворотами на 180° и посадкой на ArUco."""
+    for pitch_sign in (+1, -1):
+        a = _snake_args(
+            shelf_mode="corridor",
+            corridor_length=4.90,
+            corridor_tiers="0.0,0.50,1.00,1.50",
+            corridor_cruise_us=145,
+            corridor_yaw_max_us=180,
+            dist_pitch_sign=pitch_sign,
+        )
+        ctrl = CorridorShelfController(a, hover_thr=1500, pitch_back_sign=pitch_sign)
+
+        # Старт в (0, 0) с курсом yaw0 = 90° (на Восток = вдоль +Y_ned)
+        ned_x = 0.0
+        ned_y = 0.0
+        yaw_rad = math.pi / 2.0
+        alt = 0.50
+        dt = 0.05
+        t = 0.0
+        phases_seen: set[str] = set()
+        pause_fired = False
+        side_guard_fired = False
+
+        for _ in range(5000):
+            # Координаты в системе коридора: along = ned_y, cross = -ned_x
+            along = ned_y
+            cross = -ned_x
+            dist_l = 1.50 + cross if math.cos(yaw_rad - math.pi / 2.0) >= 0 else 1.50 - cross
+            dist_r = 1.50 - cross if math.cos(yaw_rad - math.pi / 2.0) >= 0 else 1.50 + cross
+            if not side_guard_fired and ctrl.tier == 1 and 1.5 <= along <= 1.7:
+                dist_l = 0.85
+                side_guard_fired = True
+
+            shelf_pause = False
+            if not pause_fired and ctrl.tier == 2 and 2.4 <= along <= 2.6:
+                shelf_pause = True
+                pause_fired = True
+
+            # ArUco строго в стартовой точке (ned_x=0, ned_y=0), ошибки в текущей СК дрона
+            e_n = 0.0 - ned_x
+            e_e = 0.0 - ned_y
+            err_fwd = e_n * math.cos(yaw_rad) + e_e * math.sin(yaw_rad)
+            err_right = -e_n * math.sin(yaw_rad) + e_e * math.cos(yaw_rad)
+            aruco_seen = math.hypot(err_fwd, err_right) <= 1.2 and alt >= 0.35
+            det = aruco_landing.ArucoDetection(
+                found=aruco_seen,
+                marker_id=0,
+                err_right_m=err_right if aruco_seen else 0.0,
+                err_fwd_m=err_fwd if aruco_seen else 0.0,
+                est_alt_m=alt,
+                size_px=100.0 if aruco_seen else 0.0,
+            )
+
+            st = {
+                "alt": alt,
+                "dist_left": dist_l,
+                "dist_right": dist_r,
+                "dist_down": alt,
+                "ned_x": ned_x,
+                "ned_y": ned_y,
+                "yaw_deg": math.degrees(yaw_rad),
+                "shelf_pause": shelf_pause,
+                "aruco_det": det,
+            }
+            r_pwm, p_pwm, thr_pwm, y_pwm = ctrl.sticks(t, st)
+            assert all(pwm > 0 for pwm in (r_pwm, p_pwm, thr_pwm, y_pwm))
+            phases_seen.add(ctrl.phase)
+
+            v_right = (r_pwm - 1500) * 0.005
+            v_fwd = -pitch_sign * (p_pwm - 1500) * 0.005
+            v_z = (thr_pwm - 1500) * 0.004
+            yaw_rate = (y_pwm - 1500) * 0.006  # rad/s
+            v_n = v_fwd * math.cos(yaw_rad) - v_right * math.sin(yaw_rad)
+            v_e = v_fwd * math.sin(yaw_rad) + v_right * math.cos(yaw_rad)
+            ned_x += v_n * dt
+            ned_y += v_e * dt
+            yaw_rad = math.atan2(math.sin(yaw_rad + yaw_rate * dt), math.cos(yaw_rad + yaw_rate * dt))
+            alt = max(0.18, alt + v_z * dt)
+            t += dt
+            if ctrl.state == "done":
+                break
+
+        assert ctrl.state == "done"
+        assert any("ярус 1 (туда)" in p for p in phases_seen)
+        assert any("разворот 1->2" in p for p in phases_seen)
+        assert any("подъём на ярус 2" in p for p in phases_seen)
+        assert any("ярус 2 (обратно)" in p for p in phases_seen)
+        assert any("разворот 2->3" in p for p in phases_seen)
+        assert any("ярус 3 (туда)" in p for p in phases_seen)
+        assert any("разворот 3->4" in p for p in phases_seen)
+        assert any("ярус 4 (обратно)" in p for p in phases_seen)
+        assert any("защита дистанции" in p for p in phases_seen)
+        assert any("пауза (штрихкод)" in p for p in phases_seen)
+        assert any("снижение ArUco" in p for p in phases_seen)
+        assert math.hypot(ned_x, ned_y) < 0.08
+
+
+def test_corridor_supervisor_and_multi_pause_marker(tmp_path: Path) -> None:
+    a = _snake_args(shelf_mode="corridor")
+    sup = fpv_handoff.Supervisor(a, hover_thr=1500, dz=(0.0, 0.0, 0.0), pitch_back_sign=1)
+    assert isinstance(sup.shelf, CorridorShelfController)
+
+    # Проверка списка файлов паузы через запятую (левая + правая камеры)
+    p1 = tmp_path / "pause_l"
+    p2 = tmp_path / "pause_r"
+    p2.write_text("1", encoding="utf-8")
+    now = p2.stat().st_mtime + 0.1
+    assert fpv_handoff.read_pause_marker(f"{p1},{p2}", now, 1.5) is True
+    p2.write_text("0", encoding="utf-8")
+    assert fpv_handoff.read_pause_marker(f"{p1},{p2}", now, 1.5) is False

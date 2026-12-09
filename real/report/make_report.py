@@ -52,6 +52,7 @@ class ReportError(ValueError):
 class ScanRow:
     file: str
     fields: dict[str, str]
+    source_id: str = ""
 
     @property
     def key(self) -> Key:
@@ -235,7 +236,7 @@ def _read_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, str]]:
 
 
 def load_scans(paths: list[Path]) -> list[ScanRow]:
-    return [ScanRow(p.name, rec) for p in paths for rec in _read_csv(p, SCAN_REQUIRED)]
+    return [ScanRow(p.name, rec, str(p)) for p in paths for rec in _read_csv(p, SCAN_REQUIRED)]
 
 
 def load_expected(path: Path, purposes: set[str]) -> list[dict[str, str]]:
@@ -336,7 +337,7 @@ def build_report(
     cam_lag_s: float | None = None,
 ) -> Report:
     per_file = [
-        (p, [ScanRow(p.name, rec) for rec in _read_csv(p, SCAN_REQUIRED)])
+        (p, [ScanRow(p.name, rec, str(p)) for rec in _read_csv(p, SCAN_REQUIRED)])
         for p in scan_paths
     ]
     rows = [r for _, file_rows in per_file for r in file_rows]

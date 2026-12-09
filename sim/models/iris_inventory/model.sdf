@@ -18,7 +18,7 @@
         </inertia>
       </inertial>
 
-      <!-- Корпус фронтальной камеры DV20 (нос +X) -->
+      <!-- Корпус фронтальной камеры DV20 (нос +X, используется в S1/S2) -->
       <visual name="dv20_body">
         <pose>0.13 0 0.02 0 0 0</pose>
         <geometry>
@@ -27,6 +27,30 @@
         <material>
           <ambient>0.12 0.12 0.14 1</ambient>
           <diffuse>0.15 0.15 0.18 1</diffuse>
+        </material>
+      </visual>
+
+      <!-- Корпус левой камеры сканирования (+Y, под плоскостью винтов) -->
+      <visual name="cam_left_body">
+        <pose>0.0 0.075 -0.05 0 0 0</pose>
+        <geometry>
+          <box><size>0.045 0.03 0.03</size></box>
+        </geometry>
+        <material>
+          <ambient>0.10 0.45 0.20 1</ambient>
+          <diffuse>0.12 0.55 0.24 1</diffuse>
+        </material>
+      </visual>
+
+      <!-- Корпус правой камеры сканирования (-Y, под плоскостью винтов) -->
+      <visual name="cam_right_body">
+        <pose>0.0 -0.075 -0.05 0 0 0</pose>
+        <geometry>
+          <box><size>0.045 0.03 0.03</size></box>
+        </geometry>
+        <material>
+          <ambient>0.55 0.22 0.10 1</ambient>
+          <diffuse>0.65 0.28 0.12 1</diffuse>
         </material>
       </visual>
 
@@ -54,10 +78,10 @@
         </material>
       </visual>
 
-      <!-- Фронтальная камера DV20: 1920x1080, HFOV 52 deg (0.9075712 rad) -->
+      <!-- Фронтальная камера DV20: 1920x1080, HFOV 52 deg (рендерится только при подписчиках S1/S2) -->
       <sensor name="dv20_camera" type="camera">
         <pose>0.14 0 0.02 0 0 0</pose>
-        <always_on>1</always_on>
+        <always_on>0</always_on>
         <update_rate>20</update_rate>
         <visualize>false</visualize>
         <topic>/iris_inventory/camera/image</topic>
@@ -75,6 +99,48 @@
         </camera>
       </sensor>
 
+      <!-- Левая бортовая камера сканирования QR (+Y, yaw=+90 deg, ниже плоскости винтов): 1280x720 @ 15 Hz, HFOV 52 deg -->
+      <sensor name="cam_left" type="camera">
+        <pose>0.0 0.08 -0.05 0 0 1.5707963</pose>
+        <always_on>0</always_on>
+        <update_rate>15</update_rate>
+        <visualize>false</visualize>
+        <topic>/iris_inventory/cam_left/image</topic>
+        <camera>
+          <horizontal_fov>0.9075712</horizontal_fov>
+          <image>
+            <width>1280</width>
+            <height>720</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>30.0</far>
+          </clip>
+        </camera>
+      </sensor>
+
+      <!-- Правая бортовая камера сканирования QR (-Y, yaw=-90 deg, ниже плоскости винтов): 1280x720 @ 15 Hz, HFOV 52 deg -->
+      <sensor name="cam_right" type="camera">
+        <pose>0.0 -0.08 -0.05 0 0 -1.5707963</pose>
+        <always_on>0</always_on>
+        <update_rate>15</update_rate>
+        <visualize>false</visualize>
+        <topic>/iris_inventory/cam_right/image</topic>
+        <camera>
+          <horizontal_fov>0.9075712</horizontal_fov>
+          <image>
+            <width>1280</width>
+            <height>720</height>
+            <format>R8G8B8</format>
+          </image>
+          <clip>
+            <near>0.1</near>
+            <far>30.0</far>
+          </clip>
+        </camera>
+      </sensor>
+
       <!-- Виртуальный Benewake TF-Luna (вперёд +X, 0.2..8.0 м, узкий луч ~2 deg) -->
       <sensor name="tf_luna_front" type="gpu_lidar">
         <pose>0.14 0 -0.02 0 0 0</pose>
@@ -82,6 +148,76 @@
         <update_rate>30</update_rate>
         <visualize>false</visualize>
         <topic>/iris_inventory/tf_luna/scan</topic>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>3</samples>
+              <resolution>1</resolution>
+              <min_angle>-0.01745</min_angle>
+              <max_angle>0.01745</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.20</min>
+            <max>8.00</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.015</stddev>
+          </noise>
+        </ray>
+      </sensor>
+
+      <!-- Виртуальный дальномер влево (+Y, yaw=+90 deg) для контроля коридора -->
+      <sensor name="tf_luna_left" type="gpu_lidar">
+        <pose>0.0 0.08 -0.02 0 0 1.5707963</pose>
+        <always_on>1</always_on>
+        <update_rate>20</update_rate>
+        <visualize>false</visualize>
+        <topic>/iris_inventory/tf_luna_left/scan</topic>
+        <ray>
+          <scan>
+            <horizontal>
+              <samples>3</samples>
+              <resolution>1</resolution>
+              <min_angle>-0.01745</min_angle>
+              <max_angle>0.01745</max_angle>
+            </horizontal>
+            <vertical>
+              <samples>1</samples>
+              <resolution>1</resolution>
+              <min_angle>0</min_angle>
+              <max_angle>0</max_angle>
+            </vertical>
+          </scan>
+          <range>
+            <min>0.20</min>
+            <max>8.00</max>
+            <resolution>0.01</resolution>
+          </range>
+          <noise>
+            <type>gaussian</type>
+            <mean>0.0</mean>
+            <stddev>0.015</stddev>
+          </noise>
+        </ray>
+      </sensor>
+
+      <!-- Виртуальный дальномер вправо (-Y, yaw=-90 deg) для контроля коридора -->
+      <sensor name="tf_luna_right" type="gpu_lidar">
+        <pose>0.0 -0.08 -0.02 0 0 -1.5707963</pose>
+        <always_on>1</always_on>
+        <update_rate>20</update_rate>
+        <visualize>false</visualize>
+        <topic>/iris_inventory/tf_luna_right/scan</topic>
         <ray>
           <scan>
             <horizontal>

@@ -38,6 +38,8 @@ from pymavlink import mavutil  # noqa: E402
 
 MAV_DISTANCE_SENSOR_LASER = 0
 ORIENT_FORWARD = 0   # MAV_SENSOR_ROTATION_NONE
+ORIENT_RIGHT = 2     # MAV_SENSOR_ROTATION_YAW_90
+ORIENT_LEFT = 6      # MAV_SENSOR_ROTATION_YAW_270
 ORIENT_DOWN = 25     # MAV_SENSOR_ROTATION_PITCH_270
 
 MTF01_MIN_M = 0.02
@@ -117,6 +119,8 @@ class GzSensorsBridge:
         mtf01_scan_topic: str = "/iris_inventory/mtf01/scan",
         mtf01_img_topic: str = "/iris_inventory/mtf01/image",
         tfluna_scan_topic: str = "/iris_inventory/tf_luna/scan",
+        tfluna_left_topic: str = "/iris_inventory/tf_luna_left/scan",
+        tfluna_right_topic: str = "/iris_inventory/tf_luna_right/scan",
         odom_topic: str = "/iris_inventory/odometry",
         visual_flow: bool = False,
         flow_hz: float = 25.0,
@@ -128,6 +132,8 @@ class GzSensorsBridge:
         self.mtf01_scan_topic = mtf01_scan_topic
         self.mtf01_img_topic = mtf01_img_topic
         self.tfluna_scan_topic = tfluna_scan_topic
+        self.tfluna_left_topic = tfluna_left_topic
+        self.tfluna_right_topic = tfluna_right_topic
         self.odom_topic = odom_topic
         self.visual_flow = visual_flow
         self.flow_dt_min = 1.0 / max(1.0, float(flow_hz))
@@ -145,6 +151,8 @@ class GzSensorsBridge:
         self._down_range_m: float | None = None
         self._down_range_t: float = 0.0
         self._front_range_m: float | None = None
+        self._left_range_m: float | None = None
+        self._right_range_m: float | None = None
         self._last_flow_sim_t: float | None = None
         self._prev_odom_pose: tuple[float, float, float, float] | None = None
 
@@ -305,6 +313,36 @@ class GzSensorsBridge:
         )
         self._cnt_front += 1
 
+    def _on_tfluna_side_scan(self, msg: LaserScan, *, is_left: bool) -> None:
+        if self._stop.is_set():
+            return
+        valid = [float(r) for r in msg.ranges if math.isfinite(r) and TFLUNA_MIN_M <= r <= TFLUNA_MAX_M]
+        if valid:
+            r = min(valid)
+            with self._state_lock:
+                if is_left:
+                    self._left_range_m = r
+                else:
+                    self._right_range_m = r
+            dist_cm = int(round(_clamp(r, TFLUNA_MIN_M, TFLUNA_MAX_M) * 100.0))
+            quality = 100
+        else:
+            with self._state_lock:
+                if is_left:
+                    self._left_range_m = None
+                else:
+                    self._right_range_m = None
+            dist_cm = int(TFLUNA_MAX_M * 100)
+            quality = 1
+        self._send_distance(
+            min_cm=int(TFLUNA_MIN_M * 100),
+            max_cm=int(TFLUNA_MAX_M * 100),
+            dist_cm=dist_cm,
+            sensor_id=2 if is_left else 3,
+            orientation=ORIENT_LEFT if is_left else ORIENT_RIGHT,
+            quality=quality,
+        )
+
     def _on_odom(self, msg: Odometry) -> None:
         if self._stop.is_set() or self.visual_flow:
             return
@@ -454,6 +492,16 @@ class GzSensorsBridge:
         ok = True
         ok &= bool(self._node.subscribe(LaserScan, self.mtf01_scan_topic, self._on_mtf01_scan))
         ok &= bool(self._node.subscribe(LaserScan, self.tfluna_scan_topic, self._on_tfluna_scan))
+        self._node.subscribe(
+            LaserScan,
+            self.tfluna_left_topic,
+            lambda msg: self._on_tfluna_side_scan(msg, is_left=True),
+        )
+        self._node.subscribe(
+            LaserScan,
+            self.tfluna_right_topic,
+            lambda msg: self._on_tfluna_side_scan(msg, is_left=False),
+        )
         if self.visual_flow:
             ok &= bool(self._node.subscribe(Image, self.mtf01_img_topic, self._on_mtf01_image))
         else:
@@ -493,10 +541,14 @@ class GzSensorsBridge:
                     with self._state_lock:
                         dr = self._down_range_m
                         fr = self._front_range_m
+                        lr = self._left_range_m
+                        rr = self._right_range_m
                     fx, fy, q = self._last_flow_rates
                     print(
                         f"[gz_sensors_bridge] down={dr if dr is not None else -1:.2f}m "
                         f"front={fr if fr is not None else -1:.2f}m "
+                        f"left={lr if lr is not None else -1:.2f}m "
+                        f"right={rr if rr is not None else -1:.2f}m "
                         f"flow=({fx:+.2f},{fy:+.2f}) q={q} "
                         f"tx=(down:{self._cnt_down} front:{self._cnt_front} flow:{self._cnt_flow})",
                         flush=True,

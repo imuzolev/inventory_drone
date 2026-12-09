@@ -72,7 +72,14 @@ def _crop_view(img: Image.Image, mode: int) -> Image.Image:
 
 
 class LiveViewerApp:
-    def __init__(self, host: str, port: int, wait_timeout: float, linger_sec: float) -> None:
+    def __init__(
+        self,
+        host: str,
+        port: int,
+        wait_timeout: float,
+        linger_sec: float,
+        layout: str = "corridor",
+    ) -> None:
         self.host = host
         self.port = port
         self.wait_timeout = wait_timeout
@@ -97,13 +104,23 @@ class LiveViewerApp:
         # Панель кнопок сверху
         bar = tk.Frame(self.root, bg="#1f252e", height=36)
         bar.pack(fill=tk.X, side=tk.TOP)
-        for idx, label in (
-            (0, "0: All 4 Views"),
-            (1, "1: Onboard DV20"),
-            (2, "2: 3rd Person"),
-            (3, "3: Downward ArUco"),
-            (4, "4: Top View"),
-        ):
+        if layout == "corridor":
+            btn_specs = (
+                (0, "0: All 4 Views"),
+                (1, "1: Left Cam (QR)"),
+                (2, "2: Right Cam (QR)"),
+                (3, "3: Downward ArUco"),
+                (4, "4: 3rd Person Aisle"),
+            )
+        else:
+            btn_specs = (
+                (0, "0: All 4 Views"),
+                (1, "1: Onboard DV20"),
+                (2, "2: 3rd Person"),
+                (3, "3: Downward ArUco"),
+                (4, "4: Top View"),
+            )
+        for idx, label in btn_specs:
             btn = tk.Button(
                 bar,
                 text=label,
@@ -275,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--port", type=int, default=5610)
     ap.add_argument("--wait-timeout", type=float, default=90.0)
     ap.add_argument("--linger-sec", type=float, default=8.0)
+    ap.add_argument("--layout", choices=("corridor", "single"), default="corridor")
     args = ap.parse_args(argv)
 
     return LiveViewerApp(
@@ -282,6 +300,7 @@ def main(argv: list[str] | None = None) -> int:
         port=args.port,
         wait_timeout=args.wait_timeout,
         linger_sec=args.linger_sec,
+        layout=args.layout,
     ).run()
 
 

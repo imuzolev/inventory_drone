@@ -235,3 +235,91 @@ def test_pairing_empty_pass_duplicates_and_bad_mission_meta(tmp_path: Path) -> N
     ])
     assert rc_bad == 1
     assert not md_bad.exists()
+
+
+def test_dual_camera_simultaneous_scans_no_cross_pairing_and_side_summary(tmp_path: Path) -> None:
+    """Одновременные кадры левой и правой камер с одинаковым t_unix и bbox не перепутываются."""
+    exp = tmp_path / "expected_dual.csv"
+    fields = [
+        "value", "symbology", "purpose", "side", "column", "shelf", "shelf_height_m",
+        "position", "size", "kind", "cell", "expected_box", "section", "line",
+        "x_m", "y_m", "z_m",
+    ]
+    slots = [
+        ("L", "LA1", "LA", 1, "LA", 1, 0.5, 1),
+        ("L", "LB1", "LE", 1, "LB", 1, 0.5, 2),
+        ("R", "RA1", "RA", 1, "RA", 1, 0.5, 1),
+        ("R", "RB1", "RE", 1, "RB", 1, 0.5, 2),
+    ]
+    with exp.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=fields)
+        w.writeheader()
+        for side, cell, box, sec, line, sh, sh_m, pos in slots:
+            w.writerow({
+                "value": cell, "symbology": "QR", "purpose": "shelf", "side": side,
+                "column": sec, "shelf": sh, "shelf_height_m": sh_m, "position": pos,
+                "size": "qr_105mm", "kind": "cell", "cell": cell, "expected_box": box,
+                "section": sec, "line": line, "x_m": 0.0, "y_m": 1.58 if side == "L" else -1.58,
+                "z_m": sh_m - 0.14,
+            })
+            w.writerow({
+                "value": box, "symbology": "QR", "purpose": "shelf", "side": side,
+                "column": sec, "shelf": sh, "shelf_height_m": sh_m, "position": pos,
+                "size": "qr_120mm", "kind": "box", "cell": cell, "expected_box": box,
+                "section": sec, "line": line, "x_m": 0.0, "y_m": 1.60 if side == "L" else -1.60,
+                "z_m": sh_m + 0.085,
+            })
+
+    t0 = 1796800500.0
+    left_dir = tmp_path / "scan_logs_left"
+    right_dir = tmp_path / "scan_logs_right"
+    left_dir.mkdir()
+    right_dir.mkdir()
+
+    # Идентичные имена файлов, одинаковые t_unix и одинаковые bbox_px в двух разных камерах!
+    scan_l = _write_scan_rows(
+        left_dir / "scan_20261209_220000.csv",
+        [
+            ("LA1", "500,450,100,100", 4, "f000001_LA1.jpg", t0 + 1.0, 1),
+            ("LA", "502,220,110,110", 4, "f000001_LA1.jpg", t0 + 1.0, 1),
+            ("LB1", "500,450,100,100", 4, "f000002_LB1.jpg", t0 + 3.0, 1),
+            ("LE", "498,220,110,110", 4, "f000002_LB1.jpg", t0 + 3.0, 1),
+        ],
+    )
+    scan_r = _write_scan_rows(
+        right_dir / "scan_20261209_220000.csv",
+        [
+            ("RA1", "500,450,100,100", 4, "f000001_RA1.jpg", t0 + 1.0, 1),
+            ("RA", "501,220,110,110", 4, "f000001_RA1.jpg", t0 + 1.0, 1),
+            ("RB1", "500,450,100,100", 4, "f000002_RB1.jpg", t0 + 3.0, 1),
+            ("RE", "499,220,110,110", 4, "f000002_RB1.jpg", t0 + 3.0, 1),
+        ],
+    )
+
+    xlsx_out = tmp_path / "dual_report.xlsx"
+    rc = make_report.main([
+        str(scan_l),
+        str(scan_r),
+        "--expected", str(exp),
+        "--out", str(tmp_path / "dual_report.md"),
+        "--xlsx", str(xlsx_out),
+    ])
+    assert rc == 0
+    wb = openpyxl.load_workbook(str(xlsx_out))
+    ws1 = wb["Инвентаризация"]
+    assert ws1.max_row == 5  # заголовок + 4 паллетоместа (2 L + 2 R)
+    assert ws1.cell(1, 14).value == "Сторона"
+    statuses = [ws1.cell(r, 8).value for r in range(2, 6)]
+    assert statuses == ["OK"] * 4
+    pairs = [(ws1.cell(r, 1).value, ws1.cell(r, 2).value, ws1.cell(r, 14).value) for r in range(2, 6)]
+    assert ("LA1", "LA", "Левый (L)") in pairs
+    assert ("LB1", "LE", "Левый (L)") in pairs
+    assert ("RA1", "RA", "Правый (R)") in pairs
+    assert ("RB1", "RE", "Правый (R)") in pairs
+
+    ws2 = wb["Сводка"]
+    summary_text = "\n".join(
+        str(v) for row in ws2.iter_rows(values_only=True) for v in row if v is not None
+    )
+    assert "Левый (L)" in summary_text and "Правый (R)" in summary_text
+    wb.close()

@@ -93,8 +93,10 @@ SERVO_OUTPUT_RAW = 36
 RC_CHANNELS = 65
 DISTANCE_SENSOR = 132
 
-# Ориентация дальномеров (TF-Luna вперёд, MTF-01 вниз) в MAV_SENSOR_ORIENTATION.
+# Ориентация дальномеров (TF-Luna вперёд/боковые, MTF-01 вниз) в MAV_SENSOR_ORIENTATION.
 DIST_ORIENT_FORWARD = 0
+DIST_ORIENT_RIGHT = 2
+DIST_ORIENT_LEFT = 6
 DIST_ORIENT_DOWN = 25
 DIST_GUARD_HYST_M = 0.12
 
@@ -292,13 +294,15 @@ def tilt_deg(roll_rad, pitch_rad):
 
 
 def read_pause_marker(path, now, ttl):
-    """Проверить маркер паузы читалки штрихкодов (файл в /dev/shm).
+    """Проверить маркер паузы читалки штрихкодов (файл в /dev/shm или список через запятую).
 
-    Возвращает True, если файл существует, свежий (возраст <= ttl) и его
+    Возвращает True, если хотя бы один файл существует, свежий (возраст <= ttl) и его
     содержимое не равно явному '0'/'off'/'false'.
     """
     if not path:
         return False
+    if "," in str(path):
+        return any(read_pause_marker(p.strip(), now, ttl) for p in str(path).split(",") if p.strip())
     try:
         st = os.stat(path)
     except OSError:
@@ -631,9 +635,22 @@ class Supervisor:
         dz_pitch = dz[0] if isinstance(dz, (tuple, list)) and len(dz) > 0 else 0.0
         dz_roll = dz[2] if isinstance(dz, (tuple, list)) and len(dz) > 2 else 0.0
         if a.do == "shelf":
+            shelf_mode = str(getattr(a, "shelf_mode", "snake") or "snake")
             n_sections = int(getattr(a, "shelf_sections", 1) or 1)
             aruco_file = str(getattr(a, "aruco_file", "") or "")
-            if n_sections > 1 or aruco_file:
+            if shelf_mode == "corridor":
+                from warehouse_mission import CorridorShelfController
+
+                self.shelf = CorridorShelfController(
+                    a,
+                    hover_thr=hover_thr,
+                    dz_thr=dz_thr,
+                    pitch_back_sign=pitch_back_sign,
+                    dz_pitch=dz_pitch,
+                    dz_roll=dz_roll,
+                    read_pause_fn=read_pause_marker,
+                )
+            elif n_sections > 1 or aruco_file:
                 from warehouse_mission import SnakeShelfController
 
                 self.shelf = SnakeShelfController(
@@ -1501,11 +1518,13 @@ def main(a):
     yaw_deg = None
     alt = None
     dist_front = None
+    dist_left = None
+    dist_right = None
     dist_down = None
     ned_x = ned_y = None
     p0 = None
     outs = (0, 0, 0, 0)
-    t_rc = t_att = t_baro = t_dist_front = t_dist_down = t_ned = None
+    t_rc = t_att = t_baro = t_dist_front = t_dist_left = t_dist_right = t_dist_down = t_ned = None
     t0 = time.time()
     t_send = 0.0
     t_rel = 0.0
@@ -1617,6 +1636,12 @@ def main(a):
                     if valid_rng and orient == DIST_ORIENT_FORWARD:
                         dist_front = cur_cm / 100.0
                         t_dist_front = now
+                    elif valid_rng and orient == DIST_ORIENT_LEFT:
+                        dist_left = cur_cm / 100.0
+                        t_dist_left = now
+                    elif valid_rng and orient == DIST_ORIENT_RIGHT:
+                        dist_right = cur_cm / 100.0
+                        t_dist_right = now
                     elif valid_rng and orient == DIST_ORIENT_DOWN:
                         dist_down = cur_cm / 100.0
                         t_dist_down = now
@@ -1629,6 +1654,14 @@ def main(a):
             dist_front_fresh = (
                 dist_front if (dist_age is not None and dist_age <= a.tel_timeout) else None
             )
+            left_age = None if t_dist_left is None else now - t_dist_left
+            dist_left_fresh = (
+                dist_left if (left_age is not None and left_age <= a.tel_timeout) else None
+            )
+            right_age = None if t_dist_right is None else now - t_dist_right
+            dist_right_fresh = (
+                dist_right if (right_age is not None and right_age <= a.tel_timeout) else None
+            )
             down_age = None if t_dist_down is None else now - t_dist_down
             dist_down_fresh = (
                 dist_down if (down_age is not None and down_age <= a.tel_timeout) else None
@@ -1639,6 +1672,8 @@ def main(a):
             st["yaw_deg"] = yaw_deg
             st["alt"] = alt_fresh
             st["dist_front"] = dist_front_fresh
+            st["dist_left"] = dist_left_fresh
+            st["dist_right"] = dist_right_fresh
             st["dist_down"] = dist_down_fresh
             st["ned_x"] = ned_x if ned_ok else None
             st["ned_y"] = ned_y if ned_ok else None
@@ -2037,7 +2072,36 @@ def build_parser():
         default=0,
         help="отклонение ch1 (roll) при переходе к соседней колонке, мкс (+ вправо, - влево)",
     )
-    # --- опциональный многосекционный маршрут «змейкой» и посадка по ArUco ---
+    # --- опциональный многосекционный / коридорный маршрут и посадка по ArUco ---
+    p.add_argument(
+        "--shelf-mode",
+        choices=("snake", "corridor"),
+        default="snake",
+        help="тип складского маршрута: snake (вертикальная змейка) или corridor (вдоль двух стеллажей по ярусам с разворотами 180°)",
+    )
+    p.add_argument(
+        "--corridor-length",
+        type=float,
+        default=4.90,
+        help="длина прохода вдоль двух стеллажей для --shelf-mode corridor, м",
+    )
+    p.add_argument(
+        "--corridor-tiers",
+        default="0.0,0.50,1.00,1.50",
+        help="относительные высоты ярусов сверх alt0 через запятую для --shelf-mode corridor, м",
+    )
+    p.add_argument(
+        "--corridor-cruise-us",
+        type=int,
+        default=145,
+        help="отклонение pitch при прямолинейном полёте вдоль коридора, мкс",
+    )
+    p.add_argument(
+        "--corridor-yaw-max-us",
+        type=int,
+        default=180,
+        help="макс. отклонение yaw при развороте на 180° в конце прохода, мкс",
+    )
     p.add_argument(
         "--shelf-sections",
         type=int,
