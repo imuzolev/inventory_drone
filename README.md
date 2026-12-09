@@ -15,7 +15,7 @@
 | [`real/flight/ardupilot/`](real/flight/ardupilot/) | Управление ArduCopter по MAVLink: `fpv_handoff.py` (передача Пульт ↔ OP5B + режим **`--do shelf`** только по газу `ch3`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard`), `fpv_report.py` и стендовые утилиты |
 | [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param`, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) |
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) |
-| [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные конфиги OP5B |
+| [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `install_flight.sh`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные конфиги OP5B |
 | [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — инструкция пилоту по пульту, порядку включения и `--do shelf` |
 | [`real/onboard/`](real/onboard/) | Читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`), профили для DV20 и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой |
 | [`real/print/`](real/print/) | Генератор эталонных PDF-листов QR/Code128 (`make_sheets.py`, `expected_codes.csv`) |
@@ -50,6 +50,6 @@ py -3 -m pytest real\flight\tests real\onboard\tests real\report -q
 
 ---
 
-## Архив симуляции (до 12.10.2026)
+## Архив симуляции (до `12.10.2026`)
 
-Каталоги `src/`, `simulation/`, `ue5/`, `config/`, `scripts/` и файлы `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `docs/archive/tasks_sim_phase0.md`, `errors.md` относятся к прежнему симуляционному стеку Phase 0 (Gazebo Harmonic / PX4 SITL / ROS 2 Humble / UE5) и сохранены для справки.
+Прежний симуляционный стек Phase 0 (Gazebo Harmonic / PX4 SITL / ROS 2 Humble / UE5) выведен из ветки `main` `09.12.2026` и при необходимости доступен в git-теге **`archive/pre-cleanup-2026-12-09`**.

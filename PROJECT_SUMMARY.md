@@ -57,6 +57,6 @@
 
 ---
 
-## 5. Архивные материалы (только для справки)
+## 5. Архивные материалы (git-тег `archive/pre-cleanup-2026-12-09`)
 
-- `src/`, `simulation/`, `ue5/`, `config/`, `scripts/`, `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `docs/archive/tasks_sim_phase0.md`, `errors.md` — прежний симуляционный стек Phase 0 (Gazebo / PX4 SITL / ROS 2 / UE5).
+- Прежний симуляционный стек Phase 0 (Gazebo / PX4 SITL / ROS 2 / UE5: `src/`, `simulation/`, `config/`, `scripts/`, `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `errors.md`) удалён из `main` `09.12.2026` и при необходимости доступен через `git checkout archive/pre-cleanup-2026-12-09`.

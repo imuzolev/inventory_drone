@@ -1,7 +1,7 @@
 # TASKS.md — Актуальный план работ (`inventory_drone`)
 
 **Обновлено:** `09.12.2026`  
-> Архивный план симуляции Phase 0 (Gazebo / PX4 / ROS 2) сохранён в [`docs/archive/tasks_sim_phase0.md`](docs/archive/tasks_sim_phase0.md).  
+> Архивный план симуляции Phase 0 (Gazebo / PX4 / ROS 2) сохранён в git-теге **`archive/pre-cleanup-2026-12-09`**.  
 > Детальная методика испытаний со стеллажом — [`real/BARCODE_FIELD.md`](real/BARCODE_FIELD.md).
 
 ---
@@ -15,7 +15,7 @@
 - [x] Добавить аналитику `--do shelf` в `real/flight/ardupilot/fpv_report.py` (`is_shelf_episode`, `shelf_summary`, проверка инварианта `ovr_roll=ovr_pitch=ovr_yaw=0`) и привязку телеметрии полёта `--flight-log` / `--cam-lag-s` в `real/report/make_report.py`.
 - [x] Провести воспроизводимый аудит оптики DECXIN vs DV20 (`real/onboard/tests/test_optics_audit.py`) и зафиксировать выводы в [`real/HARDWARE.md`](real/HARDWARE.md) и `barcode_reader_op5b_decxin.yaml` (для стеллажа QR + Code128 с 1.5 м нужна DV20 1080p; DECXIN 640×480 даёт 0% чтений на 1.5 м).
 - [x] Подготовить и проверить деплой/конфиги: создать `real/flight/deploy/install_flight.sh`, обновить `real/onboard/deploy/deploy.yaml` (`192.168.0.59`), добавить `sync` в `install_onboard.sh`, починить `--help` под `cp1251` без `pymavlink`, согласовать `ARMING_SKIPCHK` в `fpv_params.py` с живым `copter-gold.param` (`64`), покрыть всё автоаудитом `real/flight/tests/test_config_consistency.py`.
-- [x] Перевести правила и корневую документацию на стандарт Gemini (`AGENTS.md`, `PROJECT_SUMMARY.md`, `HARDWARE_SPEC.md`, `CURRENT_STATE.md`, `TASKS.md`, `ERROR_LOG.md`, deprecated-редирект в `CLAUDE.md`).
+- [x] Перевести правила и корневую документацию на стандарт Gemini (`AGENTS.md`, `PROJECT_SUMMARY.md`, `HARDWARE_SPEC.md`, `CURRENT_STATE.md`, `TASKS.md`, `ERROR_LOG.md`) и очистить `main` от устаревших файлов Claude/Cursor/симуляции (архивный снимок сохранён в теге `archive/pre-cleanup-2026-12-09`).
 - [x] Полная локальная верификация без железа: `py_compile` (48 файлов PASS), `pytest` (**172 passed, 2 skipped**), `ruff check real/onboard real/report` (**0 ошибок**).
 
 ---

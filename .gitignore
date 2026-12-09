@@ -1,26 +1,23 @@
-# Virtual environment
+# Virtual environments
 .venv/
 venv/
 env/
 
-# ROS 2 / colcon
-build/
-install/
-log/
-
-# Python
+# Python / test / lint caches
 __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
 *.egg
+.pytest_cache/
+.ruff_cache/
 
-# Claude local worktrees (duplicate checkouts; do not version)
-.claude/worktrees/
-
-# IDE / editor
+# Local agent / IDE / Obsidian state (do not version)
+.claude/
+.cursor/
 .idea/
 .vscode/
+docs/knowledge/
 *.swp
 *.swo
 
@@ -28,26 +25,14 @@ __pycache__/
 .DS_Store
 Thumbs.db
 
-# PX4 / generated
-**/msg/idl.cc
-
 # Secrets — never commit
 .env
 *.pem
 *.key
 credentials*.json
 
-# FAST-LIO2 + Livox (scripts/install_fast_lio2.sh — symlinks into src/)
-src/FAST_LIO
-src/livox_ros_driver2
-
-# Mission artefacts (regenerated each run; large)
+# Flight & scan logs / large media
+real/flight/logs/
 recordings/
-maps/
-rosbags/
-/tmp/
 *.mp4
 *.db3
-
-# Mission logs
-/tmp/explore_*.log
