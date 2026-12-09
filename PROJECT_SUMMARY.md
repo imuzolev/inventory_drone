@@ -14,17 +14,17 @@
 
 ---
 
-## 2. Актуальная архитектура (реальный борт, без симуляции)
+## 2. Актуальная архитектура (реальный борт + изолированная 3D-симуляция `sim/`)
 
-С `12.10.2026` симуляционный стек (Gazebo / PX4 SITL / ROS 2 / UE5) переведён в архив; вся активная разработка ведётся на реальном железе.  
-С `09.12.2026` в `inventory_drone` интегрирована самодостаточная полётная база реального дрона (эталон Коптера `v1.0-copter-gold`, подтверждённый вылетами `fpv_0080`/`fpv_0081`/`fpv_0083`).
+Прежний симуляционный стек Phase 0 (Gazebo / PX4 SITL / ROS 2 / UE5) выведен из `main` в архив (`archive/pre-cleanup-2026-12-09`); вся активная разработка ведётся вокруг реального борта `real/`.  
+С `09.12.2026` в `inventory_drone` интегрирована самодостаточная полётная база реального дрона (эталон Коптера `v1.0-copter-gold`, подтверждённый вылетами `fpv_0080`/`fpv_0081`/`fpv_0083`), а также добавлена **изолированная 3D-симуляция [`sim/`](sim/)** (Gazebo Harmonic + ArduCopter SITL в WSL), которая запускает **те же реальные модули из `real/`** без подмены алгоритмов.
 
 ```text
 Пульт EdgeTX (ELRS)                 Orange Pi 5B (/dev/ttyS0)                SoloGood F405 (ArduCopter)
   CH5 (SE): Арм / стоп моторов ────────────────────────────────────────────► ARM / DISARM (мгновенный стоп)
   CH7 (SB): STABILIZE/ALT_HOLD/LAND ───────────────────────────────────────► Режим полёта (FLTMODE_CH=7)
   CH6 (SF): Передача пилот ↔ Pi ────► real/flight/ardupilot/fpv_handoff.py
-            (--go-ch 0, CH8 не исп.)►   --do shelf (только ALT_HOLD)  ───► RC_CHANNELS_OVERRIDE (1500,1500,thr,1500)
+            (--go-ch 0, CH8 не исп.)►   --do shelf (ALT_HOLD / опц. LOITER)► RC_CHANNELS_OVERRIDE (1500,1500,thr,1500)
   Стики пилота под Pi отключены ────────── полный 4-канальный перехват ────► Автономный проход (CH6 вниз → пилот)
                                          ▲ /dev/shm/inventory-barcode-pause
   Камера DECXIN / DV20 ─────────────► real/onboard/barcode_reader.py (zxing-cpp)
@@ -33,18 +33,19 @@
 
 ---
 
-## 3. Структура активных подсистем (`real/`)
+## 3. Структура активных подсистем (`real/` и `sim/`)
 
 | Каталог | Назначение | Статус на `09.12.2026` |
 |---|---|---|
-| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (`--do shelf` с полным 4-канальным перехватом в `ALT_HOLD`, `--go-ch 0`, таймаут свежести `SCALED_PRESSURE`, мгновенный сброс при `CH5` DISARM), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` (сводка `--do shelf`) и стендовые утилиты | ✅ Интегрировано, 38 тестов PASS (вкл. 1D-физику, E2E и аудит конфигов) |
+| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Самодостаточное управление ArduCopter по MAVLink: `fpv_handoff.py` (`--do shelf` с полным 4-канальным перехватом в `ALT_HOLD` и опциональным `--take-mode loiter\|alt_or_loiter`, `--go-ch 0`, приём `DISTANCE_SENSOR orient=0` / `dist_front_m`, удержание и защита дистанции `--dist-target`/`--dist-min`/`--dist-gap-m`, опциональный шаг `--shelf-shift-*`, таймаут свежести `SCALED_PRESSURE`, мгновенный сброс при `CH5` DISARM), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard` ERR-H-005), `fpv_report.py` (сводка `--do shelf` и дистанции TF-Luna) и стендовые утилиты | ✅ Интегрировано, 43 теста PASS (вкл. 1D-физику, S2 дистанцию/`LOITER`, E2E и аудит конфигов) |
 | [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param` 1097/1097, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) | ✅ Готово |
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) | ✅ Готово |
 | [`real/flight/deploy/`](real/flight/deploy/) | `install_flight.sh` (`--dry-run`, `--preset level\|shelf`, `sync`), `inventory-handoff.service` (совместим с `barcode-reader.service`), `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные `orangepiEnv.txt`/`fstab` | ✅ Готово и проверено |
 | [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — операторская инструкция по пульту, порядку включения и `--do shelf` | ✅ Готово |
-| [`real/onboard/`](real/onboard/) | Бортовая читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`, атомарный `PauseMarker` для `--do shelf`), профили для DV20 (основная для 1.5 м) и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой `deploy/deploy.py` (`192.168.0.59`, `sync`) | ✅ Код + 127 тестов PASS (2 skipped), аудит оптики выполнен |
+| [`real/onboard/`](real/onboard/) | Бортовая читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`, атомарный `PauseMarker` для `--do shelf`, источник `--source stream` для TCP-потока без зависимостей Gazebo), профили для DV20 (основная для 1.5 м) и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой `deploy/deploy.py` (`192.168.0.59`, `sync`) | ✅ Код + 130 тестов PASS (2 skipped), аудит оптики выполнен |
 | [`real/print/`](real/print/) | Генератор эталонных PDF-листов (`ladder.pdf`, `shelf.pdf`, `expected_codes.csv`) и декодер-валидатор `check_sheets.py` | ✅ Код + 5 тестов PASS |
-| [`real/report/`](real/report/) | Конвертер CSV-логов сканирования в Markdown-отчёт (`make_report.py` с многопроходной сводкой Э2/Э4, `--flight-log` и `--cam-lag-s`) со сверкой по полкам, типам кодов и высотам | ✅ Код + 16 тестов PASS |
+| [`real/report/`](real/report/) | Конвертер CSV-логов сканирования в Markdown-отчёт (`make_report.py` с многопроходной сводкой Э2/Э4, `--flight-log`, `--cam-lag-s` и сводкой дистанции `dist_front_m`/защиты `< 1.0 м`) со сверкой по полкам, типам кодов и высотам | ✅ Код + 16 тестов PASS |
+| [`sim/`](sim/) | Изолированная 3D-симуляция на реальных модулях `real/` (Gazebo Harmonic + ArduCopter SITL в WSL, складской мир с этикетками 1:1 из `real/print/`, видеомост `gz_cam_bridge.py`, виртуальный пульт `virtual_rc.py`, мост сенсоров MTF-01 + TF-Luna `gz_sensors_bridge.py`, сценарии S1/S2; см. [`sim/SIM_PLAN.md`](sim/SIM_PLAN.md) и [`sim/README.md`](sim/README.md)) | ✅ S1 (`14/16 = 88%`) и S2 GPS-denied (`16/16 = 100%`, 7/7 PASS) подтверждены |
 
 ---
 
@@ -59,4 +60,4 @@
 
 ## 5. Архивные материалы (git-тег `archive/pre-cleanup-2026-12-09`)
 
-- Прежний симуляционный стек Phase 0 (Gazebo / PX4 SITL / ROS 2 / UE5: `src/`, `simulation/`, `config/`, `scripts/`, `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `errors.md`) удалён из `main` `09.12.2026` и при необходимости доступен через `git checkout archive/pre-cleanup-2026-12-09`.
+- Прежний симуляционный стек Phase 0 (Gazebo / PX4 SITL / ROS 2 / UE5: `src/`, `simulation/`, `config/`, `scripts/`, `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `errors.md`) удалён из `main` `09.12.2026` и при необходимости доступен через `git checkout archive/pre-cleanup-2026-12-09`. Новая симуляция [`sim/`](sim/) (Gazebo Harmonic + ArduCopter SITL) создана с нуля и не связана с архивным стеком Phase 0.

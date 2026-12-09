@@ -2,6 +2,7 @@
 
 **Обновлено:** `09.12.2026`  
 > Архивный план симуляции Phase 0 (Gazebo / PX4 / ROS 2) сохранён в git-теге **`archive/pre-cleanup-2026-12-09`**.  
+> Новая изолированная 3D-симуляция на реальных модулях борта (Gazebo Harmonic + ArduCopter SITL) описана в [`sim/SIM_PLAN.md`](sim/SIM_PLAN.md) и [`sim/README.md`](sim/README.md).  
 > Детальная методика испытаний со стеллажом — [`real/BARCODE_FIELD.md`](real/BARCODE_FIELD.md).
 
 ---
@@ -16,7 +17,9 @@
 - [x] Провести воспроизводимый аудит оптики DECXIN vs DV20 (`real/onboard/tests/test_optics_audit.py`) и зафиксировать выводы в [`real/HARDWARE.md`](real/HARDWARE.md) и `barcode_reader_op5b_decxin.yaml` (для стеллажа QR + Code128 с 1.5 м нужна DV20 1080p; DECXIN 640×480 даёт 0% чтений на 1.5 м).
 - [x] Подготовить и проверить деплой/конфиги и печать: создать `real/flight/deploy/install_flight.sh`, обновить `probe_onboard.sh` под OP5B (`/dev/ttyS0`, `usbcore.autosuspend=-1`, `commit=`, `v4l2-ctl`), добавить `reader.conf.example` и `EnvironmentFile` в `barcode-reader.service`, обновить `deploy.yaml` (`192.168.0.59`), добавить `sync` в `install_onboard.sh`, починить `cp1251` в `real/flight/` и `real/print/`, создать `real/print/tests/test_print_sheets.py` и покрыть всё автоаудитом `real/flight/tests/test_config_consistency.py`.
 - [x] Перевести правила и корневую документацию на стандарт Gemini (`AGENTS.md`, `PROJECT_SUMMARY.md`, `HARDWARE_SPEC.md`, `CURRENT_STATE.md`, `TASKS.md`, `ERROR_LOG.md`) и очистить `main` от устаревших файлов Claude/Cursor/симуляции (архивный снимок сохранён в теге `archive/pre-cleanup-2026-12-09`).
-- [x] Полная локальная верификация без железа: `py_compile` (49 файлов PASS), `pytest` (**186 passed, 2 skipped**), `ruff check` (**0 ошибок**).
+- [x] **Этапы S1–S2 (`sim/`):** создать изолированную 3D-симуляцию (Gazebo Harmonic + ArduCopter SITL в WSL, отдельно от архива Phase 0), запускающую реальные модули `real/` в складском мире с этикетками 1:1 (`shelf.pdf`/`ladder.pdf`), видеомостом, виртуальным пультом и мостом сенсоров MTF-01 + TF-Luna; подтвердить S1 (**14/16 = 88%**, `ALT_HOLD`) и S2 (**16/16 = 100%**, честный GPS-denied `GPS_TYPE=0`, `LOITER` под порывом, защита `< 1.0 м`, **7/7 PASS**); оформить [`sim/SIM_PLAN.md`](sim/SIM_PLAN.md) и [`sim/README.md`](sim/README.md).
+- [x] **Программная готовность `real/` под видеопоток и MTF-01 + TF-Luna (S1–S2):** добавить `--source stream` (`frame_source.py`, `barcode_reader.py`), приём `DISTANCE_SENSOR orient=0` и колонку `dist_front_m`, режимы `--take-mode loiter|alt_or_loiter`, контур удержания/защиты дистанции (`--dist-target`, `--dist-min`, `--dist-gap-m`), шаг `--shelf-shift-*` и сводку дистанции в `fpv_report.py` и `make_report.py`; покрыть тестами (`test_stream_source.py`, `test_shelf_distance_and_loiter.py`).
+- [x] Полная локальная верификация без железа: `py_compile` (51 файл `real/` + 7 файлов `sim/` PASS), `pytest` (**194 passed, 2 skipped**), `ruff check` (**0 ошибок**).
 
 ---
 
@@ -38,6 +41,6 @@
 - [ ] **Э4.2:** Три полных прохода вдоль колонки стеллажа с `--do shelf` + читалкой + разбор `fpv_report.py` и `make_report.py --flight-log` — критерий успеха **≥ 80%** кодов за проход, 3 раза подряд (для удержания горизонтальной точки у стеллажа без сноса — установка MTF-01 + TF-Luna).
 
 ### Перспектива (датчики и автономность)
-- [ ] Интеграция **MicoAir MTF-01** (оптический поток + дальномер вниз) в ArduCopter для удержания горизонтальной точки без GPS.
-- [ ] Интеграция **Benewake TF-Luna** (дальномер вперёд) для контроля и удержания дистанции до стеллажа.
+- [ ] Аппаратная интеграция **MicoAir MTF-01** (оптический поток + дальномер вниз) в реальный ArduCopter для удержания горизонтальной точки без GPS *(программный контур `--take-mode loiter|alt_or_loiter` в `fpv_handoff.py` и GPS-denied проверка S2 в `sim/` готовы)*.
+- [ ] Аппаратная интеграция **Benewake TF-Luna** (дальномер вперёд) на реальном FC для контроля и удержания дистанции до стеллажа *(программный контур `DISTANCE_SENSOR orient=0` / `dist_front_m` / `--dist-target`/`--dist-min`/`--dist-gap-m`, отчёты `fpv_report.py`/`make_report.py` и проверка S2 в `sim/` готовы)*.
 - [ ] Полная автономная навигация (Livox Mid-360 / SLAM) — после отработки автономного вертикального прохода и удержания точки.
