@@ -3,8 +3,8 @@
 
 Проверяются как отдельные компоненты (`ShelfController`, `Supervisor`,
 `EchoWatch`, `read_pause_marker`), так и полный главный цикл `fpv_handoff.main()`
-с фейковым полётником `ScriptedFC`, моделирующим частичную подмену ArduPilot
-(нули в `RC_CHANNELS_OVERRIDE` оставляют каналы 1, 2, 4 пилоту).
+с фейковым полётником `ScriptedFC`, моделирующим полный 4-канальный перехват
+ArduPilot (стики пилота по всем 4 осям игнорируются под управлением Pi).
 
 Запуск: py -3 -m pytest real/flight/tests/test_shelf_mode.py -q
 """
@@ -33,7 +33,8 @@ from fpv_handoff import (  # noqa: E402
 )
 
 HOVER = 1499
-PILOT = (1620, 1410, 1450, 1555)  # намеренно не 1500: пилот активно подруливает
+TRIM = 1500
+PILOT = (1620, 1410, 1450, 1555)  # намеренно не 1500: проверяем, что стики пилота игнорируются
 
 
 def shelf_cfg(**kw):
@@ -113,9 +114,11 @@ def st_frame(
     return d
 
 
-def assert_only_throttle(cmd):
+def assert_full_override_level(cmd):
     assert isinstance(cmd, tuple) and len(cmd) == 4, f"ожидалась четвёрка, получено {cmd!r}"
-    assert cmd[0] == 0 and cmd[1] == 0 and cmd[3] == 0, f"roll/pitch/yaw обязаны быть 0: {cmd!r}"
+    assert cmd[0] == TRIM and cmd[1] == TRIM and cmd[3] == TRIM, (
+        f"roll/pitch/yaw обязаны быть {TRIM} (стики пилота отключены): {cmd!r}"
+    )
     assert isinstance(cmd[2], int) and cmd[2] > 0, f"ожидался положительный газ ch3: {cmd!r}"
 
 
@@ -135,14 +138,14 @@ def test_shelf_only_in_alt_hold():
     cmd, ev = sup_ok.step(0.0, st_frame(sw=1900, go=1000, mode=MODE_ALT_HOLD))
     assert sup_ok.pi_rules
     assert ev is not None and "ПРИНЯТО" in ev
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
 
 
 # ---------------------------------------------------------------------------
-# 2. Только ch3 во всех фазах + полный профиль подъём -> верх -> спуск -> вис
+# 2. Полный 4-канальный перехват во всех фазах + профиль подъём -> верх -> спуск -> вис
 # ---------------------------------------------------------------------------
-def test_shelf_full_profile_and_only_ch3_in_all_phases():
+def test_shelf_full_profile_and_full_4ch_override_in_all_phases():
     sup = Supervisor(
         shelf_cfg(
             go_ch=8,
@@ -157,75 +160,75 @@ def test_shelf_full_profile_and_only_ch3_in_all_phases():
     descend_expected = int(round(80 * fpv_handoff.SINK_SCALE))
     assert descend_expected < 80
 
-    # Ожидание CH8: только ch3 = hover
+    # Ожидание CH8: полный перехват 4 каналов (1500, 1500, hover, 1500)
     cmd, _ = sup.step(0.0, st_frame(sw=1900, go=1000, alt=1.0))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert "жду ch8" in sup.phase
 
     # Старт CH8 вверх -> подъём от alt0 = 1.0 до target_top = 3.0
     cmd, ev = sup.step(1.0, st_frame(sw=1900, go=1900, alt=1.0))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert "ПОШЛО" in ev
     assert sup.phase == "стеллаж: подъём"
 
     # Потеря барометра посередине подъёма -> безопасный вис
     cmd, _ = sup.step(2.0, st_frame(sw=1900, go=1900, alt=None))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: нет барометра (вис)"
 
     # Барометр вернулся -> снова подъём
     cmd, _ = sup.step(2.5, st_frame(sw=1900, go=1900, alt=2.0))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert sup.phase == "стеллаж: подъём"
 
     # Пауза по штрихкоду -> вис
     cmd, ev = sup.step(3.0, st_frame(sw=1900, go=1900, alt=2.2, shelf_pause=True))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: пауза (штрихкод)"
     assert "пауза" in ev
 
     # Снятие паузы -> возврат к подъёму
     cmd, ev = sup.step(4.0, st_frame(sw=1900, go=1900, alt=2.2, shelf_pause=False))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert sup.phase == "стеллаж: подъём"
     assert "пауза снята" in ev
 
     # Выход на верх (target_top - tol = 2.85) -> выдержка наверху
     cmd, ev = sup.step(5.0, st_frame(sw=1900, go=1900, alt=2.90, shelf_pause=False))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: верх"
     assert "достигнут верх" in ev
 
     # Внутри top_hold (< 1.0 с) всё ещё висим наверху
     cmd, _ = sup.step(5.5, st_frame(sw=1900, go=1900, alt=2.95, shelf_pause=False))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: верх"
 
     # После top_hold (>= 1.0 с) -> плавный спуск
     cmd, ev = sup.step(6.0, st_frame(sw=1900, go=1900, alt=2.95, shelf_pause=False))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER - descend_expected, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER - descend_expected, TRIM)
     assert sup.phase == "стеллаж: спуск"
     assert "спуск" in ev
 
     # Возврат к alt0 + tol (1.15) -> завершён (безопасный вис)
     cmd, ev = sup.step(9.0, st_frame(sw=1900, go=1900, alt=1.10, shelf_pause=False))
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: завершён (вис)"
     assert "возврат к исходной высоте" in ev
 
     # Остаётся в висе после завершения
     cmd, _ = sup.step(12.0, st_frame(sw=1900, go=1900, alt=1.05, shelf_pause=False))
-    assert cmd == (0, 0, HOVER, 0)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.phase == "стеллаж: завершён (вис)"
 
 
@@ -237,13 +240,13 @@ def test_shelf_dz_thr_applied_via_through_dz():
         dz_thr=dz,
     )
     cmd_up = ctrl.sticks(0.0, {"alt": 1.0, "shelf_pause": False})
-    assert_only_throttle(cmd_up)
+    assert_full_override_level(cmd_up)
     assert cmd_up[2] == int(round(HOVER + through_dz(0.0, 80.0, dz)))
     assert cmd_up[2] == HOVER + 180
 
     # top_hold == 0 -> сразу спуск при достижении верха
     cmd_dn = ctrl.sticks(1.0, {"alt": 3.0, "shelf_pause": False})
-    assert_only_throttle(cmd_dn)
+    assert_full_override_level(cmd_dn)
     assert cmd_dn[2] == int(round(HOVER + through_dz(0.0, -60.0, dz)))
     assert cmd_dn[2] == HOVER - 160
 
@@ -293,44 +296,44 @@ def test_shelf_pause_file_limit_and_repause(tmp_path):
     )
     t = 1000.0
     # Начинаем подъём без маркера
-    assert ctrl.sticks(t, {"alt": 0.5}) == (0, 0, HOVER + 80, 0)
+    assert ctrl.sticks(t, {"alt": 0.5}) == (TRIM, TRIM, HOVER + 80, TRIM)
 
     # Читалка ставит свежий маркер -> пауза
     t = 1001.0
     marker.write_text("pause:QR", encoding="utf-8")
     os.utime(marker, (t, t))
-    assert ctrl.sticks(t, {"alt": 1.0}) == (0, 0, HOVER, 0)
+    assert ctrl.sticks(t, {"alt": 1.0}) == (TRIM, TRIM, HOVER, TRIM)
     assert ctrl.state == "pause"
 
     # Внутри pause_max (2.0 с < 3.0 с) маркер обновляется -> всё ещё пауза
     t = 1003.0
     os.utime(marker, (t, t))
-    assert ctrl.sticks(t, {"alt": 1.0}) == (0, 0, HOVER, 0)
+    assert ctrl.sticks(t, {"alt": 1.0}) == (TRIM, TRIM, HOVER, TRIM)
     assert ctrl.state == "pause"
 
     # Исчерпан pause_max (3.0 с) при залипшем маркере -> автопродолжение подъёма
     t = 1004.0
     os.utime(marker, (t, t))
     cmd = ctrl.sticks(t, {"alt": 1.0})
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert ctrl.state == "climb"
     assert "лимит паузы" in (ctrl.pop_event() or "")
 
     # Пока маркер не снят — повторно в паузу не уходит
     t = 1004.5
     os.utime(marker, (t, t))
-    assert ctrl.sticks(t, {"alt": 1.2}) == (0, 0, HOVER + 80, 0)
+    assert ctrl.sticks(t, {"alt": 1.2}) == (TRIM, TRIM, HOVER + 80, TRIM)
     assert ctrl.state == "climb"
 
     # Маркер протух (> ttl 1.5 с) -> блокировка повторной паузы снимается
     t = 1006.5
-    assert ctrl.sticks(t, {"alt": 1.4}) == (0, 0, HOVER + 80, 0)
+    assert ctrl.sticks(t, {"alt": 1.4}) == (TRIM, TRIM, HOVER + 80, TRIM)
     assert ctrl.state == "climb"
 
     # Новый свежий маркер -> повторная пауза срабатывает
     t = 1007.0
     os.utime(marker, (t, t))
-    assert ctrl.sticks(t, {"alt": 1.5}) == (0, 0, HOVER, 0)
+    assert ctrl.sticks(t, {"alt": 1.5}) == (TRIM, TRIM, HOVER, TRIM)
     assert ctrl.state == "pause"
 
 
@@ -342,18 +345,18 @@ def test_shelf_pause_during_descent_resumes_descent():
     ctrl.sticks(0.0, {"alt": 1.0, "shelf_pause": False})
     # Достигли верха -> спуск
     cmd = ctrl.sticks(1.0, {"alt": 3.0, "shelf_pause": False})
-    assert cmd == (0, 0, HOVER - 60, 0)
+    assert cmd == (TRIM, TRIM, HOVER - 60, TRIM)
     assert ctrl.state == "descend"
 
     # Пауза на спуске
     cmd = ctrl.sticks(2.0, {"alt": 2.2, "shelf_pause": True})
-    assert cmd == (0, 0, HOVER, 0)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert ctrl.state == "pause"
     assert "пауза на спуске" in (ctrl.pop_event() or "")
 
     # Снятие паузы -> продолжаем именно спуск
     cmd = ctrl.sticks(3.0, {"alt": 2.2, "shelf_pause": False})
-    assert cmd == (0, 0, HOVER - 60, 0)
+    assert cmd == (TRIM, TRIM, HOVER - 60, TRIM)
     assert ctrl.state == "descend"
 
 
@@ -374,20 +377,20 @@ def test_shelf_hard_ceiling_overrides_active_pause():
     # alt0 = 1.0, target_top = 3.0, hard_ceiling = 3.5
     ctrl.sticks(0.0, {"alt": 1.0, "shelf_pause": False})
     # Входим в паузу на 2.5 м
-    assert ctrl.sticks(1.0, {"alt": 2.5, "shelf_pause": True}) == (0, 0, HOVER, 0)
+    assert ctrl.sticks(1.0, {"alt": 2.5, "shelf_pause": True}) == (TRIM, TRIM, HOVER, TRIM)
     assert ctrl.state == "pause"
 
     # Восходящий поток поднял аппарат до жёсткого потолка 3.55 м при АКТИВНОЙ паузе!
     cmd = ctrl.sticks(2.0, {"alt": 3.55, "shelf_pause": True})
-    assert_only_throttle(cmd)
-    assert cmd == (0, 0, HOVER - 70, 0)
+    assert_full_override_level(cmd)
+    assert cmd == (TRIM, TRIM, HOVER - 70, TRIM)
     assert ctrl.state == "descend"
     ev = ctrl.pop_event() or ""
     assert "жёсткий потолок" in ev
 
     # На спуске при alt >= hard_ceiling повторно в паузу не падает
     cmd = ctrl.sticks(2.5, {"alt": 3.52, "shelf_pause": True})
-    assert cmd == (0, 0, HOVER - 70, 0)
+    assert cmd == (TRIM, TRIM, HOVER - 70, TRIM)
     assert ctrl.state == "descend"
 
 
@@ -399,24 +402,24 @@ def test_shelf_ch6_release_and_ch8_cancel():
 
     # CH6 вверх, CH8 вниз -> ожидание
     cmd, _ = sup.step(0.0, st_frame(sw=1900, go=1000, alt=1.0))
-    assert cmd == (0, 0, HOVER, 0)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
 
     # CH8 вверх -> подъём
     cmd, _ = sup.step(1.0, st_frame(sw=1900, go=1900, alt=1.0))
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert sup.shelf.alt0 == 1.0
 
-    # CH8 вниз -> мягкая отмена: управление ОСТАЁТСЯ у Pi, но только газ=hover, контроллер сброшен
+    # CH8 вниз -> мягкая отмена: управление ОСТАЁТСЯ у Pi (все 4 канала, газ=hover), контроллер сброшен
     cmd, ev = sup.step(2.0, st_frame(sw=1900, go=1000, alt=2.0))
     assert sup.pi_rules
     assert "отменено" in ev
-    assert cmd == (0, 0, HOVER, 0)
+    assert cmd == (TRIM, TRIM, HOVER, TRIM)
     assert sup.shelf.alt0 is None
 
     # Повторный CH8 вверх -> новый проход от новой высоты alt0 = 2.0
     cmd, ev = sup.step(3.0, st_frame(sw=1900, go=1900, alt=2.0))
     assert "ПОШЛО" in ev
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert sup.shelf.alt0 == 2.0
 
     # CH6 вниз -> немедленный RELEASE, сброс контроллера
@@ -702,7 +705,7 @@ def _is_release(frame):
     return all(v == 0 for v in frame)
 
 
-def test_shelf_main_loop_full_mission_and_partial_override(tmp_path):
+def test_shelf_main_loop_full_mission_and_full_override(tmp_path):
     marker = tmp_path / "pause_marker"
 
     def set_pause(fc_obj, active):
@@ -731,9 +734,11 @@ def test_shelf_main_loop_full_mission_and_partial_override(tmp_path):
     active = [(t, f) for t, f in wire if not _is_release(f)]
     assert active, f"подмена так и не ушла на провод:\n{out}"
 
-    # Во ВСЕХ активных кадрах на проводе roll=0, pitch=0, yaw=0 и ch5..8=0!
+    # Во ВСЕХ активных кадрах на проводе roll=1500, pitch=1500, yaw=1500 и ch5..8=0!
     for _, frame in active:
-        assert frame[0] == 0 and frame[1] == 0 and frame[3] == 0, f"подменены стики пилота: {frame}"
+        assert frame[0] == TRIM and frame[1] == TRIM and frame[3] == TRIM, (
+            f"ожидался полный перехват RPY={TRIM}: {frame}"
+        )
         assert frame[4:] == (0, 0, 0, 0), f"подменены каналы 5-8: {frame}"
         assert frame[2] > 0
 
@@ -743,12 +748,12 @@ def test_shelf_main_loop_full_mission_and_partial_override(tmp_path):
     assert max(thrs) > 1499 + 150, f"подъём должен преодолевать THR_DZ: {sorted(thrs)}"
     assert min(thrs) < 1499 - 140, f"спуск должен преодолевать THR_DZ: {sorted(thrs)}"
 
-    # Стики пилота roll/pitch/yaw НЕ перебиты в RC_CHANNELS под подменой
-    pilot_preserved = [
+    # Стики пилота roll/pitch/yaw ПОЛНОСТЬЮ перебиты (игнорируются) в RC_CHANNELS под подменой
+    pi_full_override_seen = [
         ch for _, ch in fc_fake.observed_rc_frames
-        if ch[2] == max(thrs) and ch[0] == PILOT[0] and ch[1] == PILOT[1] and ch[3] == PILOT[3]
+        if ch[2] == max(thrs) and ch[0] == TRIM and ch[1] == TRIM and ch[3] == TRIM
     ]
-    assert pilot_preserved, "каналы пилота 1, 2, 4 не сохранились при частичной подмене ch3"
+    assert pi_full_override_seen, "полный 4-канальный перехват (1500, 1500, thr, 1500) не прошёл в RC_CHANNELS"
 
     # Проверка CSV-лога
     head = rows[0]
@@ -756,13 +761,13 @@ def test_shelf_main_loop_full_mission_and_partial_override(tmp_path):
     pi_rows = [r for r in rows[1:] if r[idx["kto"]] == "pi"]
     assert pi_rows
     assert all(
-        r[idx["ovr_roll"]] == "0"
-        and r[idx["ovr_pitch"]] == "0"
-        and r[idx["ovr_yaw"]] == "0"
+        r[idx["ovr_roll"]] == str(TRIM)
+        and r[idx["ovr_pitch"]] == str(TRIM)
+        and r[idx["ovr_yaw"]] == str(TRIM)
         for r in pi_rows
     )
-    # EchoWatch подтвердил эхо по одному активному каналу ch3
-    assert any(r[idx["echo"]] == "1" for r in pi_rows), "EchoWatch не подтвердил эхо по ch3"
+    # EchoWatch подтвердил эхо по всем 4 каналам
+    assert any(r[idx["echo"]] == "1" for r in pi_rows), "EchoWatch не подтвердил эхо по 4 каналам"
     # В журнале отражены все ключевые фазы стеллажа
     phases = {r[idx["faza"]] for r in pi_rows}
     for expected in (
@@ -814,10 +819,10 @@ def test_shelf_starts_immediately_without_ch8():
     cmd, _ = sup.step(0.0, st_frame(sw=1000, go=0, alt=1.0))
     assert cmd is None
 
-    # CH6 вверх (CH8 = 0) -> сразу подъём только по ch3
+    # CH6 вверх (CH8 = 0) -> сразу автономный подъём с полным перехватом 4 каналов
     cmd, ev = sup.step(1.0, st_frame(sw=1900, go=0, alt=1.0))
     assert ev is not None and "ПРИНЯТО Pi" in ev
-    assert cmd == (0, 0, HOVER + 80, 0)
+    assert cmd == (TRIM, TRIM, HOVER + 80, TRIM)
     assert sup.phase == "стеллаж: подъём"
 
     # CH6 вниз -> мгновенный возврат пилоту

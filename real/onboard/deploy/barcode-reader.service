@@ -12,7 +12,9 @@ After=local-fs.target
 Type=simple
 User=orangepi
 WorkingDirectory=/home/orangepi/barcode/onboard
-ExecStart=/home/orangepi/barcode/.venv/bin/python barcode_reader.py --config barcode_reader.yaml
+# Необязательный файл пресета (см. reader.conf.example). Минус в начале допускает отсутствие файла.
+EnvironmentFile=-/home/orangepi/barcode/reader.conf
+ExecStart=/home/orangepi/barcode/.venv/bin/python barcode_reader.py --config barcode_reader.yaml $READER_ARGS
 KillSignal=SIGTERM
 # Закрытие: поток камеры (camera.close_timeout_s) + очередь кадров (log.close_timeout_s) + fsync.
 TimeoutStopSec=30

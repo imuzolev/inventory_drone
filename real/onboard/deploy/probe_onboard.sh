@@ -29,9 +29,22 @@ for z in /sys/class/thermal/thermal_zone*/temp; do
   [ -r "$z" ] && echo "$(basename "$(dirname "$z")"): $(( $(cat "$z") / 1000 )) °C"
 done
 
-sec "sling-handoff (камера и /dev/ttyAS2 монопольные)"
-echo "active:  $(systemctl is-active sling-handoff 2>/dev/null)"
-echo "enabled: $(systemctl is-enabled sling-handoff 2>/dev/null)"
+sec "службы и UART (/dev/ttyS0, Orange Pi 5B)"
+echo "sling-handoff.service:     active=$(systemctl is-active sling-handoff.service 2>/dev/null) enabled=$(systemctl is-enabled sling-handoff.service 2>/dev/null)"
+echo "inventory-handoff.service: active=$(systemctl is-active inventory-handoff.service 2>/dev/null) enabled=$(systemctl is-enabled inventory-handoff.service 2>/dev/null)"
+ls -l /dev/ttyS0 2>&1 || true
+
+sec "ядро и ФС (ERR-H-011 / ERR-S-001)"
+if grep -qw 'usbcore\.autosuspend=-1' /proc/cmdline 2>/dev/null; then
+  echo "usbcore.autosuspend=-1: есть в /proc/cmdline"
+else
+  echo "usbcore.autosuspend=-1: НЕТ в /proc/cmdline (добавить в /boot/orangepiEnv.txt, ERR-H-011)"
+fi
+root_mount_opts="$(awk '$2 == "/" {print $4; exit}' /proc/mounts 2>/dev/null)"
+echo "root (/proc/mounts): ${root_mount_opts:-?}"
+case ",$root_mount_opts," in
+  *,commit=*) echo "ВНИМАНИЕ: в /proc/mounts задан commit= (ERR-S-001) — после записи файлов обязателен sync" ;;
+esac
 
 sec "камера"
 ls -l /dev/v4l/by-id/ 2>&1
@@ -45,7 +58,7 @@ if command -v v4l2-ctl >/dev/null; then
   for d in /dev/v4l/by-id/*-video-index0; do
     [ -e "$d" ] || continue
     echo "--- $d"
-    t v4l2-ctl -d "$d" --list-formats-ext | grep -E "\[[0-9]+\]|Size: Discrete (1920x1080|1280x720)" | head -20
+    t v4l2-ctl -d "$d" --list-formats-ext | grep -E "\[[0-9]+\]|Size: Discrete (1920x1080|1280x720|640x480)" | head -30
   done
 else
   echo "v4l2-ctl нет (пакет v4l-utils) — читалка выставляет v4l2_controls через него"

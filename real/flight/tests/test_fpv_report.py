@@ -260,12 +260,12 @@ def test_run():
 
 
 def _make_shelf_log(path, *, ceiling_hit=False, bad_rpy=False):
-    """Синтетический лог `--do shelf`: 2 паузы, опционально потолок и нарушение RPY=0."""
+    """Синтетический лог `--do shelf`: 2 паузы, опционально потолок и проброс 0 на стики пилота."""
     rows = []
     t = 0.0
     dt = 0.1
 
-    def add(kto, alt, thr, faza, roll=0, pitch=0, yaw=0, echo=1):
+    def add(kto, alt, thr, faza, roll=1500, pitch=1500, yaw=1500, echo=1):
         nonlocal t
         rows.append(
             "%.2f,%.3f,%s,0,ALT_HOLD,%d,0.02,1,%s,1499,%s,%s,%s,%s,"
@@ -290,7 +290,7 @@ def _make_shelf_log(path, *, ceiling_hit=False, bad_rpy=False):
         add("pilot", 0.50, 1499, "")
     # Подъём 0.5 -> 1.2
     for i in range(7):
-        add("pi", 0.50 + i * 0.1, 1680, "стеллаж: подъём", roll=(1520 if bad_rpy and i == 3 else 0))
+        add("pi", 0.50 + i * 0.1, 1680, "стеллаж: подъём", roll=(0 if bad_rpy and i == 3 else 1500))
     # Пауза 1: 0.5 с (5 строк)
     for _ in range(5):
         add("pi", 1.20, 1499, "стеллаж: пауза (штрихкод)")
@@ -348,7 +348,7 @@ def test_shelf_episode_report_ok(tmp_path):
     assert "стеллаж (--do shelf)" in text
     assert "паузы по штрихкоду: 2" in text
     assert "жёсткий потолок: не срабатывал" in text
-    assert "инвариант roll/pitch/yaw == 0: OK" in text
+    assert "полный перехват RPY (стики пилота отключены): OK" in text
     assert "НАРУШЕН" not in text
 
 
@@ -373,7 +373,7 @@ def test_shelf_episode_report_ceiling_and_rpy_violation(tmp_path):
         sys.stdout = stdout
     text = out.getvalue()
     assert "жёсткий потолок: ⚠️ СРАБАТЫВАЛ" in text
-    assert "🔴 НАРУШЕН инвариант" in text
+    assert "🔴 НАРУШЕН полный перехват RPY" in text
 
 
 if __name__ == "__main__":

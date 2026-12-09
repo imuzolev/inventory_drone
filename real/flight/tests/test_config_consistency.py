@@ -46,6 +46,7 @@ for _p in (str(ARDUPILOT_DIR), str(ONBOARD_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import barcode_reader
 import fpv_handoff
 import fpv_params
 import reader_config
@@ -207,6 +208,84 @@ def test_handoff_execstart_and_presets_parse():
     assert {"level", "climb", "shelf", "motors"}.issubset(parsed_modes)
 
 
+def test_barcode_reader_execstart_and_presets_parse():
+    unit_path = ONBOARD_DEPLOY_DIR / "barcode-reader.service"
+    unit_raw = unit_path.read_bytes()
+    assert b"\r" not in unit_raw, "barcode-reader.service должен иметь LF без CRLF"
+    unit_text = unit_raw.decode("utf-8")
+
+    assert "EnvironmentFile=-/home/orangepi/barcode/reader.conf" in unit_text
+    exec_lines = [
+        line.strip().split("=", 1)[1]
+        for line in unit_text.splitlines()
+        if line.strip().startswith("ExecStart=")
+    ]
+    assert len(exec_lines) == 1, "В barcode-reader.service должна быть ровно одна строка ExecStart"
+    tokens = shlex.split(exec_lines[0])
+    script_idx = next(i for i, tok in enumerate(tokens) if tok.endswith("barcode_reader.py"))
+    assert tokens[-1] == "$READER_ARGS", "ExecStart должен завершаться $READER_ARGS"
+    base_args = tokens[script_idx + 1 : -1]
+
+    base_ns = barcode_reader.parse_args(base_args)
+    assert base_ns.config == Path("barcode_reader.yaml")
+    assert base_ns.pause_marker is None
+
+    conf_path = ONBOARD_DEPLOY_DIR / "reader.conf.example"
+    conf_raw = conf_path.read_bytes()
+    assert b"\r" not in conf_raw, "reader.conf.example должен иметь LF без CRLF"
+    conf_lines = conf_raw.decode("utf-8").splitlines()
+
+    preset_re = re.compile(r'^(#\s*)?READER_ARGS="([^"]*)"\s*$')
+    active_presets: list[str] = []
+    all_presets: list[tuple[bool, str]] = []
+    for line in conf_lines:
+        m = preset_re.match(line.strip())
+        if not m:
+            continue
+        is_active = m.group(1) is None
+        arg_str = m.group(2)
+        all_presets.append((is_active, arg_str))
+        if is_active:
+            active_presets.append(arg_str)
+
+    assert len(active_presets) == 1, f"Ожидалась 1 активная строка READER_ARGS, найдено: {active_presets}"
+    assert active_presets[0] == "", "Активный пресет по умолчанию должен оставлять базовый профиль DV20"
+    assert len(all_presets) >= 4, f"Ожидались базовый, Э4 (pause-marker) и OP5B+DECXIN пресеты: {all_presets}"
+
+    saw_dv20_base = False
+    saw_dv20_e4 = False
+    saw_decxin = False
+    for _is_active, arg_str in all_presets:
+        ns = barcode_reader.parse_args(base_args + shlex.split(arg_str))
+        cfg_path = ONBOARD_DIR / ns.config
+        assert cfg_path.is_file(), f"Конфиг из пресета не найден: {cfg_path}"
+        cfg = reader_config.with_overrides(
+            reader_config.load_config(cfg_path),
+            log_dir=ns.log_dir,
+            rotate_deg=ns.rotate_deg,
+            device=barcode_reader._device_arg(ns.device),
+            pause_marker=ns.pause_marker,
+        )
+        if ns.config.name == "barcode_reader.yaml" and not cfg.pause_marker.enabled:
+            saw_dv20_base = True
+        if (
+            ns.config.name == "barcode_reader.yaml"
+            and cfg.pause_marker.enabled
+            and cfg.pause_marker.path == fpv_handoff.DEFAULT_PAUSE_FILE
+        ):
+            saw_dv20_e4 = True
+        if (
+            ns.config.name == "barcode_reader_op5b_decxin.yaml"
+            and cfg.pause_marker.enabled
+            and cfg.rotate.deg == 0
+        ):
+            saw_decxin = True
+
+    assert saw_dv20_base, "В reader.conf.example не найден базовый пресет Э2 DV20"
+    assert saw_dv20_e4, "В reader.conf.example не найден пресет Э4 DV20 + --pause-marker"
+    assert saw_decxin, "В reader.conf.example не найден пресет OP5B + DECXIN"
+
+
 def test_systemd_conflicts_and_paths_policy():
     flight_unit = FLIGHT_DEPLOY_DIR / "inventory-handoff.service"
     onboard_unit = ONBOARD_DEPLOY_DIR / "barcode-reader.service"
@@ -328,10 +407,33 @@ def test_deploy_shell_scripts_safety_and_syntax():
         re.search(r"systemctl\s+enable\b", ln) for ln in onboard_lines
     ), "install_onboard.sh не должен вызывать systemctl enable"
 
+    # Специфичная проверка probe_onboard.sh: Orange Pi 5B, только чтение, LF и bash -n.
+    probe_script = ONBOARD_DEPLOY_DIR / "probe_onboard.sh"
+    probe_raw = probe_script.read_bytes()
+    assert b"\r" not in probe_raw, "probe_onboard.sh должен иметь LF без CRLF"
+    probe_text = probe_raw.decode("utf-8")
+    assert "/dev/ttyAS2" not in probe_text, "probe_onboard.sh не должен упоминать устаревший /dev/ttyAS2"
+    for required in (
+        "/dev/ttyS0",
+        "inventory-handoff.service",
+        "usbcore\\.autosuspend=-1",
+        "/proc/cmdline",
+        "/proc/mounts",
+        "commit=",
+        "640x480",
+    ):
+        assert required in probe_text, f"В probe_onboard.sh отсутствует '{required}'"
+    for forbidden in ("systemctl stop", "systemctl start", "systemctl disable", "sudo", "rm ", "pip install"):
+        assert forbidden not in probe_text, f"probe_onboard.sh должен быть read-only (найдено '{forbidden}')"
+
     # При наличии bash проверяем синтаксис и --dry-run.
     bash = shutil.which("bash")
     if bash:
-        for rel in ("real/flight/deploy/install_flight.sh", "real/onboard/deploy/install_onboard.sh"):
+        for rel in (
+            "real/flight/deploy/install_flight.sh",
+            "real/onboard/deploy/install_onboard.sh",
+            "real/onboard/deploy/probe_onboard.sh",
+        ):
             r = subprocess.run(
                 [bash, "-n", rel], check=False, cwd=REPO_ROOT, capture_output=True, timeout=15
             )

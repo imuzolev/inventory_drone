@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -382,11 +383,13 @@ def write_pdf(
     return rows
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, default=HERE / "sheets.yaml")
     ap.add_argument("--out", type=Path, default=HERE / "out")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     register_fonts()
     args.out.mkdir(parents=True, exist_ok=True)

@@ -5,12 +5,12 @@
     python3 fpv_handoff.py                       # Pi держит ровно (нулевой тест)
     python3 fpv_handoff.py --do pitch            # симметричная ступенька по тангажу
     python3 fpv_handoff.py --do climb            # газовая ступенька (только ALT_HOLD)
-    python3 fpv_handoff.py --do shelf            # вертикальный проход вдоль стеллажа (только ALT_HOLD, только газ)
+    python3 fpv_handoff.py --do shelf            # автономный вертикальный проход вдоль стеллажа (ALT_HOLD, все 4 канала)
     python3 fpv_handoff.py --do motors --go-ch 0 --take-mode any --hold 3 --deflect 80  # ⚠️ СТЕНД, ВИНТЫ СНЯТЫ
 
 Перенесено из эталона Коптера `interceptor_sling` (`v1.0-copter-gold`) и адаптировано
 под задачи инвентаризации склада в `inventory_drone` (удалена перехватческая NPU/шариковая
-логика, добавлено упражнение `--do shelf` с частичной подменой только по газу `ch3`).
+логика, добавлено автономное упражнение `--do shelf` с полным 4-канальным перехватом).
 
 Управление тумблером (по умолчанию `--go-ch 0`, CH8 не используется)
 --------------------------------------------------------------------
@@ -32,10 +32,12 @@ MTF-01 / Mid-360): Pi держит УГЛЫ И ВЫСОТУ, а не точку.
 
 Режим сканирования стеллажа (`--do shelf`, Э3–Э4)
 -------------------------------------------------
-* Работает ТОЛЬКО в `ALT_HOLD`.
-* Pi подменяет ТОЛЬКО газ (`ch3`), передавая `roll=0, pitch=0, yaw=0` пилоту
-  в `RC_CHANNELS_OVERRIDE` — пилот всё время удерживает боковую позицию и
-  дистанцию до стеллажа.
+* Работает ТОЛЬКО в `ALT_HOLD` (где стик газа `ch3` задаёт вертикальную скорость:
+  `1500` — вис, выше `1500 + THR_DZ` — плавный подъём, ниже `1500 - THR_DZ` — спуск).
+* Полный 4-канальный перехват `(1500, 1500, thr_pwm, 1500)` в `RC_CHANNELS_OVERRIDE`:
+  под управлением Pi стики пилота по всем 4 осям (`roll`, `pitch`, `thr`, `yaw`)
+  полностью игнорируются — борт работает автономно. Возврат пилоту — `CH6` вниз,
+  мгновенная остановка моторов — `CH5` вниз.
 * Подъём по барометру от исходной высоты `alt0` до `alt0 + --shelf-top`,
   короткая выдержка наверху и плавный спуск к `alt0`.
 * Пауза по маркеру читалки штрихкодов (`/dev/shm/inventory-barcode-pause`)
@@ -188,7 +190,7 @@ def plan_for(name, settle, hold, axis="pitch", sine_hz=0.5, cycles=3):
       level    п.1 нулевой тест          pitch/roll п.2-3 ступеньки
       doublet  п.5 дублет                sine       п.5 медленная синусоида
       climb    п.6 вертикаль (ALT_HOLD)
-      shelf    Э3-Э4 проход вдоль стеллажа (ALT_HOLD, только газ ch3)
+      shelf    Э3-Э4 автономный проход вдоль стеллажа (ALT_HOLD, 4 канала)
       motors   стендовая проверка передачи (ВИНТЫ СНЯТЫ)
     """
     if name == "level":
@@ -308,10 +310,10 @@ def read_pause_marker(path, now, ttl):
 
 
 class ShelfController:
-    """Контроллер вертикального прохода вдоль стеллажа (`--do shelf`).
+    """Контроллер автономного вертикального прохода вдоль стеллажа (`--do shelf`).
 
-    Подменяет ТОЛЬКО газ (`ch3`); `roll=0, pitch=0, yaw=0` всегда остаются
-    у пилота в `RC_CHANNELS_OVERRIDE`.
+    Подменяет все 4 канала `(1500, 1500, thr_pwm, 1500)` в `RC_CHANNELS_OVERRIDE`:
+    пока управление у Pi, стики пилота полностью игнорируются.
 
     Состояния:
       * `climb`    — подъём по барометру от `alt0` до `alt0 + shelf_top`
@@ -381,11 +383,11 @@ class ShelfController:
         return read_pause_marker(self.pause_file, t, self.pause_ttl)
 
     def sticks(self, t, st):
-        """Вернуть четвёрку (0, 0, thr_pwm, 0): roll/pitch/yaw всегда у пилота."""
+        """Вернуть полную 4-канальную команду `(1500, 1500, thr_pwm, 1500)` (стики пилота игнорируются)."""
         alt = st.get("alt")
         if alt is None:
             self.phase = "стеллаж: нет барометра (вис)"
-            return (0, 0, self.hover_thr, 0)
+            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
 
         if self.alt0 is None:
             self.alt0 = float(alt)
@@ -405,11 +407,11 @@ class ShelfController:
                 "стеллаж: жёсткий потолок %.2f м (предел %.2f м) -> спуск"
                 % (alt, hard_ceiling)
             )
-            return (0, 0, self._thr_cmd(-self.descend_us), 0)
+            return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
 
         if self.state == "done":
             self.phase = "стеллаж: завершён (вис)"
-            return (0, 0, self.hover_thr, 0)
+            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
 
         if self.state == "pause":
             if not pause_req:
@@ -425,7 +427,7 @@ class ShelfController:
                 )
             else:
                 self.phase = "стеллаж: пауза (штрихкод)"
-                return (0, 0, self.hover_thr, 0)
+                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
 
         if self.state == "climb":
             if alt >= target_top - self.tol:
@@ -434,20 +436,20 @@ class ShelfController:
                     self._top_t0 = t
                     self.phase = "стеллаж: верх"
                     self.event = "стеллаж: достигнут верх %.2f м" % alt
-                    return (0, 0, self.hover_thr, 0)
+                    return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
                 self.state = "descend"
                 self.phase = "стеллаж: спуск"
                 self.event = "стеллаж: достигнут верх %.2f м -> спуск" % alt
-                return (0, 0, self._thr_cmd(-self.descend_us), 0)
+                return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
             if pause_req and not self._pause_blocked:
                 self._resume_state = "climb"
                 self.state = "pause"
                 self._pause_t0 = t
                 self.phase = "стеллаж: пауза (штрихкод)"
                 self.event = "стеллаж: пауза по сигналу читалки (%.2f м)" % alt
-                return (0, 0, self.hover_thr, 0)
+                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
             self.phase = "стеллаж: подъём"
-            return (0, 0, self._thr_cmd(+self.climb_us), 0)
+            return (RC_TRIM, RC_TRIM, self._thr_cmd(+self.climb_us), RC_TRIM)
 
         if self.state == "top_hold":
             if self._top_t0 is None:
@@ -456,28 +458,28 @@ class ShelfController:
                 self.state = "descend"
                 self.phase = "стеллаж: спуск"
                 self.event = "стеллаж: начинаю спуск к %.2f м" % self.alt0
-                return (0, 0, self._thr_cmd(-self.descend_us), 0)
+                return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
             self.phase = "стеллаж: верх"
-            return (0, 0, self.hover_thr, 0)
+            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
 
         if self.state == "descend":
             if alt <= self.alt0 + self.tol:
                 self.state = "done"
                 self.phase = "стеллаж: завершён (вис)"
                 self.event = "стеллаж: возврат к исходной высоте %.2f м" % alt
-                return (0, 0, self.hover_thr, 0)
+                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
             if pause_req and not self._pause_blocked and alt < hard_ceiling:
                 self._resume_state = "descend"
                 self.state = "pause"
                 self._pause_t0 = t
                 self.phase = "стеллаж: пауза (штрихкод)"
                 self.event = "стеллаж: пауза на спуске (%.2f м)" % alt
-                return (0, 0, self.hover_thr, 0)
+                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
             self.phase = "стеллаж: спуск"
-            return (0, 0, self._thr_cmd(-self.descend_us), 0)
+            return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
 
         self.phase = "стеллаж: завершён (вис)"
-        return (0, 0, self.hover_thr, 0)
+        return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
 
 
 class Supervisor:
@@ -517,6 +519,7 @@ class Supervisor:
         self.t_take = 0.0
         self.base = None
         self.mode_at_take = None
+        self.armed_at_take = False
         self.blocked = False
         self.phase = ""
         self.refused = ""
@@ -612,6 +615,7 @@ class Supervisor:
         self.base = None
         self.phase = ""
         self.blocked = block
+        self.armed_at_take = False
         self._t_estop = None
         if self.shelf is not None:
             self.shelf.reset()
@@ -659,6 +663,7 @@ class Supervisor:
                 thr = self.hover_thr if st["mode"] == MODE_ALT_HOLD else st["thr_in"]
                 self.base = (st["roll_in"], st["pitch_in"], thr, st["yaw_in"])
             self.mode_at_take = st["mode"]
+            self.armed_at_take = bool(st.get("armed"))
             self.pi_rules = True
             self.t_take = t
             self.t_wait = t
@@ -683,6 +688,14 @@ class Supervisor:
             return self._give_back(
                 "СБРОС: режим сменён %s -> %s — управление у пилота"
                 % (mode_name(self.mode_at_take), mode_name(st["mode"])),
+                True,
+            )
+
+        if st.get("armed"):
+            self.armed_at_take = True
+        elif self.armed_at_take:
+            return self._give_back(
+                "СБРОС: аппарат разоружён (DISARM) — управление у пилота",
                 True,
             )
 
@@ -764,8 +777,8 @@ class Supervisor:
             return self.shelf.sticks(t, st)
         if self.shelf is not None:
             self.shelf.reset()
-            # В режиме --do shelf даже в ожидании ch8 подменяем ТОЛЬКО газ (ch3).
-            return (0, 0, int(round(self.hover_thr)), 0)
+            # В режиме --do shelf даже в ожидании go_ch держим все 4 канала (стики пилота игнорируются).
+            return (RC_TRIM, RC_TRIM, int(round(self.hover_thr)), RC_TRIM)
         return self._sticks(kr, kp, kt)
 
     def _sticks(self, kr, kp, kt):
@@ -794,10 +807,8 @@ def play_tune(m, mml):
 class EchoWatch:
     """Подтверждение, что подмена реально ДЕЙСТВУЕТ, а не просто отправлена.
 
-    Поддерживает как полную подмену (каналы 1-4), так и частичную (например,
-    `--do shelf`, где подменяется только `ch3`, а `roll/pitch/yaw == 0`
-    остаются пилоту): эхо и отличие от базы проверяются ТОЛЬКО по активным
-    (ненулевым) каналам команды.
+    Проверяет эхо и отличие от базы по всем активным (ненулевым) каналам
+    команды: в `--do shelf` и остальных режимах активны все 4 канала (ch1..4).
     """
 
     MIN_DIFF = 20  # мкс
@@ -1571,7 +1582,7 @@ def build_parser():
         default="level",
         choices=["level", "pitch", "roll", "doublet", "sine", "climb", "motors", "shelf"],
         help="упражнение: level — ровно; climb — вертикаль (ALT_HOLD); "
-        "shelf — сканирование стеллажа (ALT_HOLD, только газ ch3); "
+        "shelf — автономное сканирование стеллажа (ALT_HOLD, все 4 канала); "
         "motors — ⚠️ СТЕНД, ВИНТЫ СНЯТЫ",
     )
     p.add_argument("--axis", default="pitch", choices=["pitch", "roll"], help="ось для doublet/sine")

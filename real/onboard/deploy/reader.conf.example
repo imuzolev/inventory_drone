@@ -1,0 +1,20 @@
+# Пресеты читалки штрихкодов для barcode-reader.service.
+# Скопировать на Orange Pi 5B как ~/barcode/reader.conf (после правки выполнить sync && sudo sync)
+# и запустить службу вручную на время прохода:
+#
+#   sudo systemctl start barcode-reader && systemctl is-active barcode-reader
+#
+# Переменная READER_ARGS дописывается в конец ExecStart, поэтому любой ключ (включая --config)
+# переопределяет значение по умолчанию из юнита без правки .service.
+# Если файла нет, используется базовый профиль DV20 (barcode_reader.yaml, без маркера паузы).
+
+# --- 1. Э2 / Э0.5: базовая DV20 1080p (ручной проход или пролёт, без маркера паузы) ---------
+# READER_ARGS=""
+
+# --- 2. Э4: DV20 1080p + маркер паузы для fpv_handoff.py --do shelf -------------------------
+# READER_ARGS="--pause-marker /dev/shm/inventory-barcode-pause"
+
+# --- 3. OP5B + DECXIN USB 3.0 (rotate.deg: 0, cam_lag_s: 0.10, pause_marker.enabled: true) --
+# READER_ARGS="--config barcode_reader_op5b_decxin.yaml"
+
+READER_ARGS=""

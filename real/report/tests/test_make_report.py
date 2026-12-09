@@ -202,10 +202,10 @@ def _write_flight_log(
                 0 if i == rc_loss_idx else 1,
                 0 if i == echo_fail_idx else 1,
                 1499,
-                0,
-                0,
+                1500,
+                1500,
                 1680,
-                0,
+                1500,
                 f"{alt:.2f}",
                 "стеллаж: подъём",
             ])
@@ -255,7 +255,7 @@ def test_flight_log_altitude_binding_and_tier_mismatch(tmp_path: Path) -> None:
     assert "уже учтена в scan CSV" in tel
     assert "срывов эха: 1" in tel
     assert "потерь RC: 1" in tel
-    assert "инвариант RPY=0: OK" in tel
+    assert "полный перехват 4 осей (RPY): OK" in tel
 
     # Таблица «Сверка» с фактической высотой и Δ
     rows = {(r[0], r[1]): r for r in table(md, "Сверка")}
@@ -302,3 +302,98 @@ def test_flight_log_cam_lag_from_meta_video_and_cli_override(tmp_path: Path) -> 
     )
     rows2 = {(r[0], r[1]): r for r in table(out2.read_text(encoding="utf-8"), "Сверка")}
     assert rows2[("010101", "QR")][4] == "0.40"
+
+
+def _shelf_scan_rows(keys: list[tuple[str, str]]) -> list[tuple]:
+    return [(val, sym, 2, f"f_{val}_{sym}.jpg", 1) for val, sym in keys]
+
+
+def test_single_pass_omits_multipass_section(report) -> None:  # type: ignore[no-untyped-def]
+    """Обратная совместимость: при одном CSV секция «По проходам» не выводится."""
+    md, code, _ = report
+    assert code == 0
+    assert "## По проходам" not in md
+    assert "3 прохода подряд" not in md
+
+
+def test_multipass_three_consecutive_passes_ok(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exp = write_expected(tmp_path / "expected_codes.csv")
+    shelf_keys = [(v, s) for v, s, p, *_ in EXPECTED if p == "shelf"]  # 6 кодов
+    # 5/6 (83%), 6/6 (100%), 5/6 (83%) — все три ≥ 80%
+    write_scan(tmp_path / "scan_20261209_120001.csv", _shelf_scan_rows(shelf_keys[:5]))
+    write_scan(tmp_path / "scan_20261209_120002.csv", _shelf_scan_rows(shelf_keys))
+    write_scan(tmp_path / "scan_20261209_120003.csv", _shelf_scan_rows(shelf_keys[1:]))
+    (tmp_path / "scan_20261209_120001_perf.csv").write_text("t_unix\n1\n", encoding="utf-8")
+
+    out = tmp_path / "multi_ok.md"
+    rc = main([str(tmp_path / "scan_*.csv"), "--expected", str(exp), "--out", str(out)])
+    assert rc == 0
+    stdout = capsys.readouterr().out
+    assert "3 прохода подряд ≥ 80%: ДА" in stdout
+
+    md = out.read_text(encoding="utf-8")
+    sec = section(md, "По проходам")
+    assert "**3 прохода подряд ≥ 80%: ДА**" in sec
+    assert "успешных проходов: 3 из 3" in sec
+    assert "макс. серия подряд: 3" in sec
+    assert table(md, "По проходам") == [
+        ["1", "scan_20261209_120001.csv", "5", "6", "5", "83%", "да"],
+        ["2", "scan_20261209_120002.csv", "6", "6", "6", "100%", "да"],
+        ["3", "scan_20261209_120003.csv", "5", "6", "5", "83%", "да"],
+    ]
+
+
+def test_multipass_broken_streak_and_recovery_with_empty_pass(tmp_path: Path) -> None:
+    exp = write_expected(tmp_path / "expected_codes.csv")
+    shelf_keys = [(v, s) for v, s, p, *_ in EXPECTED if p == "shelf"]
+
+    # Серия разорвана: [100%, 50%, 83%, 100%] — 3 успешных всего, но подряд только 2 → НЕТ
+    p1 = write_scan(tmp_path / "scan_01.csv", _shelf_scan_rows(shelf_keys))
+    p2 = write_scan(tmp_path / "scan_02.csv", _shelf_scan_rows(shelf_keys[:3]))
+    p3 = write_scan(tmp_path / "scan_03.csv", _shelf_scan_rows(shelf_keys[:5]))
+    p4 = write_scan(tmp_path / "scan_04.csv", _shelf_scan_rows(shelf_keys))
+    rep_fail = make_report.build_report([p1, p2, p3, p4], exp, {"shelf"})
+    assert rep_fail.series_passed is False
+    assert rep_fail.max_consecutive_passes == 2
+    assert "**3 прохода подряд ≥ 80%: НЕТ**" in section(rep_fail.markdown, "По проходам")
+    assert table(rep_fail.markdown, "По проходам")[1][6] == "**нет**"
+
+    # Пустой проход учитывается как провал (0%), но последующие 3 прохода ≥ 80% дают ДА
+    p_empty = write_scan(tmp_path / "scan_empty.csv", [])
+    p5 = write_scan(tmp_path / "scan_05.csv", _shelf_scan_rows(shelf_keys[1:]))
+    rep_ok = make_report.build_report([p1, p_empty, p3, p4, p5], exp, {"shelf"})
+    assert rep_ok.series_passed is True
+    assert rep_ok.max_consecutive_passes == 3
+    rows = table(rep_ok.markdown, "По проходам")
+    assert rows[1] == ["2", "scan_empty.csv", "0", "6", "0", "0%", "**нет**"]
+    assert "**3 прохода подряд ≥ 80%: ДА**" in section(rep_ok.markdown, "По проходам")
+
+
+def test_multipass_two_passes_and_exact_80_percent_boundary(tmp_path: Path) -> None:
+    # 2 прохода по 100% — недостаточно для серии из 3
+    exp = write_expected(tmp_path / "expected_codes.csv")
+    shelf_keys = [(v, s) for v, s, p, *_ in EXPECTED if p == "shelf"]
+    a = write_scan(tmp_path / "scan_a.csv", _shelf_scan_rows(shelf_keys))
+    b = write_scan(tmp_path / "scan_b.csv", _shelf_scan_rows(shelf_keys))
+    rep2 = make_report.build_report([a, b], exp, {"shelf"})
+    assert rep2.series_passed is False
+    assert rep2.max_consecutive_passes == 2
+    assert "**3 прохода подряд ≥ 80%: НЕТ**" in section(rep2.markdown, "По проходам")
+
+    # Граница ровно 80% (4 из 5 кодов) в 3 проходах подряд → ДА
+    exp5 = tmp_path / "expected_5.csv"
+    with exp5.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([*EXPECTED_REQUIRED, "module_mm", "symbol_w_mm", "symbol_h_mm", "pdf", "page"])
+        for i, row in enumerate(EXPECTED[:5], start=2):
+            w.writerow([*row, 1.5, 100, 45, "shelf.pdf", i])
+    keys5 = [(v, s) for v, s, *_ in EXPECTED[:5]]
+    passes5 = [
+        write_scan(tmp_path / f"scan_b{i}.csv", _shelf_scan_rows(keys5[:4])) for i in range(1, 4)
+    ]
+    rep5 = make_report.build_report(passes5, exp5, {"shelf"})
+    assert rep5.series_passed is True
+    assert rep5.max_consecutive_passes == 3
+    assert all(r[5:] == ["80%", "да"] for r in table(rep5.markdown, "По проходам"))

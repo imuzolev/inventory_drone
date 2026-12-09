@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -43,11 +44,13 @@ def camera_px_per_mm(distance_m: float, chk: dict[str, Any]) -> float:
     return chk["image_width_px"] / view_mm
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, default=HERE / "sheets.yaml")
     ap.add_argument("--out", type=Path, default=HERE / "out")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     chk = yaml.safe_load(args.config.read_text(encoding="utf-8"))["check"]
 
     by_page: dict[tuple[str, int], list[dict[str, str]]] = defaultdict(list)
@@ -66,37 +69,40 @@ def main() -> None:
     failed = 0
     for pdf_name in sorted({p for p, _ in by_page}):
         pdf = pdfium.PdfDocument(str(args.out / pdf_name))
-        for page_no in range(1, len(pdf) + 1):
-            expected = {
-                (r["value"], r["symbology"])
-                for r in by_page.get((pdf_name, page_no), [])
-            }
-            page = pdf[page_no - 1]
-            scale = chk["render_px_per_mm"] * MM_PER_PT
-            full = page.render(scale=scale, grayscale=True).to_pil().convert("L")
-            got = decode(full)
-            ok = got == expected
-            if not ok:
-                failed += 1
-                print(
-                    f"!! {pdf_name} стр. {page_no}: ждали {sorted(expected)}, прочитали {sorted(got)}"
-                )
-            if not expected:
-                continue  # оглавление: кодов быть не должно
-            cells = []
-            for d in distances:
-                k = scales[d] / chk["render_px_per_mm"]
-                small = full.resize(
-                    (max(1, round(full.width * k)), max(1, round(full.height * k))),
-                    Image.Resampling.BOX,
-                )
-                small = small.filter(ImageFilter.GaussianBlur(chk["blur_px"]))
-                cells.append("да" if decode(small) >= expected else "нет")
-            for r in by_page[(pdf_name, page_no)]:
-                print(
-                    f"{r['value']:<9}{r['symbology']:<9}{r['size']:<12}"
-                    f"{'да' if ok else 'НЕТ':<8}" + "".join(c.ljust(8) for c in cells)
-                )
+        try:
+            for page_no in range(1, len(pdf) + 1):
+                expected = {
+                    (r["value"], r["symbology"])
+                    for r in by_page.get((pdf_name, page_no), [])
+                }
+                page = pdf[page_no - 1]
+                scale = chk["render_px_per_mm"] * MM_PER_PT
+                full = page.render(scale=scale, grayscale=True).to_pil().convert("L")
+                got = decode(full)
+                ok = got == expected
+                if not ok:
+                    failed += 1
+                    print(
+                        f"!! {pdf_name} стр. {page_no}: ждали {sorted(expected)}, прочитали {sorted(got)}"
+                    )
+                if not expected:
+                    continue  # оглавление: кодов быть не должно
+                cells = []
+                for d in distances:
+                    k = scales[d] / chk["render_px_per_mm"]
+                    small = full.resize(
+                        (max(1, round(full.width * k)), max(1, round(full.height * k))),
+                        Image.Resampling.BOX,
+                    )
+                    small = small.filter(ImageFilter.GaussianBlur(chk["blur_px"]))
+                    cells.append("да" if decode(small) >= expected else "нет")
+                for r in by_page[(pdf_name, page_no)]:
+                    print(
+                        f"{r['value']:<9}{r['symbology']:<9}{r['size']:<12}"
+                        f"{'да' if ok else 'НЕТ':<8}" + "".join(c.ljust(8) for c in cells)
+                    )
+        finally:
+            pdf.close()
     if failed:
         raise SystemExit(f"{failed} стр. не прошли проверку печати")
     print("Печать: все страницы читаются, лишних кодов нет.")

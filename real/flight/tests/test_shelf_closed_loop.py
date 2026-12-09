@@ -22,11 +22,11 @@ from __future__ import annotations
 import argparse
 import csv
 import io
-import math
 import os
 import random
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import cv2
 import numpy as np
@@ -44,10 +44,11 @@ for _p in (ARDUPILOT_DIR, ONBOARD_DIR, ONBOARD_TESTS_DIR, REPORT_DIR):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-import fpv_handoff  # noqa: E402
-from fpv_handoff import MODE_ALT_HOLD, RC_RECEIVER_BIT  # noqa: E402
+import fpv_handoff
+import fpv_report
+from fpv_handoff import MODE_ALT_HOLD, MODE_LAND, MODE_STABILIZE, RC_RECEIVER_BIT
 
-PILOT = (1580, 1430, 1499, 1520)  # пилот удерживает горизонт, газ в середине
+PILOT = (1580, 1430, 1499, 1520)  # стики пилота не в центре (проверяем, что под Pi игнорируются)
 
 
 def load_gold_params() -> dict[str, float]:
@@ -117,7 +118,7 @@ class AltHoldPhysicsFC:
     target_system = 1
     target_component = 1
 
-    RATES = {
+    RATES: ClassVar[dict[str, float]] = {
         "RC_CHANNELS": 0.02,
         "ATTITUDE": 0.05,
         "SYS_STATUS": 0.2,
@@ -133,6 +134,7 @@ class AltHoldPhysicsFC:
         script: list[tuple[float, object, object]] = (),
         *,
         z0: float = 0.5,
+        baro_offset_m: float = 0.0,
         baro_noise_m: float = 0.025,
         seed: int = 42,
         gust_fn=None,
@@ -160,6 +162,7 @@ class AltHoldPhysicsFC:
         self.z = float(z0)
         self.vz = 0.0
         self._last_phys_t = clock.t
+        self.baro_offset_m = float(baro_offset_m)
         self.baro_noise_m = baro_noise_m
         self.rng = random.Random(seed)
         self.gust_fn = gust_fn
@@ -167,8 +170,10 @@ class AltHoldPhysicsFC:
         self.on_step = on_step
 
         # RC и флаги
+        self.ch5 = 1900
         self.sw = 1000
         self.go = 1000
+        self.armed = True
         self.pilot = list(PILOT)
         self.mode = MODE_ALT_HOLD
         self.rc_health = True
@@ -207,6 +212,13 @@ class AltHoldPhysicsFC:
         if dt <= 0:
             return
         self._last_phys_t = now
+        t_rel = now - self.t0
+        if not self.armed:
+            self.vz = 0.0
+            self.trajectory.append((t_rel, self.z, self.vz))
+            if self.on_step is not None:
+                self.on_step(self, now, t_rel)
+            return
         ch3 = self._effective_ch3()
         delta = ch3 - self.hover_thr
         if abs(delta) <= self.thr_dz_us:
@@ -217,7 +229,6 @@ class AltHoldPhysicsFC:
             frac = min(1.0, eff / span)
             v_cmd = frac * self.max_speed_up if delta > 0 else -frac * self.max_speed_dn
 
-        t_rel = now - self.t0
         gust = float(self.gust_fn(t_rel)) if self.gust_fn is not None else 0.0
         v_target = v_cmd + gust
         max_dv = self.max_acc_z * dt
@@ -229,7 +240,7 @@ class AltHoldPhysicsFC:
             self.on_step(self, now, t_rel)
 
     def _channels(self) -> list[int]:
-        ch = list(self.pilot) + [1900, self.sw, 1500, self.go]
+        ch = list(self.pilot) + [self.ch5, self.sw, 1500, self.go]
         if self.ovr is not None:
             t_ovr, vals = self.ovr
             if self.clock.t - t_ovr <= self.override_time:
@@ -268,16 +279,17 @@ class AltHoldPhysicsFC:
                 onboard_control_sensors_health=health,
             )
         if kind == "HEARTBEAT":
-            return _Msg("HEARTBEAT", custom_mode=self.mode, base_mode=128)
+            return _Msg("HEARTBEAT", custom_mode=self.mode, base_mode=(128 if self.armed else 0))
         if kind == "SCALED_PRESSURE":
-            alt_meas = self.z + self.rng.gauss(0.0, self.baro_noise_m)
+            alt_meas = self.z + self.baro_offset_m + self.rng.gauss(0.0, self.baro_noise_m)
             return _Msg("SCALED_PRESSURE", press_abs=_press_for_alt(alt_meas))
+        pwm = 1420 if self.armed else 1000
         return _Msg(
             "SERVO_OUTPUT_RAW",
-            servo1_raw=1420,
-            servo2_raw=1420,
-            servo3_raw=1420,
-            servo4_raw=1420,
+            servo1_raw=pwm,
+            servo2_raw=pwm,
+            servo3_raw=pwm,
+            servo4_raw=pwm,
         )
 
     def recv_match(self, type=None, blocking: bool = False, timeout: float | None = None):
@@ -304,6 +316,7 @@ def _run_closed_loop(
     script: list[tuple[float, object, object]],
     *,
     z0: float = 0.5,
+    baro_offset_m: float = 0.0,
     baro_noise_m: float = 0.025,
     gust_fn=None,
     baro_dropouts: tuple[tuple[float, float], ...] = (),
@@ -322,61 +335,64 @@ def _run_closed_loop(
         params,
         script,
         z0=z0,
+        baro_offset_m=baro_offset_m,
         baro_noise_m=baro_noise_m,
         gust_fn=gust_fn,
         baro_dropouts=baro_dropouts,
         on_step=on_step,
     )
+    if kw.get("go_ch") == 0:
+        fc_sim.go = 0
     log_path = tmp_path / "fpv_shelf_sim.csv"
-    d: dict[str, object] = dict(
-        scan=False,
-        scan_channels=8,
-        sw_ch=6,
-        sw_hi=1700,
-        sw_lo=1600,
-        go_ch=8,
-        go_hi=1700,
-        go_lo=1600,
-        go_wait=0.0,
-        do="shelf",
-        axis="pitch",
-        sine_hz=0.5,
-        cycles=3,
-        deflect=60,
-        deflect_thr=0,
-        settle=3.0,
-        hold=2.0,
-        hover_thr=0,
-        max_sec=0.0,
-        max_angle=0.0,
-        max_rate=400.0,
-        min_volt=21.0,
-        rc_timeout=0.5,
-        tel_timeout=1.0,
-        hz=20.0,
-        release_hz=5.0,
-        max_override_time=3.0,
-        allow_no_timeout=False,
-        allow_no_rc=False,
-        rc_probe=0.3,
-        start_timeout=5.0,
-        run_sec=22.0,
-        echo_window=1.0,
-        tune=False,
-        grace=5.0,
-        release_burst=0.5,
-        take_mode="alt_hold",
-        shelf_top=2.0,
-        shelf_ceiling_margin=0.5,
-        shelf_climb_us=60,
-        shelf_descend_us=0,
-        shelf_tol=0.15,
-        shelf_top_hold=1.0,
-        shelf_pause_file=str(tmp_path / "pause_marker"),
-        shelf_pause_ttl=1.5,
-        shelf_pause_max=4.0,
-        log=str(log_path),
-    )
+    d: dict[str, object] = {
+        "scan": False,
+        "scan_channels": 8,
+        "sw_ch": 6,
+        "sw_hi": 1700,
+        "sw_lo": 1600,
+        "go_ch": 8,
+        "go_hi": 1700,
+        "go_lo": 1600,
+        "go_wait": 0.0,
+        "do": "shelf",
+        "axis": "pitch",
+        "sine_hz": 0.5,
+        "cycles": 3,
+        "deflect": 60,
+        "deflect_thr": 0,
+        "settle": 3.0,
+        "hold": 2.0,
+        "hover_thr": 0,
+        "max_sec": 0.0,
+        "max_angle": 0.0,
+        "max_rate": 400.0,
+        "min_volt": 21.0,
+        "rc_timeout": 0.5,
+        "tel_timeout": 1.0,
+        "hz": 20.0,
+        "release_hz": 5.0,
+        "max_override_time": 3.0,
+        "allow_no_timeout": False,
+        "allow_no_rc": False,
+        "rc_probe": 0.3,
+        "start_timeout": 5.0,
+        "run_sec": 22.0,
+        "echo_window": 1.0,
+        "tune": False,
+        "grace": 5.0,
+        "release_burst": 0.5,
+        "take_mode": "alt_hold",
+        "shelf_top": 2.0,
+        "shelf_ceiling_margin": 0.5,
+        "shelf_climb_us": 60,
+        "shelf_descend_us": 0,
+        "shelf_tol": 0.15,
+        "shelf_top_hold": 1.0,
+        "shelf_pause_file": str(tmp_path / "pause_marker"),
+        "shelf_pause_ttl": 1.5,
+        "shelf_pause_max": 4.0,
+        "log": str(log_path),
+    }
     d.update(kw)
     a = argparse.Namespace(**d)
 
@@ -426,9 +442,9 @@ def test_closed_loop_smooth_profile_with_noise_no_oscillation(tmp_path: Path) ->
     pi_rows = [r for r in rows if r["kto"] == "pi"]
     assert pi_rows, f"Pi не взял управление:\n{out}"
 
-    # 2) Инвариант --do shelf: roll=0, pitch=0, yaw=0 в 100% строк и кадров
+    # 2) Инвариант --do shelf: полный перехват 4 осей (roll=pitch=yaw=1500, стики пилота отключены)
     assert all(
-        r["ovr_roll"] == "0" and r["ovr_pitch"] == "0" and r["ovr_yaw"] == "0"
+        r["ovr_roll"] == "1500" and r["ovr_pitch"] == "1500" and r["ovr_yaw"] == "1500"
         for r in pi_rows
     )
     active = [(t, f) for t, f in fc_sim.mav.wire if not _is_release(f)]
@@ -585,7 +601,7 @@ def _build_shelf_composite_frames(
             page = synth._render_page(code.pdf, code.page)
             # Кропаем белые поля A4 вокруг самого кода, чтобы 4 листа комфортно встали на кадр.
             ys, xs = np.where(page < 245)
-            pad = int(round(12.0 * synth.RENDER_PX_PER_MM))
+            pad = round(12.0 * synth.RENDER_PX_PER_MM)
             y0 = max(0, int(ys.min()) - pad)
             y1 = min(page.shape[0], int(ys.max()) + pad)
             x0 = max(0, int(xs.min()) - pad)
@@ -674,7 +690,7 @@ def test_e2e_shelf_flight_barcode_reader_to_report(tmp_path: Path) -> None:
         (26.0, "sw", 1000),
     ]
     try:
-        fc_sim, fpv_csv, fpv_rows, out = _run_closed_loop(
+        fc_sim, fpv_csv, fpv_rows, _out = _run_closed_loop(
             tmp_path,
             script,
             z0=0.35,  # чуть ниже первой полки 0.5 м
@@ -705,7 +721,7 @@ def test_e2e_shelf_flight_barcode_reader_to_report(tmp_path: Path) -> None:
     assert "стеллаж: спуск" in phases
     assert "стеллаж: завершён (вис)" in phases
     assert all(
-        r["ovr_roll"] == "0" and r["ovr_pitch"] == "0" and r["ovr_yaw"] == "0"
+        r["ovr_roll"] == "1500" and r["ovr_pitch"] == "1500" and r["ovr_yaw"] == "1500"
         for r in pi_rows
     )
 
@@ -734,5 +750,351 @@ def test_e2e_shelf_flight_barcode_reader_to_report(tmp_path: Path) -> None:
     assert "цель достигнута" in md_text
     assert "## Телеметрия прохода" in md_text
     assert "Факт. высота, м" in md_text
-    assert "инвариант RPY=0: OK" in md_text
+    assert "полный перехват 4 осей (RPY): OK" in md_text
     assert fpv_csv.exists()
+
+
+# ---------------------------------------------------------------------------
+# 5. Две колонки подряд за один вылет в боевом режиме --go-ch 0 (без CH8)
+# ---------------------------------------------------------------------------
+def test_closed_loop_two_columns_sequential_go_ch_zero(tmp_path: Path) -> None:
+    import make_report
+
+    marker = tmp_path / "pause_marker"
+
+    def set_pause(fc_obj: AltHoldPhysicsFC, active: bool) -> None:
+        if active:
+            marker.write_text("1\n", encoding="utf-8")
+            os.utime(marker, (fc_obj.clock.t, fc_obj.clock.t))
+        elif marker.exists():
+            marker.unlink()
+
+    def move_pilot_to_alt(fc_obj: AltHoldPhysicsFC, z_new: float) -> None:
+        fc_obj.z = float(z_new)
+        fc_obj.vz = 0.0
+
+    # Старт на земле (z0=0.0 -> p0 у пола, alt в логе совпадает с z).
+    # Колонка 1: alt0 ≈ 0.8 м -> подъём на +1.8 м (~2.6 м) + пауза -> спуск -> CH6 вниз.
+    # Перелёт пилотом к колонке 2: alt ≈ 1.2 м -> CH6 вверх -> alt0 ≈ 1.2 м -> подъём (~3.0 м) + пауза -> спуск.
+    script = [
+        (0.5, move_pilot_to_alt, 0.8),
+        (1.0, "sw", 1900),
+        (3.5, set_pause, True),
+        (4.7, set_pause, False),
+        (18.0, "sw", 1000),
+        (19.0, move_pilot_to_alt, 1.2),
+        (20.0, "sw", 1900),
+        (23.0, set_pause, True),
+        (24.2, set_pause, False),
+        (37.5, "sw", 1000),
+    ]
+    fc_sim, fpv_csv, rows, out = _run_closed_loop(
+        tmp_path,
+        script,
+        z0=0.0,
+        baro_noise_m=0.02,
+        go_ch=0,
+        shelf_top=1.8,
+        shelf_ceiling_margin=0.5,
+        shelf_climb_us=60,
+        shelf_top_hold=0.8,
+        shelf_pause_file=str(marker),
+        shelf_pause_ttl=1.5,
+        shelf_pause_max=4.0,
+        run_sec=39.0,
+    )
+
+    assert fc_sim.override_expirations == 0, f"override протухал {fc_sim.override_expirations} раз"
+    assert "второго тумблера нет (--go-ch 0)" in out
+
+    pi_rows = [r for r in rows if r["kto"] == "pi"]
+    assert pi_rows
+    assert all(
+        r["ovr_roll"] == "1500" and r["ovr_pitch"] == "1500" and r["ovr_yaw"] == "1500"
+        for r in pi_rows
+    )
+
+    # 1) Проверяем разбор обоих эпизодов через fpv_report.py
+    rep_rows = fpv_report.read(str(fpv_csv))
+    eps = fpv_report.episodes(rep_rows)
+    assert len(eps) == 2, f"ожидалось 2 владения Pi (две колонки), получено {len(eps)}"
+    assert all(fpv_report.is_shelf_episode(ep) for ep in eps)
+
+    s1 = fpv_report.shelf_summary(eps[0])
+    s2 = fpv_report.shelf_summary(eps[1])
+    assert 0.65 <= s1["alt_start"] <= 0.95, f"колонка 1 alt_start={s1['alt_start']}"
+    assert s1["alt_max"] >= 2.40, f"колонка 1 alt_max={s1['alt_max']}"
+    assert s1["pause_count"] >= 1 and s1["completed"] and s1["rpy_violations"] == 0
+
+    assert 1.05 <= s2["alt_start"] <= 1.35, f"колонка 2 не сбросила alt0: alt_start={s2['alt_start']}"
+    assert s2["alt_max"] >= 2.80, f"колонка 2 alt_max={s2['alt_max']}"
+    assert s2["alt_max"] > s1["alt_max"] + 0.25, (
+        f"колонка 2 должна подниматься выше колонки 1: {s1['alt_max']:.2f} vs {s2['alt_max']:.2f}"
+    )
+    assert s2["pause_count"] >= 1 and s2["completed"] and s2["rpy_violations"] == 0
+
+    buf = io.StringIO()
+    old_stdout, sys.stdout = sys.stdout, buf
+    try:
+        fpv_report.report(
+            rep_rows,
+            argparse.Namespace(
+                sw_hi=1700, sw_lo=1600, t90=None, overshoot=None, ripple=None,
+                asym=None, alt=None, latency=None,
+            ),
+        )
+    finally:
+        sys.stdout = old_stdout
+    fpv_text = buf.getvalue()
+    assert "владений Pi: 2" in fpv_text
+    assert fpv_text.count("режим прохода: стеллаж (--do shelf)") == 2
+
+    # 2) Проверяем привязку обоих эпизодов в make_report.py --flight-log
+    expected_csv = tmp_path / "expected_2col.csv"
+    expected_csv.write_text(
+        "value,symbology,purpose,column,shelf,shelf_height_m,position,size\n"
+        "A01-01-01,QR,shelf,A01,1,1.5,1,qr_120mm\n"
+        "A01-02-01,QR,shelf,A01,2,2.0,1,qr_120mm\n",
+        encoding="utf-8",
+    )
+    t_ep1 = float(eps[0][len(eps[0]) // 4]["t_unix"])
+    t_ep2 = float(eps[1][len(eps[1]) // 4]["t_unix"])
+    scan_csv = tmp_path / "scan_20261209_140000.csv"
+    scan_csv.write_text(
+        "time_utc,t_unix,frame_idx,value,symbology,reads,frame,bbox_px,orientation_deg,valid\n"
+        f"2026-12-09T14:00:04.000Z,{t_ep1:.3f},10,A01-01-01,QR,2,f1.jpg,0;0;10;10,0,1\n"
+        f"2026-12-09T14:00:24.000Z,{t_ep2:.3f},90,A01-02-01,QR,2,f2.jpg,0;0;10;10,0,1\n",
+        encoding="utf-8",
+    )
+    rep = make_report.build_report([scan_csv], expected_csv, {"shelf"}, flight_log_path=fpv_csv)
+    assert rep.found == 2 and rep.expected == 2
+    assert "## Телеметрия прохода" in rep.markdown
+    assert "полный перехват 4 осей (RPY): OK" in rep.markdown
+    assert "Факт. высота, м" in rep.markdown
+    # Обе строки сверки получили реальную интерполированную высоту, а не «—»
+    tel = make_report.load_flight_log(fpv_csv)
+    alt1 = make_report.interpolate_alt(tel, t_ep1)
+    alt2 = make_report.interpolate_alt(tel, t_ep2)
+    assert alt1 is not None and alt2 is not None
+    assert f"| {alt1:.2f} |" in rep.markdown
+    assert f"| {alt2:.2f} |" in rep.markdown
+
+
+# ---------------------------------------------------------------------------
+# 6. Дребезг CH6, смена режима (CH7 -> STABILIZE/LAND) и дизарм по CH5 (--go-ch 0)
+# ---------------------------------------------------------------------------
+def test_closed_loop_ch6_bounce_mode_change_and_ch5_disarm(tmp_path: Path) -> None:
+    # 6a. Быстрый дребезг CH6 (вверх -> вниз -> вверх внутри release_burst) + гистерезис 1650
+    bounce_dir = tmp_path / "bounce"
+    bounce_dir.mkdir()
+    script_bounce = [
+        (1.0, "sw", 1900),
+        (1.25, "sw", 1000),  # мгновенный возврат
+        (1.45, "sw", 1900),  # повторный подхват прямо внутри release_burst=0.5 с
+        (3.0, "sw", 1650),   # внутри зоны гистерезиса [1600..1700] — владение сохраняется
+        (3.5, "sw", 1900),
+        (18.0, "sw", 1000),
+    ]
+    fc_b, log_b, _rows_b, out_b = _run_closed_loop(
+        bounce_dir,
+        script_bounce,
+        z0=0.5,
+        baro_noise_m=0.02,
+        go_ch=0,
+        shelf_top=1.8,
+        shelf_climb_us=60,
+        shelf_top_hold=0.8,
+        run_sec=20.0,
+    )
+    assert fc_b.override_expirations == 0
+    eps_b = fpv_report.episodes(fpv_report.read(str(log_b)))
+    assert len(eps_b) == 2, f"дребезг должен дать ровно 2 чистых эпизода, получено {len(eps_b)}:\n{out_b}"
+    assert fpv_report.shelf_summary(eps_b[1])["completed"]
+    assert fpv_report.shelf_summary(eps_b[1])["rpy_violations"] == 0
+    t_end_b = fc_b.t0 + 18.0
+    assert all(_is_release(f) for t, f in fc_b.mav.wire if t >= t_end_b + 0.05)
+
+    # 6b. Смена режима по CH7 (ALT_HOLD -> STABILIZE и ALT_HOLD -> LAND) посреди подъёма
+    for target_mode, mode_label in ((MODE_STABILIZE, "STABILIZE"), (MODE_LAND, "LAND")):
+        sub = tmp_path / f"mode_{mode_label.lower()}"
+        sub.mkdir()
+        script_mode = [
+            (1.0, "sw", 1900),
+            (3.0, "mode", target_mode),     # CH7 переключён посреди подъёма, CH6 остался вверх
+            (5.5, "mode", MODE_ALT_HOLD),   # режим вернули, но блокировка ещё активна
+            (6.0, "sw", 1000),              # осознанный щелчок CH6 вниз снимает блокировку
+            (6.5, "sw", 1900),              # повторный подхват работает штатно
+            (8.0, "sw", 1000),
+        ]
+        fc_m, _log_m, rows_m, out_m = _run_closed_loop(
+            sub,
+            script_mode,
+            z0=0.5,
+            baro_noise_m=0.02,
+            go_ch=0,
+            shelf_top=2.0,
+            shelf_climb_us=60,
+            run_sec=9.0,
+        )
+        assert "режим сменён" in out_m and mode_label in out_m, out_m
+        t_sw_mode = fc_m.t0 + 3.0
+        t_rearm_sw = fc_m.t0 + 6.5
+        # В окне [3.35 .. 6.45] (после HEARTBEAT смены режима и до CH6 вниз->вверх) — только нули!
+        stray = [
+            (t, f)
+            for t, f in fc_m.mav.wire
+            if t_sw_mode + 0.35 <= t < t_rearm_sw and not _is_release(f)
+        ]
+        assert not stray, f"после смены режима в {mode_label} ушли команды: {stray[:3]}"
+        # В логе зафиксирована блокировка (blok=1), а после CH6 вниз->вверх Pi снова взял управление
+        assert any(r["blok"] == "1" for r in rows_m)
+        after_re = [(t, f) for t, f in fc_m.mav.wire if t_rearm_sw <= t < fc_m.t0 + 8.0 and not _is_release(f)]
+        assert after_re, f"после снятия блокировки ({mode_label}) повторный вход не сработал"
+
+    # 6c. Дизарм по CH5 (armed=False) посреди прохода --do shelf при поднятом CH6
+    disarm_dir = tmp_path / "ch5_disarm"
+    disarm_dir.mkdir()
+
+    def disarm_ch5(fc_obj: AltHoldPhysicsFC, _val: object) -> None:
+        fc_obj.ch5 = 1000
+        fc_obj.armed = False
+
+    def rearm_ch5(fc_obj: AltHoldPhysicsFC, _val: object) -> None:
+        fc_obj.ch5 = 1900
+        fc_obj.armed = True
+
+    script_disarm = [
+        (1.0, "sw", 1900),
+        (3.0, disarm_ch5, None),  # пилот разоружил аппарат по CH5 во время подъёма
+        (4.5, rearm_ch5, None),   # повторный арм при всё ещё поднятом CH6 НЕ должен перехватывать!
+        (6.0, "sw", 1000),        # осознанный CH6 вниз снимает блокировку
+        (6.5, "sw", 1900),        # теперь CH6 вверх снова работает
+        (8.0, "sw", 1000),
+    ]
+    fc_d, _log_d, rows_d, out_d = _run_closed_loop(
+        disarm_dir,
+        script_disarm,
+        z0=0.5,
+        baro_noise_m=0.02,
+        go_ch=0,
+        shelf_top=2.0,
+        shelf_climb_us=60,
+        run_sec=9.0,
+    )
+    assert "разоружён" in out_d or "DISARM" in out_d, f"дизарм не зафиксирован в выводе:\n{out_d}"
+    t_dis = fc_d.t0 + 3.0
+    t_re = fc_d.t0 + 6.5
+    # Не позже 1 HEARTBEAT (0.30 с) после дизарма должны уйти нули (RELEASE)
+    rel_after_dis = [(t, f) for t, f in fc_d.mav.wire if t >= t_dis and _is_release(f)]
+    assert rel_after_dis and rel_after_dis[0][0] - t_dis <= 0.30, (
+        f"задержка RELEASE после дизарма: {rel_after_dis[:2]}"
+    )
+    # До осознанного CH6 вниз->вверх (включая период после rearm_ch5 на 4.5 с!) ни одной команды override
+    stray_dis = [
+        (t, f)
+        for t, f in fc_d.mav.wire
+        if t_dis + 0.30 <= t < t_re and not _is_release(f)
+    ]
+    assert not stray_dis, f"после дизарма по CH5 продолжилась подмена: {stray_dis[:3]}"
+    assert any(r["blok"] == "1" for r in rows_d)
+    after_unblock = [(t, f) for t, f in fc_d.mav.wire if t_re <= t < fc_d.t0 + 8.0 and not _is_release(f)]
+    assert after_unblock, "после CH6 вниз->вверх после дизарма повторный вход не сработал"
+
+
+# ---------------------------------------------------------------------------
+# 7. Отрицательный alt0 (дрейф барометра < 0) и потеря барометра на спуске (--go-ch 0)
+# ---------------------------------------------------------------------------
+def test_closed_loop_negative_alt0_and_baro_dropout_during_descent(tmp_path: Path) -> None:
+    # 7a. Дрейф барометра в минус (-0.8 м) до старта CH6 + пропадание SCALED_PRESSURE прямо на спуске
+    desc_dir = tmp_path / "neg_alt0_descent_drop"
+    desc_dir.mkdir()
+
+    # На t=0.0 z0=0.5, baro_offset_m=0.0 -> p0 зафиксирован на 0.5 м.
+    # На t=0.5 барометр «уплывает» на -0.8 м -> alt в fpv_handoff становится -0.80 м.
+    # На t=1.0 CH6 вверх (--go-ch 0): alt0 ≈ -0.80 м, target_top ≈ +1.20 м (z ≈ 2.50 м).
+    # Подъём ~2.0 м при climb_us=60 (~0.37 м/с) занимает ~5.5 с + top_hold 0.8 с -> спуск ~7.5..14.0 с.
+    # Провал барометра 9.5..12.0 с гарантированно попадает прямо в середину фазы спуска!
+    script_neg = [
+        (0.5, "baro_offset_m", -0.8),
+        (1.0, "sw", 1900),
+        (24.0, "sw", 1000),
+    ]
+    fc_n, _log_n, rows_n, out_n = _run_closed_loop(
+        desc_dir,
+        script_neg,
+        z0=0.5,
+        baro_noise_m=0.015,
+        baro_dropouts=((9.5, 12.0),),
+        go_ch=0,
+        shelf_top=2.0,
+        shelf_ceiling_margin=0.5,
+        shelf_climb_us=60,
+        shelf_top_hold=0.8,
+        tel_timeout=1.0,
+        run_sec=26.0,
+    )
+
+    assert fc_n.override_expirations == 0
+    assert "жёсткий потолок" not in out_n
+
+    pi_rows = [r for r in rows_n if r["kto"] == "pi"]
+    assert pi_rows
+    first_alt = float(pi_rows[0]["alt"])
+    assert first_alt < -0.5, f"ожидался отрицательный alt0, получено {first_alt:.2f} м"
+
+    seq: list[str] = []
+    for r in pi_rows:
+        ph = r["faza"]
+        if ph.startswith("стеллаж:") and (not seq or seq[-1] != ph):
+            seq.append(ph)
+    assert seq == [
+        "стеллаж: подъём",
+        "стеллаж: верх",
+        "стеллаж: спуск",
+        "стеллаж: нет барометра (вис)",
+        "стеллаж: спуск",
+        "стеллаж: завершён (вис)",
+    ], f"неверная последовательность фаз при потере барометра на спуске: {seq}"
+
+    no_baro_rows = [r for r in pi_rows if r["faza"] == "стеллаж: нет барометра (вис)"]
+    assert no_baro_rows and all(r["ovr_thr"] == "1499" for r in no_baro_rows)
+
+    # Относительная вершина alt0 + 2.0 ≈ +1.20 м (физически z ≈ 2.50 м), возврат к alt0 ≈ -0.80 м (z ≈ 0.5 м)
+    logged_alts = [float(r["alt"]) for r in pi_rows if r["alt"]]
+    assert 1.00 <= max(logged_alts) <= 1.45, f"пик относительного alt={max(logged_alts):.2f} м"
+    assert abs(float(pi_rows[-1]["alt"]) - first_alt) <= 0.25
+    assert abs(fc_n.z - 0.5) <= 0.25
+
+    # 7b. Жёсткий потолок при отрицательном alt0 ≈ -0.80 м срабатывает на alt0 + 2.0 + 0.5 ≈ +1.70 м
+    ceil_dir = tmp_path / "neg_alt0_ceiling"
+    ceil_dir.mkdir()
+
+    def updraft(t_rel: float) -> float:
+        return 2.0 if 4.0 <= t_rel <= 5.5 else 0.0
+
+    script_ceil = [
+        (0.5, "baro_offset_m", -0.8),
+        (1.0, "sw", 1900),
+        (20.0, "sw", 1000),
+    ]
+    fc_c, _log_c, rows_c, out_c = _run_closed_loop(
+        ceil_dir,
+        script_ceil,
+        z0=0.5,
+        baro_noise_m=0.015,
+        gust_fn=updraft,
+        go_ch=0,
+        shelf_top=2.0,
+        shelf_ceiling_margin=0.5,
+        shelf_climb_us=60,
+        run_sec=22.0,
+    )
+    assert "жёсткий потолок" in out_c, f"потолок не сработал при отрицательном alt0:\n{out_c}"
+    # Потолок сработал около +1.70 м, а НЕ на абсолютных +2.50 м
+    ceil_rows = [r for r in rows_c if r["faza"] == "стеллаж: потолок -> спуск"]
+    assert ceil_rows and 1.55 <= float(ceil_rows[0]["alt"]) <= 2.05, (
+        f"потолок сработал на неверной высоте: {ceil_rows[:2]}"
+    )
+    assert abs(fc_c.z - 0.5) <= 0.25
+    assert fc_c.override_expirations == 0
+

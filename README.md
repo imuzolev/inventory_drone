@@ -1,6 +1,6 @@
 # inventory_drone
 
-Автономный и полуавтоматический дрон для инвентаризации складских стеллажей на реальном железе (**Orange Pi 5B + SoloGood F405 / ArduCopter V4.8.0-dev + ELRS + DECXIN / DV20**).
+Автономный дрон для инвентаризации складских стеллажей на реальном железе (**Orange Pi 5B + SoloGood F405 / ArduCopter V4.8.0-dev + ELRS + DECXIN / DV20**).
 
 > **Стандарт документации (Gemini):** начинать работу с [`AGENTS.md`](AGENTS.md) → [`PROJECT_SUMMARY.md`](PROJECT_SUMMARY.md) → [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) → [`CURRENT_STATE.md`](CURRENT_STATE.md) → [`TASKS.md`](TASKS.md) → [`ERROR_LOG.md`](ERROR_LOG.md).
 
@@ -12,25 +12,25 @@
 
 | Каталог | Назначение |
 |---|---|
-| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Управление ArduCopter по MAVLink: `fpv_handoff.py` (передача Пульт ↔ OP5B + режим **`--do shelf`** только по газу `ch3`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard`), `fpv_report.py` и стендовые утилиты |
+| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Управление ArduCopter по MAVLink: `fpv_handoff.py` (передача Пульт ↔ OP5B + автономный режим **`--do shelf`** с полным 4-канальным перехватом в `ALT_HOLD`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard`), `fpv_report.py` и стендовые утилиты |
 | [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param`, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) |
 | [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) |
 | [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `install_flight.sh`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные конфиги OP5B |
 | [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — инструкция пилоту по пульту, порядку включения и `--do shelf` |
 | [`real/onboard/`](real/onboard/) | Читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`, `PauseMarker` для `--do shelf`), профили для DV20 (основная для 1.5 м) и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой (`deploy.yaml` → `192.168.0.59`, `install_onboard.sh`) |
-| [`real/print/`](real/print/) | Генератор эталонных PDF-листов QR/Code128 (`make_sheets.py`, `expected_codes.csv`) |
-| [`real/report/`](real/report/) | Конвертер CSV-логов в Markdown-отчёт (`make_report.py` с `--flight-log` и `--cam-lag-s`) |
+| [`real/print/`](real/print/) | Генератор эталонных PDF-листов QR/Code128 (`make_sheets.py`, `check_sheets.py`, `expected_codes.csv`) |
+| [`real/report/`](real/report/) | Конвертер CSV-логов в Markdown-отчёт (`make_report.py` с многопроходной сводкой Э2/Э4, `--flight-log` и `--cam-lag-s`) |
 
 ---
 
 ## Проверка на ПК (Windows PowerShell 5.1)
 
 ```powershell
-# Полный прогон unit/E2E/аудит-тестов (работает без pymavlink и pyserial; 173 passed, 2 skipped)
-py -3 -m pytest real\flight\tests real\onboard\tests real\report -q
+# Полный прогон unit/E2E/аудит/print-тестов (работает без pymavlink и pyserial; 186 passed, 2 skipped)
+py -3 -m pytest real\flight\tests real\onboard\tests real\report real\print\tests -q
 
-# Линтер читалки, отчётов и аудита конфигов (0 ошибок)
-ruff check real\onboard real\report real\flight\tests\test_config_consistency.py
+# Линтер читалки, отчётов, печати и полётных тестов (0 ошибок)
+ruff check real\onboard real\report real\print real\flight\tests\test_config_consistency.py real\flight\tests\test_shelf_closed_loop.py
 
 # Dry-run проверки деплоя полётной части (при наличии bash)
 bash real/flight/deploy/install_flight.sh --dry-run --preset shelf

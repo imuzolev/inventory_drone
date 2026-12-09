@@ -32,6 +32,7 @@ EXPECTED_REQUIRED = (
 )
 FLIGHT_REQUIRED = ("t_unix", "alt")
 SUCCESS_SHARE = 0.80  # критерий успеха прохода, real/BARCODE_FIELD.md: «≥80% за один проход»
+CONSECUTIVE_PASSES = 3  # критерий серии Э2/Э4: «3 прохода подряд ≥ 80%»
 # Порог расхождения фактической высоты чтения с высотой полки (при шаге полок 0.5 м).
 TIER_MISMATCH_M = 0.35
 # Максимальный зазор между точками полётного лога для интерполяции высоты, с.
@@ -124,7 +125,7 @@ def load_flight_log(path: Path) -> FlightTelemetry:
             pi_rows += 1
             if (r.get("faza") or "").startswith("стеллаж:"):
                 shelf_rows += 1
-                if any(_parse_float(r.get(c)) != 0.0 for c in ("ovr_roll", "ovr_pitch", "ovr_yaw")):
+                if any((_parse_float(r.get(c)) or 0.0) <= 0.0 for c in ("ovr_roll", "ovr_pitch", "ovr_yaw")):
                     shelf_rpy_violations += 1
     samples.sort(key=lambda pair: pair[0])
     times = tuple(t for t, _ in samples)
@@ -263,6 +264,19 @@ def _share(found: int, expected: int) -> str:
 
 
 @dataclass(frozen=True)
+class PassResult:
+    file: str
+    rows: int
+    expected: int
+    found: int
+    passed: bool
+
+    @property
+    def share(self) -> float:
+        return 0.0 if self.expected == 0 else self.found / self.expected
+
+
+@dataclass(frozen=True)
 class Report:
     markdown: str
     expected: int
@@ -271,6 +285,22 @@ class Report:
     missing: list[Key]
     foreign: list[Key]
     rows: int
+    passes: tuple[PassResult, ...] = ()
+    max_consecutive_passes: int = 0
+    series_passed: bool = False
+
+
+def _max_consecutive(passes: list[PassResult]) -> int:
+    streak = 0
+    best = 0
+    for p in passes:
+        if p.passed:
+            streak += 1
+            if streak > best:
+                best = streak
+        else:
+            streak = 0
+    return best
 
 
 def build_report(
@@ -281,7 +311,11 @@ def build_report(
     flight_log_path: Path | None = None,
     cam_lag_s: float | None = None,
 ) -> Report:
-    rows = load_scans(scan_paths)
+    per_file = [
+        (p, [ScanRow(p.name, rec) for rec in _read_csv(p, SCAN_REQUIRED)])
+        for p in scan_paths
+    ]
+    rows = [r for _, file_rows in per_file for r in file_rows]
     expected = load_expected(expected_path, purposes)
     telemetry = load_flight_log(flight_log_path) if flight_log_path is not None else None
     extra_lag_s, lag_note = (
@@ -289,11 +323,29 @@ def build_report(
     )
     seen = summarize(rows)
     exp_keys = [(r["value"], r["symbology"]) for r in expected]
+    exp_key_set = set(exp_keys)
     found_keys = {k for k in exp_keys if k in seen}
     missing = [k for k in exp_keys if k not in seen]
-    foreign = sorted(set(seen) - set(exp_keys))
+    foreign = sorted(set(seen) - exp_key_set)
     share = len(found_keys) / len(exp_keys)
     verdict = "цель достигнута" if share >= SUCCESS_SHARE else "ниже цели"
+
+    pass_results: list[PassResult] = []
+    for p, file_rows in per_file:
+        p_seen = summarize(file_rows)
+        p_found = sum(1 for k in exp_keys if k in p_seen)
+        p_share = p_found / len(exp_keys)
+        pass_results.append(
+            PassResult(
+                file=p.name,
+                rows=len(file_rows),
+                expected=len(exp_keys),
+                found=p_found,
+                passed=p_share >= SUCCESS_SHARE,
+            )
+        )
+    max_streak = _max_consecutive(pass_results)
+    series_passed = max_streak >= CONSECUTIVE_PASSES
 
     syms = sorted({k[1] for k in exp_keys})
     by_sym = {
@@ -348,9 +400,41 @@ def build_report(
             inv_str = (
                 "OK"
                 if telemetry.shelf_rpy_violations == 0
-                else f"🔴 нарушений roll/pitch/yaw != 0: {telemetry.shelf_rpy_violations}"
+                else f"🔴 проброс стиков пилота (0) в {telemetry.shelf_rpy_violations} строках"
             )
-            md.append(f"- Режим `--do shelf`: строк {telemetry.shelf_rows}, инвариант RPY=0: {inv_str}")
+            md.append(
+                f"- Режим `--do shelf`: строк {telemetry.shelf_rows}, "
+                f"полный перехват 4 осей (RPY): {inv_str}"
+            )
+    if len(pass_results) > 1:
+        passed_total = sum(1 for pr in pass_results if pr.passed)
+        series_verdict = "ДА" if series_passed else "НЕТ"
+        pass_rows = [
+            [
+                idx,
+                pr.file,
+                pr.rows,
+                pr.expected,
+                pr.found,
+                _share(pr.found, pr.expected),
+                "да" if pr.passed else "**нет**",
+            ]
+            for idx, pr in enumerate(pass_results, start=1)
+        ]
+        md += [
+            "",
+            "## По проходам",
+            "",
+            _table(
+                ["#", "Файл", "Строк", "Ожидалось", "Найдено", "Доля", f"≥{SUCCESS_SHARE:.0%}"],
+                pass_rows,
+                right={0, 2, 3, 4, 5},
+            ),
+            "",
+            f"**{CONSECUTIVE_PASSES} прохода подряд ≥ {SUCCESS_SHARE:.0%}: {series_verdict}** "
+            f"(успешных проходов: {passed_total} из {len(pass_results)}, "
+            f"макс. серия подряд: {max_streak}).",
+        ]
     md += [
         "",
         "## По типу",
@@ -447,6 +531,9 @@ def build_report(
         missing=missing,
         foreign=foreign,
         rows=len(rows),
+        passes=tuple(pass_results),
+        max_consecutive_passes=max_streak,
+        series_passed=series_passed,
     )
 
 
@@ -521,6 +608,12 @@ def main(argv: list[str] | None = None) -> int:
         print("Чужие коды: " + ", ".join(f"{v} {s}" for v, s in rep.foreign))
     verdict = "цель достигнута" if share >= SUCCESS_SHARE else "ниже цели"
     print(f"Критерий ≥{SUCCESS_SHARE:.0%}: {verdict}.")
+    if len(rep.passes) > 1:
+        series_verdict = "ДА" if rep.series_passed else "НЕТ"
+        print(
+            f"{CONSECUTIVE_PASSES} прохода подряд ≥ {SUCCESS_SHARE:.0%}: {series_verdict} "
+            f"(макс. серия: {rep.max_consecutive_passes} из {len(rep.passes)})."
+        )
     return 0
 
 

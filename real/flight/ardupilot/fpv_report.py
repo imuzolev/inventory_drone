@@ -170,7 +170,10 @@ def shelf_summary(ep):
 
     rpy_violations = 0
     for r in ep:
-        if any(r.get(col) != 0.0 for col in ("ovr_roll", "ovr_pitch", "ovr_yaw")):
+        if any(
+            not (isinstance(r.get(col), float) and r[col] > 0)
+            for col in ("ovr_roll", "ovr_pitch", "ovr_yaw")
+        ):
             rpy_violations += 1
 
     return dict(
@@ -295,12 +298,12 @@ def report(rows, a):
                 )
             if sh["rpy_violations"] == 0:
                 print(
-                    "  инвариант roll/pitch/yaw == 0: OK (%d/%d строк Pi)"
+                    "  полный перехват RPY (стики пилота отключены): OK (%d/%d строк Pi)"
                     % (sh["rows"], sh["rows"])
                 )
             else:
                 print(
-                    "  🔴 НАРУШЕН инвариант ovr_roll == 0, ovr_pitch == 0, ovr_yaw == 0: "
+                    "  🔴 НАРУШЕН полный перехват RPY (проброс 0 на стики пилота): "
                     "%d из %d строк Pi" % (sh["rpy_violations"], sh["rows"])
                 )
         elif axis is None:

@@ -72,10 +72,21 @@
 
 ---
 
+## ERR-S-004 — Дизарм по `CH5` (`armed: True → False`) не снимал подмену Pi при поднятом `CH6` (ИСПРАВЛЕНО)
+
+- **Дата:** `09.12.2026` (выявлено при пограничном моделировании `--do shelf` с `--go-ch 0`)
+- **Статус:** ✅ Исправлено и покрыто тестами
+- **Симптом:** Если во время активного владения Pi (`CH6` вверх) пилот разоружал аппарат по `CH5` (`armed: True → False`), `Supervisor.step()` не снимал `RC_CHANNELS_OVERRIDE` (прежняя проверка E-Stop срабатывала только пока `st.get("armed") == True`).
+- **Решение (встроено в [`real/flight/ardupilot/fpv_handoff.py`](real/flight/ardupilot/fpv_handoff.py)):**
+  - В `Supervisor` добавлено отслеживание `armed_at_take`: при переходе `armed: True → False` во время владения Pi немедленно выполняется `RELEASE`, сброс `ShelfController` и блокировка (`blocked=True`) до осознанного цикла `CH6` вниз → вверх (стендовый режим с изначально `armed=False` не нарушен).
+  - Защищено сквозным тестом `test_closed_loop_ch6_bounce_mode_change_and_ch5_disarm` в [`real/flight/tests/test_shelf_closed_loop.py`](real/flight/tests/test_shelf_closed_loop.py).
+
+---
+
 ## ERR-P-001 — Кодировка Windows PowerShell (`cp1251`) и пути с кириллицей в OpenCV
 
 - **Дата:** `07.09.2026` / актуализировано `09.12.2026`
-- **Симптом:** Скрипты падают на `UnicodeEncodeError` при выводе эмодзи в консоль Windows; `cv2.imread`/`cv2.imwrite` молча не работают с путями, содержащими кириллицу (`C:\Users\Иван\...`).
+- **Симптом:** Скрипты падают на `UnicodeEncodeError` при выводе символов (например `→` или эмодзи) в консоль Windows (`cp1251`); `cv2.imread`/`cv2.imwrite` молча не работают с путями, содержащими кириллицу (`C:\Users\Иван\...`).
 - **Решение:**
-  - В консольных утилитах вызывать `sys.stdout.reconfigure(errors="replace")` и делать lazy-import `pymavlink`/`pyserial` (проверено для всех 6 CLI-утилит под `PYTHONIOENCODING=cp1251` в [`real/flight/tests/test_config_consistency.py`](real/flight/tests/test_config_consistency.py)).
+  - В консольных утилитах вызывать `sys.stdout.reconfigure(errors="replace")` и делать lazy-import `pymavlink`/`pyserial` (проверено под `PYTHONIOENCODING=cp1251` для всех 6 CLI-утилит `real/flight/` в [`real/flight/tests/test_config_consistency.py`](real/flight/tests/test_config_consistency.py) и для [`real/print/make_sheets.py`](real/print/make_sheets.py) / [`real/print/check_sheets.py`](real/print/check_sheets.py) в [`real/print/tests/test_print_sheets.py`](real/print/tests/test_print_sheets.py)).
   - Для OpenCV использовать `cv2.imencode` / `cv2.imdecode` через `numpy.fromfile` / `tofile`.
