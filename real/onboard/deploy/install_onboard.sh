@@ -83,6 +83,8 @@ mv "$ROOT/onboard.new" "$ROOT/onboard"
 "$ROOT/.venv/bin/python" -c 'import cv2, zxingcpp' || die "venv после переноса не импортирует cv2/zxingcpp"
 mkdir -p "$LOG_DIR"
 rm -rf "$smoke_logs"
+# На Orange Pi 5B корень смонтирован с commit=600 (урок ERR-S-001): сбрасываем буферы на eMMC.
+sync
 
 say "готово: $ROOT/onboard, venv $ROOT/.venv, журналы $LOG_DIR"
 say "sling-handoff: $(systemctl is-active sling-handoff 2>/dev/null || true) — не трогали"

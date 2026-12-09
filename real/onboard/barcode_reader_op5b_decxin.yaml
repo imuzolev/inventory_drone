@@ -1,0 +1,53 @@
+# Профиль читалки штрихкодов для Orange Pi 5B + USB 3.0 камеры DECXIN (09.12.2026).
+# Загружается через reader_config.py (строгая проверка схемы без лишних/пропущенных ключей).
+# Запуск: python barcode_reader.py --config barcode_reader_op5b_decxin.yaml
+
+camera:
+  # Стабильный путь udev для DECXIN USB 3.0 (idVendor=0bda, idProduct=5883) на Orange Pi 5B.
+  device: /dev/v4l/by-id/usb-Generic_USB_Camera_20000001-video-index0
+  # ВНИМАНИЕ (аудит оптики 09.12.2026, test_optics_audit.py):
+  #   - 640x480 @ HFOV 85° даёт 0.23 px/мм на 1.5 м → QR 120 мм и Code128 1.5 мм НЕ читаются на 1.5 м
+  #     (QR читается только с ≤ 1.0 м).
+  #   - 1280x720 @ HFOV 85° читает QR 120/150 мм на 1.0–2.0 м, но Code128 1.5 мм всё ещё не читает.
+  #   - Перед вылетом проверить `v4l2-ctl -d <dev> --list-formats-ext`: если DECXIN отдаёт 1280x720 MJPG,
+  #     поднять width/height до 1280/720 (QR-only); для стеллажа QR + Code128 с 1.5 м выбрать DV20 1080p!
+  width: 640
+  height: 480
+  fourcc: MJPG                 # подтверждённые режимы DECXIN MJPG 640x480: 60/120/200/400 fps
+  fps: 60                      # 60 fps вместо 400 (профилактика USB 3.0 disconnect ERR-H-011)
+  reopen_pause_s: 1.0          # пауза перед переоткрытием при просадке USB
+  stall_fail_s: 30.0           # выход с кодом 1, если нет кадров (камера занята или пропала)
+  require_format: true
+  v4l2_ctl_timeout_s: 5.0
+  close_timeout_s: 5.0
+  v4l2_controls: {}
+
+rotate:
+  # DECXIN на Orange Pi 5B стоит ровно по горизонту (без переворота).
+  deg: 0
+
+decode:
+  formats: [QR, Code128]
+  # Свои коды — 6 цифр CCPPNN. Чужое пишется в CSV с valid=0.
+  value_pattern: '^\d{6}$'
+
+log:
+  dir: /home/orangepi/barcode_logs   # вне /var/log (там zram); после записи делать sync && sudo sync
+  repeat_row_interval_s: 2.0
+  evidence_jpeg_quality: 85
+  evidence_queue: 16
+  close_timeout_s: 10.0
+
+perf:
+  interval_s: 1.0
+
+timing:
+  # Измеренная задержка тракта DECXIN на Orange Pi 5B (fpv_0060/0080/0083).
+  cam_lag_s: 0.10
+
+pause_marker:
+  # Атомарный маркер паузы для fpv_handoff.py --do shelf (Э4).
+  # При появлении неподтверждённого кода (reads < confirm_reads) обновляет mtime < shelf_pause_ttl.
+  enabled: true
+  path: /dev/shm/inventory-barcode-pause
+  confirm_reads: 2

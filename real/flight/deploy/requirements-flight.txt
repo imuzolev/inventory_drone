@@ -1,0 +1,3 @@
+# Зависимости контура управления реальным дроном (real/flight/ardupilot)
+pymavlink>=2.4.41
+pyserial>=3.5

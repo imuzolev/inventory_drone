@@ -49,3 +49,9 @@ timing:
   # Скрытая задержка кадра DV20 относительно момента прихода (ERR-P-002). t_unix в CSV —
   # момент съёмки = приход кадра − cam_lag_s; по нему в Э2 подтягивается высота из fpv_*.csv.
   cam_lag_s: 0.32
+
+pause_marker:
+  # В базовом профиле выключено (включается для Э4 --do shelf или ключом --pause-marker).
+  enabled: false
+  path: /dev/shm/inventory-barcode-pause
+  confirm_reads: 2

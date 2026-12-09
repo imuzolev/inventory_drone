@@ -1,9 +1,10 @@
-# Читалка штрихкодов (Э0.3). Лежит в репо как образец; на борту НЕ включать (enable) —
-# запуск вручную на время замеров. Камера /dev/video1 монопольная: одновременно со
-# sling-handoff работать не может (real/HARDWARE.md §5), отсюда Conflicts=.
-# Останавливать sling-handoff — только при обесточенном полётнике / снятых винтах.
+# Читалка штрихкодов (Э0.3 / Э4). Лежит в репо как образец; на борту НЕ включать (enable) —
+# запуск вручную на время замеров или инвентаризационного прохода.
+# Держит ТОЛЬКО USB-камеру и не трогает /dev/ttyS0: может работать одновременно с
+# inventory-handoff.service (--do shelf, Э4), обмениваясь маркером паузы в /dev/shm.
+# Конфликтует только со sling-handoff.service (та занимает и камеру, и UART).
 [Unit]
-Description=inventory_drone barcode reader (E0.3)
+Description=inventory_drone barcode reader (E0.3/E4)
 Conflicts=sling-handoff.service
 After=local-fs.target
 

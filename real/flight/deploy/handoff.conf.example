@@ -1,0 +1,26 @@
+# Пресеты полётных и стендовых упражнений для inventory-handoff.service.
+# Скопировать на Orange Pi 5B как ~/inventory_drone/handoff.conf и перезапустить службу:
+#
+#   sudo systemctl restart inventory-handoff && systemctl is-active inventory-handoff
+#
+# Переменная HANDOFF_ARGS дописывается в конец команды ExecStart, поэтому любой
+# ключ переопределяет значение по умолчанию из юнита без правки .service.
+# Если файла нет, используется безопасное лётное умолчание: --do level.
+
+# --- 1. Нулевой тест (Э1): передача и ровный вис в ALT_HOLD ----------------
+# HANDOFF_ARGS="--do level"
+
+# --- 2. Проверка вертикального отклика (Э2): газовая ступенька в ALT_HOLD --
+# HANDOFF_ARGS="--do climb --deflect-thr 60 --hold 3"
+
+# --- 3. Проход вдоль стеллажа (Э3-Э4): только ALT_HOLD, только газ ch3 -----
+# Pi подменяет ТОЛЬКО газ (roll=0, pitch=0, yaw=0 остаются у пилота).
+# Подъём от alt0 до alt0 + 2.5 м, жёсткий потолок alt0 + 3.0 м,
+# пауза по маркеру читалки /dev/shm/inventory-barcode-pause (не дольше 5 с).
+# HANDOFF_ARGS="--do shelf --shelf-top 2.5 --shelf-ceiling-margin 0.5 --shelf-climb-us 80 --shelf-pause-max 5.0"
+
+# --- 4. ⚠️ СТЕНД, ВИНТЫ СНЯТЫ! Круговой обход моторов в STABILIZE ----------
+# НИКОГДА не оставлять эту строку активной перед вылетом!
+# HANDOFF_ARGS="--do motors --go-ch 0 --take-mode any --hold 3 --deflect 80 --max-sec 0"
+
+HANDOFF_ARGS="--do level"

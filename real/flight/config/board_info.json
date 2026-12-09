@@ -1,0 +1,24 @@
+{
+  "board_id": 1226,
+  "board_version_raw": 80347136,
+  "flight_sw_version": "4.8.0 (type=0)",
+  "git_hash": "e21b732a",
+  "vendor_id": 4617,
+  "product_id": 22337,
+  "banner": [
+    "ArduCopter V4.8.0-dev (e21b732a)",
+    "ChibiOS: 9aebaf4a",
+    "FlyFishRCF405 00290020 34344717 35363438",
+    "RCOut: DS300:1-5 PWM:6-8 NeoP:9",
+    "IMU0: normal sampling 1.0kHz/1.0kHz",
+    "Frame: QUAD/BF_X"
+  ],
+  "port": "/dev/ttyS0",
+  "armed": false,
+  "volts": 25.785,
+  "autopilot": 3,
+  "mav_type": 2,
+  "custom_mode": 0,
+  "param_count": 1097,
+  "param_total_reported": 1097
+}

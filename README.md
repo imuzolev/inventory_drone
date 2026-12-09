@@ -1,153 +1,55 @@
 # inventory_drone
 
-> С 12.10.2026 разработка идёт на реальном аппарате, без симуляции: см. `ACTIVE_TASK.md` и
-> `real/BARCODE_FIELD.md`. Ниже — описание прежнего симуляционного стека (архив).
+Автономный и полуавтоматический дрон для инвентаризации складских стеллажей на реальном железе (**Orange Pi 5B + SoloGood F405 / ArduCopter V4.8.0-dev + ELRS + DECXIN / DV20**).
 
-## Описание
-
-**inventory_drone** (прежнее название — Drone New Method) — проект автономного дрона для инвентаризации складов. Дрон летит по проходам между стеллажами, считывает штрихкоды с полок и возвращается на точку старта. Система предназначена для автоматизации учёта товаров без участия человека в зоне хранения.
-
-**Проблема:** ручная инвентаризация занимает много времени и подвержена ошибкам. Дрон может пролететь десятки проходов за смену, собирая данные о каждой ячейке.
-
-**Подход:** три независимых контура — выживание (полёт), осмотр (считывание кодов), локализация (знание позиции). Каждый контур настраивается отдельно, что упрощает отладку и повышает надёжность.
+> **Стандарт документации (Gemini):** начинать работу с [`AGENTS.md`](AGENTS.md) → [`PROJECT_SUMMARY.md`](PROJECT_SUMMARY.md) → [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) → [`CURRENT_STATE.md`](CURRENT_STATE.md) → [`TASKS.md`](TASKS.md) → [`ERROR_LOG.md`](ERROR_LOG.md).
 
 ---
 
-## Цель проекта
+## Активная архитектура (реальный борт, `09.12.2026`)
 
-| Фаза | Цель | Критерий успеха |
-|------|------|-----------------|
-| **Phase 0 (MVP)** | Первый полный цикл в симуляции | Пролететь один проход 18 м, считать ≥80% штрихкодов (≥38 из 48), вернуться на старт |
-| Phase 1+ | Hardware-in-the-Loop | Реальный дрон в тестовом складе |
+С `12.10.2026` разработка переведена на реальное железо без симуляции; с `09.12.2026` интегрирована самодостаточная полётная база реального дрона (`real/flight/`):
 
-**Текущий статус:** Phase 0 MVP — тюнинг Rack Follower (следование вдоль стеллажа по LiDAR), интеграция со считыванием штрихкодов. Базовая инфраструктура готова, симуляция стабильна.
-
----
-
-## Технологический стек
-
-| Компонент | Технология |
-|-----------|------------|
-| Симулятор | Gazebo Harmonic |
-| Автопилот | PX4 SITL (software-in-the-loop) |
-| Middleware | ROS 2 Humble |
-| DDS | CycloneDDS |
-| SLAM | FAST-LIO2 |
-| Сценарий | Склад warehouse_phase0: проход 18×2.8 м, 2 стеллажа, 48 штрихкодов |
+| Каталог | Назначение |
+|---|---|
+| [`real/flight/ardupilot/`](real/flight/ardupilot/) | Управление ArduCopter по MAVLink: `fpv_handoff.py` (передача Пульт ↔ OP5B + режим **`--do shelf`** только по газу `ch3`), `fc.py`, `fc_ardupilot.py`, `fpv_params.py` (замок `motor_guard`), `fpv_report.py` и стендовые утилиты |
+| [`real/flight/config/`](real/flight/config/) | Проверенные параметры FC (`copter-forward.param`, `copter-gold.param`, `board_info.json`) и модель пульта EdgeTX (`edgetx/sling.yml`) |
+| [`real/flight/firmware/copter/`](real/flight/firmware/copter/) | Эталонная прошивка `arducopter.apj` (`FlyFishRCF405`, `board_id=1226`, ArduCopter V4.8.0-dev) |
+| [`real/flight/deploy/`](real/flight/deploy/) | `inventory-handoff.service`, `handoff.conf.example`, `hold_cpu_governor.sh`, `requirements-flight.txt`, справочные конфиги OP5B |
+| [`real/flight/docs/`](real/flight/docs/) | [`OPERATOR_HANDOFF_GUIDE.md`](real/flight/docs/OPERATOR_HANDOFF_GUIDE.md) — инструкция пилоту по пульту, порядку включения и `--do shelf` |
+| [`real/onboard/`](real/onboard/) | Читалка штрихкодов (`barcode_reader.py`, `zxing-cpp`), профили для DV20 и OP5B+DECXIN (`barcode_reader_op5b_decxin.yaml`), `barcode-reader.service`, офлайн-деплой |
+| [`real/print/`](real/print/) | Генератор эталонных PDF-листов QR/Code128 (`make_sheets.py`, `expected_codes.csv`) |
+| [`real/report/`](real/report/) | Конвертер CSV-логов в Markdown-отчёт (`make_report.py`) |
 
 ---
 
-## Быстрый старт
+## Проверка на ПК (Windows PowerShell 5.1)
 
-### Окружение
+```powershell
+# Компиляция полётных скриптов
+py -3 -m py_compile real\flight\ardupilot\fc.py real\flight\ardupilot\fc_ardupilot.py real\flight\ardupilot\fpv_handoff.py real\flight\ardupilot\fpv_params.py real\flight\ardupilot\fpv_report.py
 
-- **ОС:** Windows 11
-- **Среда:** WSL2 Ubuntu 22.04
-- **Стек:** ROS 2 Humble, Gazebo Harmonic, PX4 SITL
-
-### Запуск симуляции
-
-```bash
-# В WSL: перейти в корень проекта
-cd /mnt/c/CORTEXIS/inventory_drone
-
-# Терминал 1: симуляция (PX4 + Gazebo + DDS + ros_gz_bridge)
-bash scripts/launch_sim.sh
-
-# Терминал 2: управление дроном (Loop 2 — Rack Follower)
-source /opt/ros/humble/setup.bash
-source install/setup.bash
-export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
-ros2 launch drone_bringup loop2.launch.py
-
-# Взлёт и полёт вдоль стеллажа — через отдельный скрипт:
-python3 scripts/offboard_takeoff_via_twist_mux.py
-```
-
-### Перед первым запуском
-
-1. Установить зависимости (см. [CONTEXT.md](CONTEXT.md) — раздел «Установка окружения»)
-2. Собрать workspace: `colcon build --symlink-install`
-3. Клонировать PX4-Autopilot и настроить airframe `gz_x500_warehouse`
-
----
-
-## Цель Phase 0
-
-- Пролететь один проход 18 м между стеллажами
-- Считать **≥80% штрихкодов** (≥38 из 48)
-- Вернуться на старт без падения
-
----
-
-## Архитектура — три контура
-
-Система разбита на три независимых контура. Каждый настраивается и тестируется по отдельности:
-
-| Контур | Назначение | Компоненты |
-|--------|------------|------------|
-| **1. Survival** | Дрон не падает | PX4, Optical Flow, TOF |
-| **2. Inspection** | Считывание штрихкодов | LiDAR Rack Follower, Scan Policy FSM |
-| **3. Relocalization** | Оценка позиции | FAST-LIO2, ограничения по штрихкодам |
-
----
-
-## Структура проекта
-
-```
-├── src/
-│   ├── control/           # px4_bridge, rack_follower
-│   ├── perception/       # lidar_preprocessor, barcode_scanner
-│   ├── slam/             # fast_lio2_wrapper
-│   ├── navigation/       # mission_manager, nav2_config
-│   └── telemetry/       # kpi_recorder
-├── simulation/
-│   ├── worlds/           # warehouse_phase0.sdf
-│   └── models/           # x500_warehouse, штрихкоды
-├── config/               # drone_params.yaml, slam_params.yaml
-├── scripts/              # launch_sim.sh, анализ KPI
-├── tasks.md              # План задач Phase 0
-├── CONTEXT.md            # Полный контекст проекта
-└── result.md             # Результаты и вердикты
+# Полный прогон unit-тестов (работает без pymavlink и pyserial)
+py -3 -m pytest real\flight\tests real\onboard\tests real\report -q
 ```
 
 ---
 
 ## Ключевые документы
 
-| Файл | Описание |
-|------|----------|
-| [CONTEXT.md](CONTEXT.md) | Полный контекст: установка, архитектура, roadmap |
-| [tasks.md](tasks.md) | План задач Phase 0 (A–F) |
-| [result.md](result.md) | Результаты фаз и аудиты |
-| [errors.md](errors.md) | Зафиксированные ошибки и их решения |
-| [.cursor/rules/](.cursor/rules/) | Правила разработки (safety, ROS 2, coding) |
+| Файл | Назначение |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Правила поведения, инженерный стандарт, безопасность железа (§5 ERR-H-005) и склада |
+| [`PROJECT_SUMMARY.md`](PROJECT_SUMMARY.md) | Обзор архитектуры реального борта |
+| [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) | Спецификация актуального железа (OP5B, SoloGood F405, ELRS, DECXIN/DV20) |
+| [`CURRENT_STATE.md`](CURRENT_STATE.md) | Текущее состояние проекта |
+| [`TASKS.md`](TASKS.md) | Актуальный план работ (Э0–Э4) |
+| [`ERROR_LOG.md`](ERROR_LOG.md) | Критические уроки и решения по реальному борту |
+| [`real/BARCODE_FIELD.md`](real/BARCODE_FIELD.md) | Методика испытаний инвентаризации стеллажа |
+| [`real/HARDWARE.md`](real/HARDWARE.md) | Карточка железа, расчёты оптики QR/Code128 и план датчиков (MTF-01 / TF-Luna / Mid-360) |
 
 ---
 
-## Топики ROS 2
+## Архив симуляции (до 12.10.2026)
 
-| Топик | Тип | Назначение |
-|-------|-----|------------|
-| `/drone/perception/lidar/filtered` | PointCloud2 | Отфильтрованный LiDAR |
-| `/drone/control/rack_follower/cmd_vel` | Twist | Команды следования вдоль стеллажа |
-| `/drone/control/rack_follower/status` | String | OK / DEGRADED / FAILED |
-| `/drone/perception/barcode/detections` | BarcodeDetection | Результаты сканирования |
-| `/drone/slam/pose` | PoseWithCovarianceStamped | Позиция от SLAM |
-
----
-
-## Безопасность (Safety Rules)
-
-- Избежание столкновений — через TOF в PX4, **не** через ROS
-- Все velocity-команды имеют watchdog 200 мс → при отсутствии команд дрон переходит в hover
-- Движение только при валидной локализации
-- Порог батареи — динамический: `f(дистанция, скорость, мощность)`, а не статический %
-- При конфликте штрихкода и SLAM — СТОП, ожидание оператора
-- Любое необработанное исключение в mission logic → hover + alert
-
----
-
-## Лицензия
-
-Проект для внутренней разработки CORTEXIS.
+Каталоги `src/`, `simulation/`, `ue5/`, `config/`, `scripts/` и файлы `CONTEXT.md`, `PLAN_EXPLORE_AND_NAV.md`, `docs/archive/tasks_sim_phase0.md`, `errors.md` относятся к прежнему симуляционному стеку Phase 0 (Gazebo Harmonic / PX4 SITL / ROS 2 Humble / UE5) и сохранены для справки.

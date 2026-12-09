@@ -71,6 +71,13 @@ class TimingConfig:
 
 
 @dataclass(frozen=True)
+class PauseMarkerConfig:
+    enabled: bool = False
+    path: str = "/dev/shm/inventory-barcode-pause"
+    confirm_reads: int = 2
+
+
+@dataclass(frozen=True)
 class ReaderConfig:
     camera: CameraConfig
     rotate: RotateConfig
@@ -78,6 +85,7 @@ class ReaderConfig:
     log: LogConfig
     perf: PerfConfig
     timing: TimingConfig
+    pause_marker: PauseMarkerConfig = PauseMarkerConfig()
 
 
 def _type_name(tp: Any) -> str:
@@ -192,6 +200,10 @@ def _check_semantics(cfg: ReaderConfig) -> None:
         raise ConfigError("perf.interval_s должен быть > 0")
     if cfg.timing.cam_lag_s < 0:
         raise ConfigError("timing.cam_lag_s должен быть ≥ 0")
+    if cfg.pause_marker.enabled and not cfg.pause_marker.path.strip():
+        raise ConfigError("pause_marker.path: пустая строка при enabled=true")
+    if cfg.pause_marker.confirm_reads < 1:
+        raise ConfigError("pause_marker.confirm_reads должен быть ≥ 1")
 
 
 def parse_config(raw: Any) -> ReaderConfig:
@@ -215,6 +227,7 @@ def with_overrides(
     rotate_deg: int | None = None,
     log_dir: str | None = None,
     device: str | int | None = None,
+    pause_marker: str | None = None,
 ) -> ReaderConfig:
     """Копия конфига с ключами командной строки (исходный объект не меняется)."""
     out = cfg
@@ -224,5 +237,12 @@ def with_overrides(
         out = replace(out, log=replace(out.log, dir=log_dir))
     if device is not None:
         out = replace(out, camera=replace(out.camera, device=device))
+    if pause_marker is not None:
+        if pause_marker.strip().lower() in ("", "off", "none", "false", "0"):
+            out = replace(out, pause_marker=replace(out.pause_marker, enabled=False))
+        else:
+            out = replace(
+                out, pause_marker=replace(out.pause_marker, enabled=True, path=pause_marker)
+            )
     _check_semantics(out)
     return out

@@ -173,3 +173,132 @@ def test_duplicate_expected_rejected(tmp_path: Path) -> None:
         csv.writer(f).writerow([*EXPECTED[0], 1.5, 100, 45, "shelf.pdf", 99])
     with pytest.raises(make_report.ReportError, match="повторяются"):
         make_report.load_expected(exp, {"shelf"})
+
+
+def _write_flight_log(
+    path: Path,
+    points: list[tuple[float, float]],
+    *,
+    echo_fail_idx: int | None = None,
+    rc_loss_idx: int | None = None,
+) -> Path:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([
+            "t_s", "t_unix", "kto", "blok", "rezhim", "sw", "go", "rc_age", "rc_ok", "echo",
+            "thr_in", "ovr_roll", "ovr_pitch", "ovr_thr", "ovr_yaw", "alt", "faza",
+        ])
+        t0 = points[0][0]
+        for i, (t_unix, alt) in enumerate(points):
+            w.writerow([
+                f"{t_unix - t0:.2f}",
+                f"{t_unix:.3f}",
+                "pi",
+                0,
+                "ALT_HOLD",
+                1900,
+                1900,
+                0.02,
+                0 if i == rc_loss_idx else 1,
+                0 if i == echo_fail_idx else 1,
+                1499,
+                0,
+                0,
+                1680,
+                0,
+                f"{alt:.2f}",
+                "стеллаж: подъём",
+            ])
+    return path
+
+
+def test_flight_log_altitude_binding_and_tier_mismatch(tmp_path: Path) -> None:
+    import json
+
+    exp = write_expected(tmp_path / "expected_codes.csv")
+    scan = write_scan(tmp_path / "scan_20261209_120000.csv")
+    # В write_scan:
+    #   i=0 (t=1791809092.0): 010101 QR (ожидаемая полка 0.5 м)
+    #   i=1 (t=1791809093.0): 010101 Code128 (0.5 м)
+    #   i=3 (t=1791809095.0): 010201 QR (ожидаемая полка 1.0 м)
+    t_base = 1791809092.0
+    # На t_base+0: alt=0.52 (ок, Δ=+0.02); на t_base+1: alt=0.54 (ок);
+    # на t_base+3: alt=1.60 (ошибка яруса, Δ=+0.60!)
+    fpv = _write_flight_log(
+        tmp_path / "fpv_0001.csv",
+        [
+            (t_base - 0.5, 0.48),
+            (t_base + 0.0, 0.52),
+            (t_base + 1.0, 0.54),
+            (t_base + 2.0, 1.00),
+            (t_base + 3.0, 1.60),
+            (t_base + 5.0, 2.05),
+        ],
+        echo_fail_idx=2,
+        rc_loss_idx=4,
+    )
+    # meta.json с source="camera" → cam_lag_s=0.10 уже учтена в scan CSV, повторно НЕ вычитается!
+    (tmp_path / "scan_20261209_120000_meta.json").write_text(
+        json.dumps({"source": "camera", "config": {"timing": {"cam_lag_s": 0.10}}}),
+        encoding="utf-8",
+    )
+
+    out = tmp_path / "report_sync.md"
+    rc = main([str(scan), "--expected", str(exp), "--flight-log", str(fpv), "--out", str(out)])
+    assert rc == 0
+    md = out.read_text(encoding="utf-8")
+
+    # Секция «Телеметрия прохода»
+    tel = section(md, "Телеметрия прохода")
+    assert "ALT_HOLD" in tel
+    assert "0.48 .. 2.05 м" in tel
+    assert "уже учтена в scan CSV" in tel
+    assert "срывов эха: 1" in tel
+    assert "потерь RC: 1" in tel
+    assert "инвариант RPY=0: OK" in tel
+
+    # Таблица «Сверка» с фактической высотой и Δ
+    rows = {(r[0], r[1]): r for r in table(md, "Сверка")}
+    # 010101 QR: план 0.5, факт 0.52, Δ +0.02 (без предупреждения)
+    r_ok = rows[("010101", "QR")]
+    assert r_ok[3:6] == ["0.5", "0.52", "+0.02"]
+    # 010201 QR: план 1.0, факт 1.60, Δ +0.60 → подсвечена возможная ошибка яруса!
+    r_bad = rows[("010201", "QR")]
+    assert r_bad[3:5] == ["1.0", "1.60"]
+    assert "⚠️" in r_bad[5] and "+0.60" in r_bad[5]
+    # Не найденный код → прочерки в высоте
+    assert rows[("010102", "QR")][4:6] == ["—", "—"]
+
+
+def test_flight_log_cam_lag_from_meta_video_and_cli_override(tmp_path: Path) -> None:
+    import json
+
+    exp = write_expected(tmp_path / "expected_codes.csv")
+    scan = write_scan(tmp_path / "scan_20261209_120100.csv")
+    t_base = 1791809092.0
+    # Линейный подъём: alt(t) = 0.50 + 1.0 * (t - t_base) -> сдвиг времени на -0.30 с даёт -0.30 м!
+    fpv = _write_flight_log(
+        tmp_path / "fpv_0002.csv",
+        [(t_base + dt, 0.50 + dt) for dt in (-1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 5.0)],
+    )
+    # 1) meta.json с source="video" и cam_lag_s=0.30 → вычитает 0.30 с: alt(t_base - 0.30) = 0.20 м
+    (tmp_path / "scan_20261209_120100_meta.json").write_text(
+        json.dumps({"source": "video", "config": {"timing": {"cam_lag_s": 0.30}}}),
+        encoding="utf-8",
+    )
+    out1 = tmp_path / "r1.md"
+    assert main([str(scan), "--expected", str(exp), "--flight-log", str(fpv), "--out", str(out1)]) == 0
+    rows1 = {(r[0], r[1]): r for r in table(out1.read_text(encoding="utf-8"), "Сверка")}
+    assert rows1[("010101", "QR")][4] == "0.20"
+
+    # 2) Явный --cam-lag-s 0.10 перекрывает meta.json → alt(t_base - 0.10) = 0.40 м
+    out2 = tmp_path / "r2.md"
+    assert (
+        main([
+            str(scan), "--expected", str(exp), "--flight-log", str(fpv),
+            "--cam-lag-s", "0.10", "--out", str(out2),
+        ])
+        == 0
+    )
+    rows2 = {(r[0], r[1]): r for r in table(out2.read_text(encoding="utf-8"), "Сверка")}
+    assert rows2[("010101", "QR")][4] == "0.40"

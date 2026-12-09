@@ -26,6 +26,7 @@ import signal
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib import metadata
@@ -34,10 +35,16 @@ from typing import Any
 
 import cv2
 
-from decode import Decoder
+from decode import Decoder, Detection
 from frame_source import CameraSource, FrameSource, ImageDirSource, VideoFileSource
 from perf import PerfMeter
-from reader_config import ConfigError, ReaderConfig, load_config, with_overrides
+from reader_config import (
+    ConfigError,
+    PauseMarkerConfig,
+    ReaderConfig,
+    load_config,
+    with_overrides,
+)
 from scan_log import EvidenceWriter, ScanLog
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +66,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="вместо rotate.deg (0 — веб-камера ноутбука)",
     )
     ap.add_argument("--device", help="вместо camera.device (число — индекс камеры)")
+    ap.add_argument(
+        "--pause-marker",
+        help="путь к файлу-маркеру паузы для fpv_handoff.py --do shelf (или off для отключения)",
+    )
     ap.add_argument("--duration-s", type=float, help="остановиться через столько секунд")
     args = ap.parse_args(argv)
     if args.source != "camera" and args.input is None:
@@ -132,6 +143,81 @@ class SourceFailed(RuntimeError):
     """Источник кадров сломался насовсем: читалка завершается с кодом 1."""
 
 
+class PauseMarker:
+    """Атомарный файл-маркер паузы для `fpv_handoff.py --do shelf`.
+
+    Пока в кадре есть валидный код с числом чтений < confirm_reads, маркер обновляется
+    атомарным os.replace (свежий mtime < shelf_pause_ttl). Когда все видимые коды
+    подтверждены, кадр пуст или процесс завершается, маркер чисто удаляется.
+    Ошибки ФС (например, отсутствие /dev/shm на Windows) не роняют основной цикл.
+    """
+
+    def __init__(self, cfg: PauseMarkerConfig, warn_interval_s: float = 30.0) -> None:
+        self._enabled = cfg.enabled
+        self._path = Path(cfg.path)
+        self._confirm_reads = cfg.confirm_reads
+        self._warn_interval_s = warn_interval_s
+        self._last_warn_mono = -1e9
+        self._active = False
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    def _warn(self, action: str, err: OSError) -> None:
+        now = time.monotonic()
+        if now - self._last_warn_mono >= self._warn_interval_s:
+            self._last_warn_mono = now
+            log.warning("маркер паузы (%s %s): %s", action, self._path, err)
+
+    def _write_atomic(self, content: str) -> bool:
+        tmp = self._path.with_name(f".{self._path.name}.{os.getpid()}.tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(content)
+                f.flush()
+            os.replace(tmp, self._path)
+            return True
+        except OSError as e:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            self._warn("запись", e)
+            return False
+
+    def update(
+        self,
+        detections: tuple[Detection, ...],
+        reads_of: Callable[[str, str], int],
+    ) -> bool:
+        if not self._enabled:
+            return False
+        need_pause = any(
+            det.valid and reads_of(det.value, det.symbology) < self._confirm_reads
+            for det in detections
+        )
+        if need_pause:
+            if self._write_atomic("1\n"):
+                self._active = True
+            return self._active
+        if self._active:
+            self.clear()
+        return False
+
+    def clear(self) -> None:
+        if not self._enabled:
+            return
+        try:
+            self._path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            if not self._write_atomic("0\n"):
+                self._warn("снятие", e)
+        self._active = False
+
+
 class Reader:
     """Главный цикл: кадр → декод → журнал → perf. Вся логика здесь, сигналы только ставят флаг."""
 
@@ -145,6 +231,7 @@ class Reader:
         self.scan = ScanLog(log_dir, stamp, cfg.log.repeat_row_interval_s, self.evidence)
         self.perf = PerfMeter(log_dir / f"scan_{stamp}_perf.csv", cfg.perf.interval_s)
         self.decoder = Decoder(cfg.decode)
+        self.pause_marker = PauseMarker(cfg.pause_marker)
         self.frames = 0
         # Поправка на скрытую задержку — только у живой камеры; у файлов времени съёмки нет.
         self._lag_s = cfg.timing.cam_lag_s if source.kind == "camera" else 0.0
@@ -182,6 +269,7 @@ class Reader:
             self.scan.record(
                 frame.t_unix - self._lag_s, frame.t_mono, frame.idx, frame.bgr, res.detections
             )
+            self.pause_marker.update(res.detections, self.scan.reads_of)
             self.frames += 1
             self.perf.add(
                 res.decode_ms,
@@ -204,6 +292,7 @@ class Reader:
         """Закрыть всё; каждая часть отдельно, чтобы сбой одной не оставил другие открытыми."""
         ok = True
         steps = (
+            ("маркер паузы", self.pause_marker.clear),
             ("perf: последняя строка", lambda: self._tick(force=True)),
             ("кадры-доказательства", lambda: self.evidence.close(self.cfg.log.close_timeout_s)),
             ("CSV прохода", self.scan.close),
@@ -226,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
             rotate_deg=args.rotate_deg,
             log_dir=args.log_dir,
             device=_device_arg(args.device),
+            pause_marker=args.pause_marker,
         )
     except ConfigError as e:
         print(f"конфиг: {e}", file=sys.stderr)

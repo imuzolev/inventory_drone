@@ -232,6 +232,10 @@ class ScanLog:
                 )
         return new
 
+    def reads_of(self, value: str, symbology: str) -> int:
+        state = self._codes.get((value, symbology))
+        return 0 if state is None else state.reads
+
     def summary(self) -> dict[tuple[str, str], int]:
         return {k: s.reads for k, s in self._codes.items()}
 

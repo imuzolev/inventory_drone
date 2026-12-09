@@ -16,8 +16,10 @@ Markdown с таблицами (real/BARCODE_FIELD.md, «Таблица»):
 from __future__ import annotations
 
 import argparse
+import bisect
 import csv
 import glob
+import json
 import re
 import sys
 from dataclasses import dataclass
@@ -28,7 +30,13 @@ SCAN_REQUIRED = ("time_utc", "value", "symbology", "reads", "frame", "valid")
 EXPECTED_REQUIRED = (
     "value", "symbology", "purpose", "column", "shelf", "shelf_height_m", "position", "size",
 )
+FLIGHT_REQUIRED = ("t_unix", "alt")
 SUCCESS_SHARE = 0.80  # критерий успеха прохода, real/BARCODE_FIELD.md: «≥80% за один проход»
+# Порог расхождения фактической высоты чтения с высотой полки (при шаге полок 0.5 м).
+TIER_MISMATCH_M = 0.35
+# Максимальный зазор между точками полётного лога для интерполяции высоты, с.
+FLIGHT_INTERP_MAX_GAP_S = 2.0
+FLIGHT_EDGE_TOL_S = 0.5
 # Колонки CSV, которые показываются в «Все чтения» (остальное — в самом CSV).
 READ_COLUMNS = ("time_utc", "value", "symbology", "reads", "frame", "bbox_px", "orientation_deg", "valid")
 
@@ -61,6 +69,132 @@ class CodeResult:
     reads: int  # кадров с кодом за проход (reads в CSV накопительный → максимум)
     first_time: str
     frame: str  # кадр-доказательство первого чтения ("" — не записан)
+    first_t_unix: float | None = None
+
+
+@dataclass(frozen=True)
+class FlightTelemetry:
+    path: Path
+    times: tuple[float, ...]
+    alts: tuple[float, ...]
+    modes: tuple[str, ...]
+    alt_min: float | None
+    alt_max: float | None
+    echo_fails: int
+    rc_losses: int
+    pi_rows: int
+    shelf_rows: int
+    shelf_rpy_violations: int
+    total_rows: int
+
+
+def _parse_float(raw: str | None) -> float | None:
+    if raw is None or raw == "" or raw == "None":
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def load_flight_log(path: Path) -> FlightTelemetry:
+    rows = _read_csv(path, FLIGHT_REQUIRED)
+    samples: list[tuple[float, float]] = []
+    modes: list[str] = []
+    seen_modes: set[str] = set()
+    echo_fails = 0
+    rc_losses = 0
+    pi_rows = 0
+    shelf_rows = 0
+    shelf_rpy_violations = 0
+    for r in rows:
+        t = _parse_float(r.get("t_unix"))
+        alt = _parse_float(r.get("alt"))
+        if t is not None and alt is not None:
+            samples.append((t, alt))
+        mode = (r.get("rezhim") or "").strip()
+        if mode and mode not in seen_modes:
+            seen_modes.add(mode)
+            modes.append(mode)
+        if r.get("echo") in ("0", "0.0"):
+            echo_fails += 1
+        if r.get("rc_ok") in ("0", "0.0"):
+            rc_losses += 1
+        if r.get("kto") == "pi":
+            pi_rows += 1
+            if (r.get("faza") or "").startswith("стеллаж:"):
+                shelf_rows += 1
+                if any(_parse_float(r.get(c)) != 0.0 for c in ("ovr_roll", "ovr_pitch", "ovr_yaw")):
+                    shelf_rpy_violations += 1
+    samples.sort(key=lambda pair: pair[0])
+    times = tuple(t for t, _ in samples)
+    alts = tuple(a for _, a in samples)
+    return FlightTelemetry(
+        path=path,
+        times=times,
+        alts=alts,
+        modes=tuple(modes),
+        alt_min=min(alts) if alts else None,
+        alt_max=max(alts) if alts else None,
+        echo_fails=echo_fails,
+        rc_losses=rc_losses,
+        pi_rows=pi_rows,
+        shelf_rows=shelf_rows,
+        shelf_rpy_violations=shelf_rpy_violations,
+        total_rows=len(rows),
+    )
+
+
+def interpolate_alt(tel: FlightTelemetry, t_unix: float) -> float | None:
+    """Найти высоту `alt` в полётном логе в момент `t_unix` (линейная интерполяция)."""
+    if not tel.times:
+        return None
+    idx = bisect.bisect_left(tel.times, t_unix)
+    if idx == 0:
+        return tel.alts[0] if abs(tel.times[0] - t_unix) <= FLIGHT_EDGE_TOL_S else None
+    if idx >= len(tel.times):
+        return tel.alts[-1] if abs(t_unix - tel.times[-1]) <= FLIGHT_EDGE_TOL_S else None
+    t0, t1 = tel.times[idx - 1], tel.times[idx]
+    a0, a1 = tel.alts[idx - 1], tel.alts[idx]
+    if t1 - t0 > FLIGHT_INTERP_MAX_GAP_S:
+        # Зазор слишком велик (например, потеря барометра) — берём ближайшую точку только если рядом.
+        if t_unix - t0 <= FLIGHT_EDGE_TOL_S:
+            return a0
+        if t1 - t_unix <= FLIGHT_EDGE_TOL_S:
+            return a1
+        return None
+    if t1 == t0:
+        return a0
+    frac = (t_unix - t0) / (t1 - t0)
+    return a0 + frac * (a1 - a0)
+
+
+def _resolve_cam_lag(scan_paths: list[Path], cam_lag_override: float | None) -> tuple[float, str]:
+    """Определить дополнительную поправку `cam_lag_s` к `t_unix` в CSV и её описание.
+
+    Если передан явный `--cam-lag-s`, применяется он. Иначе ищется `scan_*_meta.json`
+    рядом с первым CSV: для `source == "camera"` читалка уже вычла `cam_lag_s` при записи
+    `t_unix` (повторно не вычитаем); для остальных источников применяем `timing.cam_lag_s`.
+    """
+    if cam_lag_override is not None:
+        if cam_lag_override < 0:
+            raise ReportError("--cam-lag-s должен быть ≥ 0")
+        return cam_lag_override, f"{cam_lag_override:.2f} с (задано --cam-lag-s)"
+    for p in scan_paths:
+        meta_path = p.with_name(f"{p.stem}_meta.json")
+        if not meta_path.is_file():
+            continue
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        raw_lag = meta.get("config", {}).get("timing", {}).get("cam_lag_s")
+        if isinstance(raw_lag, (int, float)) and not isinstance(raw_lag, bool):
+            lag = float(raw_lag)
+            if meta.get("source") == "camera":
+                return 0.0, f"{lag:.2f} с (из {meta_path.name}, уже учтена в scan CSV)"
+            return lag, f"{lag:.2f} с (из {meta_path.name})"
+    return 0.0, "0.00 с (meta.json не найден)"
 
 
 def _read_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, str]]:
@@ -94,12 +228,18 @@ def summarize(rows: list[ScanRow]) -> dict[Key, CodeResult]:
     """По каждому прочитанному коду: число кадров, первое чтение и его кадр."""
     out: dict[Key, CodeResult] = {}
     for row in rows:
+        t_unix = _parse_float(row.fields.get("t_unix"))
         prev = out.get(row.key)
         if prev is None:
-            out[row.key] = CodeResult(row.reads, row.fields["time_utc"], row.fields["frame"])
+            out[row.key] = CodeResult(
+                row.reads, row.fields["time_utc"], row.fields["frame"], t_unix
+            )
         else:
             out[row.key] = CodeResult(
-                max(prev.reads, row.reads), prev.first_time, prev.frame or row.fields["frame"]
+                max(prev.reads, row.reads),
+                prev.first_time,
+                prev.frame or row.fields["frame"],
+                prev.first_t_unix if prev.first_t_unix is not None else t_unix,
             )
     return out
 
@@ -133,9 +273,20 @@ class Report:
     rows: int
 
 
-def build_report(scan_paths: list[Path], expected_path: Path, purposes: set[str]) -> Report:
+def build_report(
+    scan_paths: list[Path],
+    expected_path: Path,
+    purposes: set[str],
+    *,
+    flight_log_path: Path | None = None,
+    cam_lag_s: float | None = None,
+) -> Report:
     rows = load_scans(scan_paths)
     expected = load_expected(expected_path, purposes)
+    telemetry = load_flight_log(flight_log_path) if flight_log_path is not None else None
+    extra_lag_s, lag_note = (
+        _resolve_cam_lag(scan_paths, cam_lag_s) if telemetry is not None else (0.0, "")
+    )
     seen = summarize(rows)
     exp_keys = [(r["value"], r["symbology"]) for r in expected]
     found_keys = {k for k in exp_keys if k in seen}
@@ -162,9 +313,45 @@ def build_report(scan_paths: list[Path], expected_path: Path, purposes: set[str]
         f"- Файлы прохода: {', '.join(p.name for p in scan_paths)}",
         f"- Период: {times[0]} — {times[-1]}" if times else "- Период: чтений нет",
         f"- Строк чтений: {len(rows)}; сверка по: {', '.join(sorted(purposes))}",
+    ]
+    if telemetry is not None:
+        md.append(f"- Полётный лог: {telemetry.path.name} (поправка камеры: {lag_note})")
+    md += [
         "",
         f"**Найдено {len(found_keys)} из {len(exp_keys)} ({_share(len(found_keys), len(exp_keys))}) — "
         f"{verdict}** (критерий успеха ≥{SUCCESS_SHARE:.0%}, real/BARCODE_FIELD.md).",
+    ]
+    if telemetry is not None:
+        modes_str = ", ".join(telemetry.modes) if telemetry.modes else "—"
+        alt_str = (
+            f"{telemetry.alt_min:.2f} .. {telemetry.alt_max:.2f} м"
+            if telemetry.alt_min is not None and telemetry.alt_max is not None
+            else "нет данных"
+        )
+        echo_str = (
+            f"🔴 срывов эха: {telemetry.echo_fails}" if telemetry.echo_fails else "OK (срывов нет)"
+        )
+        rc_str = (
+            f"🔴 потерь RC: {telemetry.rc_losses}" if telemetry.rc_losses else "OK (потерь нет)"
+        )
+        md += [
+            "",
+            "## Телеметрия прохода",
+            "",
+            f"- Режимы полёта: {modes_str} (строк лога: {telemetry.total_rows}, под Pi: {telemetry.pi_rows})",
+            f"- Диапазон высот (баро): {alt_str}",
+            f"- Поправка времени камеры (`cam_lag_s`): {lag_note}",
+            f"- Эхо подмены (`echo`): {echo_str}",
+            f"- Связь с пультом (`rc_ok`): {rc_str}",
+        ]
+        if telemetry.shelf_rows > 0:
+            inv_str = (
+                "OK"
+                if telemetry.shelf_rpy_violations == 0
+                else f"🔴 нарушений roll/pitch/yaw != 0: {telemetry.shelf_rpy_violations}"
+            )
+            md.append(f"- Режим `--do shelf`: строк {telemetry.shelf_rows}, инвариант RPY=0: {inv_str}")
+    md += [
         "",
         "## По типу",
         "",
@@ -187,16 +374,45 @@ def build_report(scan_paths: list[Path], expected_path: Path, purposes: set[str]
     check_rows = []
     for r in expected:
         res = seen.get((r["value"], r["symbology"]))
-        check_rows.append([
-            r["value"], r["symbology"], r["shelf"] or "—", r["shelf_height_m"] or "—",
-            r["position"] or "—", r["size"], "да" if res else "**нет**",
-            res.reads if res else 0, res.first_time if res else "", res.frame if res else "",
-        ])
-    md += ["", "## Сверка", "", _table(
-        ["Код", "Тип", "Полка", "Высота, м", "Позиция", "Размер", "Найден", "Кадров",
-         "Первое чтение (UTC)", "Кадр-доказательство"],
-        check_rows, right={2, 3, 4, 7},
-    )]
+        if telemetry is None:
+            check_rows.append([
+                r["value"], r["symbology"], r["shelf"] or "—", r["shelf_height_m"] or "—",
+                r["position"] or "—", r["size"], "да" if res else "**нет**",
+                res.reads if res else 0, res.first_time if res else "", res.frame if res else "",
+            ])
+        else:
+            fact_alt: float | None = None
+            if res is not None and res.first_t_unix is not None:
+                fact_alt = interpolate_alt(telemetry, res.first_t_unix - extra_lag_s)
+            exp_alt = _parse_float(r["shelf_height_m"])
+            if fact_alt is None:
+                fact_str, diff_str = "—", "—"
+            elif exp_alt is None:
+                fact_str, diff_str = f"{fact_alt:.2f}", "—"
+            else:
+                diff = fact_alt - exp_alt
+                fact_str = f"{fact_alt:.2f}"
+                diff_str = (
+                    f"**{diff:+.2f} ⚠️**" if abs(diff) >= TIER_MISMATCH_M else f"{diff:+.2f}"
+                )
+            check_rows.append([
+                r["value"], r["symbology"], r["shelf"] or "—", r["shelf_height_m"] or "—",
+                fact_str, diff_str,
+                r["position"] or "—", r["size"], "да" if res else "**нет**",
+                res.reads if res else 0, res.first_time if res else "", res.frame if res else "",
+            ])
+    if telemetry is None:
+        md += ["", "## Сверка", "", _table(
+            ["Код", "Тип", "Полка", "Высота, м", "Позиция", "Размер", "Найден", "Кадров",
+             "Первое чтение (UTC)", "Кадр-доказательство"],
+            check_rows, right={2, 3, 4, 7},
+        )]
+    else:
+        md += ["", "## Сверка", "", _table(
+            ["Код", "Тип", "Полка", "Высота, м", "Факт. высота, м", "Δ высоты, м",
+             "Позиция", "Размер", "Найден", "Кадров", "Первое чтение (UTC)", "Кадр-доказательство"],
+            check_rows, right={2, 3, 4, 5, 6, 9},
+        )]
 
     md += ["", "## Не найдены", ""]
     md += [f"- {v} {s}" for v, s in missing] or ["Все ожидаемые коды найдены."]
@@ -265,6 +481,16 @@ def main(argv: list[str] | None = None) -> int:
         help="какие коды сверять (по умолчанию shelf; лесенка Э0.4 — ladder)",
     )
     ap.add_argument("--out", type=Path, help="куда писать .md (по умолчанию рядом с CSV)")
+    ap.add_argument(
+        "--flight-log",
+        type=Path,
+        help="полётный лог fpv_*.csv для привязки высот по t_unix и секции телеметрии",
+    )
+    ap.add_argument(
+        "--cam-lag-s",
+        type=float,
+        help="явная поправка задержки камеры, с (вычитается из t_unix при привязке к --flight-log)",
+    )
     args = ap.parse_args(argv)
     try:
         scans = _expand(args.scans)
@@ -273,7 +499,13 @@ def main(argv: list[str] | None = None) -> int:
         out = args.out or _default_out(scans[0])
         if out.exists():
             raise ReportError(f"{out} уже есть — не перезаписываю")
-        rep = build_report(scans, args.expected, set(args.purpose or ["shelf"]))
+        rep = build_report(
+            scans,
+            args.expected,
+            set(args.purpose or ["shelf"]),
+            flight_log_path=args.flight_log,
+            cam_lag_s=args.cam_lag_s,
+        )
         out.write_text(rep.markdown, encoding="utf-8")
     except ReportError as e:
         print(f"ошибка: {e}", file=sys.stderr)
