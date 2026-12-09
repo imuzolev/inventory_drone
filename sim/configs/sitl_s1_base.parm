@@ -1,0 +1,85 @@
+# Параметры ArduCopter SITL для Этапа S1 (базовый сквозной контур реального борта).
+# Загружается поверх default_params/copter.parm и gazebo-iris.parm.
+# Повторяет раскладку каналов, страховки и динамику ALT_HOLD из real/flight/config/copter-gold.param.
+
+# --- Рама Iris в Gazebo (не менять: соответствует модели iris_with_standoffs) ---
+FRAME_CLASS 1
+FRAME_TYPE 1
+
+# --- Страховка и RC-подмена (идентично copter-gold.param) ---
+RC_OVERRIDE_TIME 0.2
+RC_OPTIONS 32
+RCMAP_ROLL 1
+RCMAP_PITCH 2
+RCMAP_THROTTLE 3
+RCMAP_YAW 4
+RC1_MIN 1000
+RC1_TRIM 1500
+RC1_MAX 2000
+RC2_MIN 1000
+RC2_TRIM 1500
+RC2_MAX 2000
+RC3_MIN 1000
+RC3_TRIM 1500
+RC3_MAX 2000
+RC4_MIN 1000
+RC4_TRIM 1500
+RC4_MAX 2000
+THR_DZ 100
+
+# --- Тумблеры TX12 (CH5 арм, CH6 пилот<->Pi, CH7 режимы, CH8 свободен) ---
+FLTMODE_CH 7
+FLTMODE1 0
+FLTMODE2 0
+FLTMODE3 2
+FLTMODE4 2
+FLTMODE5 5
+FLTMODE6 9
+RC5_OPTION 153
+RC6_OPTION 0
+RC7_OPTION 0
+RC8_OPTION 0
+
+# --- Ограничения наклона, демпфирование крена Iris (ixx=0.008), калибровка горизонта и плавная вертикаль ---
+ANGLE_MAX 3000
+AHRS_TRIM_X 0.0022
+AHRS_TRIM_Y 0.0020
+ATC_RAT_RLL_P 0.075
+ATC_RAT_RLL_I 0.075
+ATC_RAT_RLL_D 0.0025
+ATC_RAT_PIT_P 0.100
+ATC_RAT_PIT_I 0.100
+ATC_RAT_PIT_D 0.0030
+PILOT_SPEED_UP 50
+PILOT_SPEED_DN 40
+PILOT_ACCEL_Z 100
+PILOT_THR_BHV 0
+
+# --- Батарея 6S как на реальном борту (чтобы --min-volt в fpv_handoff.py совпадал) ---
+SIM_BATT_VOLTAGE 25.0
+BATT_CAPACITY 4000
+BATT_LOW_VOLT 21.0
+BATT_CRT_VOLT 19.8
+
+# --- В S1 отключаем встроенный IRLOCK/sonar из gazebo-iris.parm, работаем по барометру как текущий борт ---
+PLND_ENABLED 0
+RNGFND1_TYPE 0
+SIM_BARO_RND 0.03
+SIM_WIND_SPD 0
+
+# --- Частота телеметрии и MAVLink2 на SERIAL0/1/2 (TCP 5760, 5762, 5763) ---
+SERIAL0_PROTOCOL 2
+SERIAL1_PROTOCOL 2
+SERIAL2_PROTOCOL 2
+SR0_EXTRA1 20
+SR0_EXTRA2 10
+SR0_RC_CHAN 50
+SR0_RAW_SENS 20
+SR1_EXTRA1 20
+SR1_EXTRA2 10
+SR1_RC_CHAN 50
+SR1_RAW_SENS 20
+SR2_EXTRA1 10
+SR2_EXTRA2 10
+SR2_RC_CHAN 10
+SR2_RAW_SENS 10

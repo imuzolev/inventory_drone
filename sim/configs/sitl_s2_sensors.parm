@@ -1,0 +1,49 @@
+# Параметры ArduCopter SITL для Этапа S2 (GPS-denied: MicoAir MTF-01 + Benewake TF-Luna).
+# Загружается поверх copter.parm, gazebo-iris.parm и sim/configs/sitl_s1_base.parm.
+
+# --- Честный GPS-denied (на ArduCopter 4.6+/V4.8.0-dev реального FC параметр называется GPS1_TYPE 0) ---
+GPS_TYPE 0
+SIM_GPS_DISABLE 1
+
+# --- Виртуальный MicoAir MTF-01 (вниз): оптический поток MAVLink + лазерный дальномер MAVLink ---
+FLOW_TYPE 5
+FLOW_FXSCALER -800
+FLOW_FYSCALER -800
+FLOW_POS_Z 0.05
+
+RNGFND1_TYPE 10
+RNGFND1_ORIENT 25
+RNGFND1_MIN_CM 2
+RNGFND1_MAX_CM 800
+RNGFND1_GNDCLEAR 15
+
+# --- Виртуальный Benewake TF-Luna (вперёд +X): дальномер MAVLink + Proximity ---
+RNGFND2_TYPE 10
+RNGFND2_ORIENT 0
+RNGFND2_MIN_CM 20
+RNGFND2_MAX_CM 800
+PRX1_TYPE 4
+AVOID_ENABLE 0
+
+# --- EKF3 без GPS: скорость XY от оптического потока, высота Z от нижнего дальномера, курс от компаса ---
+EK3_SRC1_POSXY 0
+EK3_SRC1_VELXY 5
+EK3_SRC1_POSZ 2
+EK3_SRC1_VELZ 0
+EK3_SRC1_YAW 1
+EK3_FLOW_USE 1
+EK3_SRC_OPTIONS 0
+
+# --- Плавный складской LOITER на MTF-01 ---
+LOIT_SPEED 150
+LOIT_ACC_MAX 120
+LOIT_BRK_ACCEL 120
+LOIT_ANG_MAX 15
+PSC_POSXY_P 1.0
+PSC_VELXY_P 2.0
+PSC_VELXY_I 1.0
+WPNAV_RFND_USE 1
+
+# --- Потоки DISTANCE_SENSOR на SERIAL0/1 (для наблюдателя и fpv_handoff.py) ---
+SR0_EXTRA3 10
+SR1_EXTRA3 10

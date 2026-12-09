@@ -176,6 +176,28 @@ def shelf_summary(ep):
         ):
             rpy_violations += 1
 
+    dists = sorted(
+        r["dist_front_m"] for r in ep if isinstance(r.get("dist_front_m"), float)
+    )
+    dist_min = dists[0] if dists else None
+    dist_median = dists[len(dists) // 2] if dists else None
+    dist_max = dists[-1] if dists else None
+    dist_under_1m_rows = sum(1 for d in dists if d < 1.0)
+    dist_guard_hits = 0
+    dist_guard_rows = 0
+    in_guard = False
+    for r in ep:
+        is_g = isinstance(r.get("faza"), str) and r["faza"].startswith(
+            "стеллаж: защита дистанции"
+        )
+        if is_g:
+            dist_guard_rows += 1
+            if not in_guard:
+                in_guard = True
+                dist_guard_hits += 1
+        else:
+            in_guard = False
+
     return dict(
         alt_start=alt_start,
         alt_max=alt_max,
@@ -187,6 +209,13 @@ def shelf_summary(ep):
         completed=completed,
         rpy_violations=rpy_violations,
         rows=len(ep),
+        dist_min=dist_min,
+        dist_median=dist_median,
+        dist_max=dist_max,
+        dist_count=len(dists),
+        dist_guard_hits=dist_guard_hits,
+        dist_guard_rows=dist_guard_rows,
+        dist_under_1m_rows=dist_under_1m_rows,
     )
 
 
@@ -296,6 +325,23 @@ def report(rows, a):
                 print(
                     "  потеря барометра: %d строк (безопасный вис)" % sh["baro_lost"]
                 )
+            if sh["dist_count"]:
+                print(
+                    "  дистанция до стеллажа (TF-Luna): мин %.2f м, медиана %.2f м, макс %.2f м (строк: %d)"
+                    % (sh["dist_min"], sh["dist_median"], sh["dist_max"], sh["dist_count"])
+                )
+                if sh["dist_guard_hits"] or sh["dist_under_1m_rows"]:
+                    print(
+                        "  защита дистанции (< 1.0 м): ⚠️ срабатываний %d "
+                        "(строк в защите: %d, строк < 1.0 м: %d)"
+                        % (
+                            sh["dist_guard_hits"],
+                            sh["dist_guard_rows"],
+                            sh["dist_under_1m_rows"],
+                        )
+                    )
+                else:
+                    print("  защита дистанции (< 1.0 м): не срабатывала")
             if sh["rpy_violations"] == 0:
                 print(
                     "  полный перехват RPY (стики пилота отключены): OK (%d/%d строк Pi)"

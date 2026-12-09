@@ -87,6 +87,12 @@ class FlightTelemetry:
     shelf_rows: int
     shelf_rpy_violations: int
     total_rows: int
+    dist_min: float | None = None
+    dist_median: float | None = None
+    dist_max: float | None = None
+    dist_samples: int = 0
+    dist_guard_rows: int = 0
+    dist_under_1m_rows: int = 0
 
 
 def _parse_float(raw: str | None) -> float | None:
@@ -108,6 +114,9 @@ def load_flight_log(path: Path) -> FlightTelemetry:
     pi_rows = 0
     shelf_rows = 0
     shelf_rpy_violations = 0
+    dists: list[float] = []
+    dist_guard_rows = 0
+    dist_under_1m_rows = 0
     for r in rows:
         t = _parse_float(r.get("t_unix"))
         alt = _parse_float(r.get("alt"))
@@ -121,15 +130,24 @@ def load_flight_log(path: Path) -> FlightTelemetry:
             echo_fails += 1
         if r.get("rc_ok") in ("0", "0.0"):
             rc_losses += 1
+        dist_m = _parse_float(r.get("dist_front_m"))
         if r.get("kto") == "pi":
             pi_rows += 1
-            if (r.get("faza") or "").startswith("стеллаж:"):
+            if dist_m is not None:
+                dists.append(dist_m)
+                if dist_m < 1.0:
+                    dist_under_1m_rows += 1
+            faza = r.get("faza") or ""
+            if faza.startswith("стеллаж:"):
                 shelf_rows += 1
+                if faza.startswith("стеллаж: защита дистанции"):
+                    dist_guard_rows += 1
                 if any((_parse_float(r.get(c)) or 0.0) <= 0.0 for c in ("ovr_roll", "ovr_pitch", "ovr_yaw")):
                     shelf_rpy_violations += 1
     samples.sort(key=lambda pair: pair[0])
     times = tuple(t for t, _ in samples)
     alts = tuple(a for _, a in samples)
+    dists.sort()
     return FlightTelemetry(
         path=path,
         times=times,
@@ -143,6 +161,12 @@ def load_flight_log(path: Path) -> FlightTelemetry:
         shelf_rows=shelf_rows,
         shelf_rpy_violations=shelf_rpy_violations,
         total_rows=len(rows),
+        dist_min=dists[0] if dists else None,
+        dist_median=dists[len(dists) // 2] if dists else None,
+        dist_max=dists[-1] if dists else None,
+        dist_samples=len(dists),
+        dist_guard_rows=dist_guard_rows,
+        dist_under_1m_rows=dist_under_1m_rows,
     )
 
 
@@ -405,6 +429,18 @@ def build_report(
             md.append(
                 f"- Режим `--do shelf`: строк {telemetry.shelf_rows}, "
                 f"полный перехват 4 осей (RPY): {inv_str}"
+            )
+        if telemetry.dist_samples > 0 and telemetry.dist_min is not None:
+            guard_str = (
+                f"⚠️ срабатывала (строк в защите: {telemetry.dist_guard_rows}, "
+                f"строк < 1.0 м: {telemetry.dist_under_1m_rows})"
+                if (telemetry.dist_guard_rows > 0 or telemetry.dist_under_1m_rows > 0)
+                else "не срабатывала"
+            )
+            md.append(
+                f"- Дистанция до стеллажа (TF-Luna): "
+                f"мин {telemetry.dist_min:.2f} м, медиана {telemetry.dist_median:.2f} м, "
+                f"макс {telemetry.dist_max:.2f} м (защита < 1.0 м: {guard_str})"
             )
     if len(pass_results) > 1:
         passed_total = sum(1 for pr in pass_results if pr.passed)

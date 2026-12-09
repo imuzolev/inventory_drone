@@ -36,7 +36,13 @@ from typing import Any
 import cv2
 
 from decode import Decoder, Detection
-from frame_source import CameraSource, FrameSource, ImageDirSource, VideoFileSource
+from frame_source import (
+    CameraSource,
+    FrameSource,
+    ImageDirSource,
+    TcpStreamSource,
+    VideoFileSource,
+)
 from perf import PerfMeter
 from reader_config import (
     ConfigError,
@@ -56,8 +62,8 @@ STALL_WARN_S = 5.0  # нет кадров дольше — предупрежд�
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", type=Path, default=HERE / "barcode_reader.yaml")
-    ap.add_argument("--source", choices=("camera", "video", "images"), default="camera")
-    ap.add_argument("--input", type=Path, help="видеофайл или папка/файл картинок")
+    ap.add_argument("--source", choices=("camera", "video", "images", "stream"), default="camera")
+    ap.add_argument("--input", help="видеофайл, папка/файл картинок или tcp://host:port для stream")
     ap.add_argument("--log-dir", help="вместо log.dir из конфига")
     ap.add_argument(
         "--rotate-deg",
@@ -88,9 +94,15 @@ def _device_arg(raw: str | None) -> str | int | None:
 def make_source(args: argparse.Namespace, cfg: ReaderConfig) -> FrameSource:
     if args.source == "camera":
         return CameraSource(cfg.camera)
+    if args.source == "stream":
+        return TcpStreamSource(
+            str(args.input),
+            reopen_pause_s=cfg.camera.reopen_pause_s,
+            close_timeout_s=cfg.camera.close_timeout_s,
+        )
     if args.source == "video":
-        return VideoFileSource(args.input)
-    return ImageDirSource(args.input)
+        return VideoFileSource(Path(args.input))
+    return ImageDirSource(Path(args.input))
 
 
 def setup_logging(log_file: Path) -> list[logging.Handler]:
@@ -242,7 +254,7 @@ class Reader:
             raise SourceFailed(self.source.error)
         now = time.monotonic()
         silent_s = now - last_frame_t
-        if self.source.kind == "camera" and silent_s > self.cfg.camera.stall_fail_s:
+        if self.source.kind in ("camera", "stream") and silent_s > self.cfg.camera.stall_fail_s:
             raise SourceFailed(f"нет кадров {silent_s:.0f} с (camera.stall_fail_s)")
         if silent_s > STALL_WARN_S and now - last_warn_t > STALL_WARN_S:
             log.warning("нет кадров %.0f с", silent_s)

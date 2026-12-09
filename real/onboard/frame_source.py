@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import shutil
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -16,6 +18,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlparse
 
 import cv2
 import numpy as np
@@ -353,3 +356,163 @@ class ImageDirSource:
 
     def close(self) -> None:
         return None
+
+
+STREAM_MAGIC = b"FRM1"
+STREAM_HEADER = struct.Struct("<4sIIQd")
+STREAM_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _parse_tcp_url(url: str) -> tuple[str, int]:
+    """Разобрать `tcp://host:port` или `host:port` в `(host, port)`."""
+    parsed = urlparse(url if "://" in url else f"tcp://{url}")
+    if parsed.scheme != "tcp" or not parsed.hostname or not parsed.port:
+        raise ValueError(f"неверный адрес потока {url!r}: ожидается tcp://host:port")
+    return parsed.hostname, parsed.port
+
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes | None:
+    buf = bytearray(n)
+    view = memoryview(buf)
+    got = 0
+    while got < n:
+        chunk = sock.recv_into(view[got:])
+        if chunk == 0:
+            return None
+        got += chunk
+    return bytes(buf)
+
+
+class TcpStreamSource:
+    """Поток сырых BGR-кадров по локальному TCP (например, от моста Gazebo).
+
+    Формат пакета: `<4sIIQd` (`b"FRM1"`, width, height, nbytes, t_unix) + `nbytes` байт BGR.
+    Политика latest-frame как у CameraSource: декодер всегда берёт свежий кадр без очереди.
+    """
+
+    kind = "stream"
+
+    def __init__(self, url: str, reopen_pause_s: float = 0.5, close_timeout_s: float = 3.0) -> None:
+        self._host, self._port = _parse_tcp_url(url)
+        self._reopen_pause_s = reopen_pause_s
+        self._close_timeout_s = close_timeout_s
+        self._sock: socket.socket | None = None
+        self._lock = threading.Condition()
+        self._latest: Frame | None = None
+        self._returned_idx = 0
+        self._idx = 0
+        self._reopens = 0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._error: str | None = None
+
+    @property
+    def finished(self) -> bool:
+        return self._stop.is_set()
+
+    @property
+    def captured(self) -> int:
+        return self._idx
+
+    @property
+    def reopens(self) -> int:
+        return self._reopens
+
+    @property
+    def error(self) -> str | None:
+        return self._error
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._run, name="tcp-stream", daemon=True)
+        self._thread.start()
+
+    def _connect(self) -> socket.socket | None:
+        while not self._stop.is_set():
+            try:
+                sock = socket.create_connection((self._host, self._port), timeout=2.0)
+                sock.settimeout(1.0)
+                return sock
+            except OSError:
+                if self._stop.wait(self._reopen_pause_s):
+                    return None
+        return None
+
+    def _run(self) -> None:
+        first = True
+        try:
+            while not self._stop.is_set():
+                sock = self._connect()
+                if sock is None:
+                    return
+                if not first:
+                    self._reopens += 1
+                first = False
+                self._sock = sock
+                try:
+                    self._read_loop(sock)
+                finally:
+                    self._sock = None
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+        except BaseException as e:
+            self._error = f"поток кадров упал: {e!r}"
+            log.exception("tcp-stream упал")
+            with self._lock:
+                self._lock.notify_all()
+
+    def _read_loop(self, sock: socket.socket) -> None:
+        while not self._stop.is_set():
+            try:
+                hdr = _recv_exact(sock, STREAM_HEADER.size)
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            if hdr is None:
+                return
+            magic, width, height, nbytes, t_unix = STREAM_HEADER.unpack(hdr)
+            expected = width * height * 3
+            if magic != STREAM_MAGIC or expected == 0 or nbytes != expected or nbytes > STREAM_MAX_BYTES:
+                log.warning("tcp-stream: битый заголовок (%r %dx%d %d)", magic, width, height, nbytes)
+                return
+            try:
+                payload = _recv_exact(sock, nbytes)
+            except (TimeoutError, OSError):
+                return
+            if payload is None:
+                return
+            bgr = np.frombuffer(payload, dtype=np.uint8).reshape((height, width, 3)).copy()
+            now_unix = t_unix if t_unix > 0 else time.time()
+            now_mono = time.monotonic()
+            with self._lock:
+                self._idx += 1
+                self._latest = Frame(now_unix, now_mono, self._idx, bgr)
+                self._lock.notify_all()
+
+    def next_frame(self, timeout_s: float) -> Frame | None:
+        with self._lock:
+            ok = self._lock.wait_for(
+                lambda: self._stop.is_set()
+                or self._error is not None
+                or (self._latest is not None and self._latest.idx > self._returned_idx),
+                timeout_s,
+            )
+            if not ok or self._latest is None or self._latest.idx <= self._returned_idx:
+                return None
+            self._returned_idx = self._latest.idx
+            return self._latest
+
+    def close(self) -> None:
+        self._stop.set()
+        sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        with self._lock:
+            self._lock.notify_all()
+        if self._thread is not None:
+            self._thread.join(self._close_timeout_s)

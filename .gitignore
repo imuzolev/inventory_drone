@@ -33,6 +33,7 @@ credentials*.json
 
 # Flight & scan logs / build artifacts / large media
 real/flight/logs/
+sim/out/
 build/
 install/
 log/

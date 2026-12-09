@@ -90,6 +90,11 @@ SCALED_PRESSURE = 29
 ATTITUDE = 30
 SERVO_OUTPUT_RAW = 36
 RC_CHANNELS = 65
+DISTANCE_SENSOR = 132
+
+# Ориентация дальномера вперёд (TF-Luna) в MAV_SENSOR_ORIENTATION.
+DIST_ORIENT_FORWARD = 0
+DIST_GUARD_HYST_M = 0.12
 
 # MAV_SYS_STATUS_SENSOR_RC_RECEIVER в SYS_STATUS: полётник сам сообщает, видит
 # он пульт или нет.
@@ -332,10 +337,11 @@ class ShelfController:
         маркере читалки.
     """
 
-    def __init__(self, a, hover_thr=RC_TRIM, dz_thr=0.0):
+    def __init__(self, a, hover_thr=RC_TRIM, dz_thr=0.0, pitch_back_sign=1, dz_pitch=0.0):
         self.a = a
         self.hover_thr = int(round(hover_thr))
         self.dz_thr = float(dz_thr)
+        self.dz_pitch = float(dz_pitch)
         self.shelf_top = float(getattr(a, "shelf_top", 2.5))
         self.ceiling_margin = float(getattr(a, "shelf_ceiling_margin", 0.5))
         self.tol = float(getattr(a, "shelf_tol", 0.15))
@@ -353,6 +359,20 @@ class ShelfController:
         self.pause_file = getattr(a, "shelf_pause_file", DEFAULT_PAUSE_FILE)
         self.pause_ttl = float(getattr(a, "shelf_pause_ttl", 1.5))
         self.pause_max = float(getattr(a, "shelf_pause_max", 5.0))
+        # Опциональный контур удержания дистанции до стеллажа по TF-Luna (выкл. по умолчанию).
+        self.dist_target = float(getattr(a, "dist_target", 0.0) or 0.0)
+        self.dist_min = float(getattr(a, "dist_min", 1.0) or 0.0)
+        self.dist_deadband = float(getattr(a, "dist_deadband", 0.10))
+        self.dist_kp = float(getattr(a, "dist_kp", 120.0))
+        self.dist_max_us = max(0, int(getattr(a, "dist_max_us", 100)))
+        self.dist_retreat_us = max(0, int(getattr(a, "dist_retreat_us", 120)))
+        self.dist_slew_us = max(0, int(getattr(a, "dist_slew_us", 30)))
+        self.dist_gap_m = max(0.0, float(getattr(a, "dist_gap_m", 0.0) or 0.0))
+        sign_arg = int(getattr(a, "dist_pitch_sign", 0) or 0)
+        self.pitch_back_sign = sign_arg if sign_arg in (-1, 1) else (1 if pitch_back_sign >= 0 else -1)
+        # Опциональный контролируемый боковой переход к соседней колонке (выкл. по умолчанию).
+        self.shift_sec = max(0.0, float(getattr(a, "shelf_shift_sec", 0.0) or 0.0))
+        self.shift_us = int(getattr(a, "shelf_shift_us", 0) or 0)
         self.reset()
 
     def reset(self):
@@ -364,6 +384,10 @@ class ShelfController:
         self._pause_t0 = None
         self._pause_blocked = False
         self._top_t0 = None
+        self._shift_t0 = None
+        self._pitch_off = 0.0
+        self._dist_guard = False
+        self._dist_hist = []
 
     def pop_event(self):
         ev, self.event = self.event, None
@@ -382,12 +406,87 @@ class ShelfController:
             return bool(explicit)
         return read_pause_marker(self.pause_file, t, self.pause_ttl)
 
+    def _pitch_for_distance(self, st):
+        """Подстройка `ch2` (pitch) по TF-Luna и защита `< dist_min`.
+
+        Возвращает `(pitch_pwm, guard_active, guard_event)`.
+        При `--dist-target <= 0` контур полностью выключен (`pitch_pwm = 1500`).
+        При пропадании `DISTANCE_SENSOR` (`dist_front is None`) немедленно
+        возвращает безопасный `pitch_pwm = 1500`.
+        """
+        if self.dist_target <= 0.0:
+            self._pitch_off = 0.0
+            self._dist_guard = False
+            self._dist_hist = []
+            return RC_TRIM, False, None
+
+        dist = st.get("dist_front")
+        if dist is None:
+            self._pitch_off = 0.0
+            self._dist_guard = False
+            self._dist_hist = []
+            return RC_TRIM, False, None
+
+        dist = float(dist)
+        guard_event = None
+        if self.dist_min > 0.0:
+            if not self._dist_guard and dist < self.dist_min:
+                self._dist_guard = True
+                guard_event = (
+                    "стеллаж: ЗАЩИТА дистанции %.2f м < %.2f м -> стоп и отход"
+                    % (dist, self.dist_min)
+                )
+            elif self._dist_guard and dist >= self.dist_min + DIST_GUARD_HYST_M:
+                self._dist_guard = False
+                guard_event = (
+                    "стеллаж: дистанция восстановлена (%.2f м) -> продолжаю" % dist
+                )
+
+        if self._dist_guard:
+            target_off = float(self.pitch_back_sign * self.dist_retreat_us)
+        elif self.dist_gap_m > 0.0 and dist > self.dist_target + self.dist_gap_m:
+            # Луч TF-Luna прошёл в просвет между полками/коробами — держим точку (pitch=1500),
+            # не ныряя вперёд к стеллажу и не засоряя медианный буфер.
+            target_off = 0.0
+        else:
+            # Медиана по 3 отсчётам сглаживает просветы между коробами стеллажа
+            # без задержки аварийной защиты (защита выше смотрит на сырой dist).
+            self._dist_hist.append(dist)
+            if len(self._dist_hist) > 3:
+                self._dist_hist.pop(0)
+            dist_f = sorted(self._dist_hist)[len(self._dist_hist) // 2]
+            err = self.dist_target - dist_f
+            if abs(err) <= self.dist_deadband:
+                target_off = 0.0
+            else:
+                eff = math.copysign(abs(err) - self.dist_deadband, err)
+                raw_off = self.pitch_back_sign * eff * self.dist_kp
+                if self.dz_pitch > 0.0:
+                    raw_off = through_dz(0.0, raw_off, self.dz_pitch)
+                target_off = clamp(raw_off, float(self.dist_max_us))
+
+        if self.dist_slew_us > 0:
+            self._pitch_off += clamp(target_off - self._pitch_off, float(self.dist_slew_us))
+        else:
+            self._pitch_off = target_off
+        lim = float(max(self.dist_max_us, self.dist_retreat_us))
+        self._pitch_off = clamp(self._pitch_off, lim)
+        return int(round(RC_TRIM + self._pitch_off)), self._dist_guard, guard_event
+
     def sticks(self, t, st):
-        """Вернуть полную 4-канальную команду `(1500, 1500, thr_pwm, 1500)` (стики пилота игнорируются)."""
+        """Вернуть полную 4-канальную команду `(roll, pitch, thr, yaw)` (стики пилота игнорируются)."""
+        pitch_pwm, dist_guard, guard_ev = self._pitch_for_distance(st)
+        if guard_ev:
+            self.event = guard_ev
+
         alt = st.get("alt")
         if alt is None:
-            self.phase = "стеллаж: нет барометра (вис)"
-            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+            self.phase = (
+                "стеллаж: защита дистанции (<%.1f м)" % self.dist_min
+                if dist_guard
+                else "стеллаж: нет барометра (вис)"
+            )
+            return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
 
         if self.alt0 is None:
             self.alt0 = float(alt)
@@ -398,8 +497,8 @@ class ShelfController:
         if not pause_req:
             self._pause_blocked = False
 
-        # Жёсткий потолок старше любой фазы и любой паузы читалки.
-        if alt >= hard_ceiling and self.state not in ("descend", "done"):
+        # Жёсткий потолок старше любой фазы, любой паузы читалки и защиты дистанции.
+        if alt >= hard_ceiling and self.state not in ("descend", "shift", "done"):
             self.state = "descend"
             self._pause_t0 = None
             self.phase = "стеллаж: потолок -> спуск"
@@ -407,11 +506,27 @@ class ShelfController:
                 "стеллаж: жёсткий потолок %.2f м (предел %.2f м) -> спуск"
                 % (alt, hard_ceiling)
             )
-            return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
+            return (RC_TRIM, pitch_pwm, self._thr_cmd(-self.descend_us), RC_TRIM)
+
+        # Защита от опасного сближения со стеллажом (< dist_min): стоп вертикали + мягкий отход.
+        if dist_guard:
+            self.phase = "стеллаж: защита дистанции (<%.1f м)" % self.dist_min
+            return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
 
         if self.state == "done":
             self.phase = "стеллаж: завершён (вис)"
-            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+            return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
+
+        if self.state == "shift":
+            if self._shift_t0 is None:
+                self._shift_t0 = t
+            if t - self._shift_t0 >= self.shift_sec:
+                self.state = "done"
+                self.phase = "стеллаж: завершён (вис)"
+                self.event = "стеллаж: переход к соседней колонке завершён"
+                return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
+            self.phase = "стеллаж: переход к колонке"
+            return (int(round(RC_TRIM + self.shift_us)), pitch_pwm, self.hover_thr, RC_TRIM)
 
         if self.state == "pause":
             if not pause_req:
@@ -427,7 +542,7 @@ class ShelfController:
                 )
             else:
                 self.phase = "стеллаж: пауза (штрихкод)"
-                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
 
         if self.state == "climb":
             if alt >= target_top - self.tol:
@@ -436,20 +551,20 @@ class ShelfController:
                     self._top_t0 = t
                     self.phase = "стеллаж: верх"
                     self.event = "стеллаж: достигнут верх %.2f м" % alt
-                    return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+                    return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
                 self.state = "descend"
                 self.phase = "стеллаж: спуск"
                 self.event = "стеллаж: достигнут верх %.2f м -> спуск" % alt
-                return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self._thr_cmd(-self.descend_us), RC_TRIM)
             if pause_req and not self._pause_blocked:
                 self._resume_state = "climb"
                 self.state = "pause"
                 self._pause_t0 = t
                 self.phase = "стеллаж: пауза (штрихкод)"
                 self.event = "стеллаж: пауза по сигналу читалки (%.2f м)" % alt
-                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
             self.phase = "стеллаж: подъём"
-            return (RC_TRIM, RC_TRIM, self._thr_cmd(+self.climb_us), RC_TRIM)
+            return (RC_TRIM, pitch_pwm, self._thr_cmd(+self.climb_us), RC_TRIM)
 
         if self.state == "top_hold":
             if self._top_t0 is None:
@@ -458,28 +573,37 @@ class ShelfController:
                 self.state = "descend"
                 self.phase = "стеллаж: спуск"
                 self.event = "стеллаж: начинаю спуск к %.2f м" % self.alt0
-                return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self._thr_cmd(-self.descend_us), RC_TRIM)
             self.phase = "стеллаж: верх"
-            return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+            return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
 
         if self.state == "descend":
             if alt <= self.alt0 + self.tol:
+                if self.shift_sec > 0.0 and self.shift_us != 0:
+                    self.state = "shift"
+                    self._shift_t0 = t
+                    self.phase = "стеллаж: переход к колонке"
+                    self.event = (
+                        "стеллаж: возврат к %.2f м -> переход к соседней колонке (%.1f с)"
+                        % (alt, self.shift_sec)
+                    )
+                    return (int(round(RC_TRIM + self.shift_us)), pitch_pwm, self.hover_thr, RC_TRIM)
                 self.state = "done"
                 self.phase = "стеллаж: завершён (вис)"
                 self.event = "стеллаж: возврат к исходной высоте %.2f м" % alt
-                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
             if pause_req and not self._pause_blocked and alt < hard_ceiling:
                 self._resume_state = "descend"
                 self.state = "pause"
                 self._pause_t0 = t
                 self.phase = "стеллаж: пауза (штрихкод)"
                 self.event = "стеллаж: пауза на спуске (%.2f м)" % alt
-                return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+                return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
             self.phase = "стеллаж: спуск"
-            return (RC_TRIM, RC_TRIM, self._thr_cmd(-self.descend_us), RC_TRIM)
+            return (RC_TRIM, pitch_pwm, self._thr_cmd(-self.descend_us), RC_TRIM)
 
         self.phase = "стеллаж: завершён (вис)"
-        return (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
+        return (RC_TRIM, pitch_pwm, self.hover_thr, RC_TRIM)
 
 
 class Supervisor:
@@ -490,7 +614,7 @@ class Supervisor:
     None (ничего не делать), RELEASE (снять подмену) или четвёрка мкс.
     """
 
-    def __init__(self, a, hover_thr=RC_TRIM, dz=(0.0, 0.0, 0.0)):
+    def __init__(self, a, hover_thr=RC_TRIM, dz=(0.0, 0.0, 0.0), pitch_back_sign=1):
         self.a = a
         self.plan = plan_for(
             a.do,
@@ -502,8 +626,15 @@ class Supervisor:
         )
         self.hover_thr = hover_thr
         dz_thr = dz[1] if isinstance(dz, (tuple, list)) else float(dz)
+        dz_pitch = dz[0] if isinstance(dz, (tuple, list)) and len(dz) > 0 else 0.0
         self.shelf = (
-            ShelfController(a, hover_thr=hover_thr, dz_thr=dz_thr)
+            ShelfController(
+                a,
+                hover_thr=hover_thr,
+                dz_thr=dz_thr,
+                pitch_back_sign=pitch_back_sign,
+                dz_pitch=dz_pitch,
+            )
             if a.do == "shelf"
             else None
         )
@@ -565,23 +696,37 @@ class Supervisor:
 
     def why_not_take(self, st):
         """Причина не брать управление, или None."""
+        take_mode = getattr(self.a, "take_mode", "any")
+        allow_loiter = take_mode in ("loiter", "alt_or_loiter")
         if self.headless_allowed(st):
             if not st.get("armed"):
                 return "страница ждёт ARM"
-            if st["mode"] != MODE_ALT_HOLD:
-                return "страница требует ALT_HOLD"
+            allowed_hl = (MODE_ALT_HOLD, MODE_LOITER) if allow_loiter else (MODE_ALT_HOLD,)
+            if st["mode"] not in allowed_hl:
+                return (
+                    "страница требует ALT_HOLD/LOITER"
+                    if allow_loiter
+                    else "страница требует ALT_HOLD"
+                )
             return None
-        if st["mode"] not in PI_MODES:
+        allowed_pi = PI_MODES + (MODE_LOITER,) if allow_loiter else PI_MODES
+        if st["mode"] not in allowed_pi:
             return "%s — не мультироторный режим" % mode_name(st["mode"])
-        if (
-            getattr(self.a, "take_mode", "any") == "alt_hold"
-            and st["mode"] != MODE_ALT_HOLD
-        ):
+        if take_mode == "alt_hold" and st["mode"] != MODE_ALT_HOLD:
             return (
                 "%s — в полёте передача только в ALT_HOLD"
                 " (на стенде --take-mode any)" % mode_name(st["mode"])
             )
-        if self.a.do in ("climb", "shelf") and st["mode"] != MODE_ALT_HOLD:
+        if take_mode == "loiter" and st["mode"] != MODE_LOITER:
+            return "%s — передача разрешена только в LOITER (--take-mode loiter)" % mode_name(
+                st["mode"]
+            )
+        if take_mode == "alt_or_loiter" and st["mode"] not in (MODE_ALT_HOLD, MODE_LOITER):
+            return "%s — передача разрешена только в ALT_HOLD или LOITER" % mode_name(
+                st["mode"]
+            )
+        vert_modes = (MODE_ALT_HOLD, MODE_LOITER) if allow_loiter else (MODE_ALT_HOLD,)
+        if self.a.do in ("climb", "shelf") and st["mode"] not in vert_modes:
             return "упражнение %s только в ALT_HOLD (в %s стик газа — тяга)" % (
                 self.a.do,
                 mode_name(st["mode"]),
@@ -660,7 +805,11 @@ class Supervisor:
             if self.headless_allowed(st):
                 self.base = (RC_TRIM, RC_TRIM, self.hover_thr, RC_TRIM)
             else:
-                thr = self.hover_thr if st["mode"] == MODE_ALT_HOLD else st["thr_in"]
+                thr = (
+                    self.hover_thr
+                    if st["mode"] in (MODE_ALT_HOLD, MODE_LOITER)
+                    else st["thr_in"]
+                )
                 self.base = (st["roll_in"], st["pitch_in"], thr, st["yaw_in"])
             self.mode_at_take = st["mode"]
             self.armed_at_take = bool(st.get("armed"))
@@ -1186,6 +1335,15 @@ def throttle_dz_us(m):
     return dz_us
 
 
+def pitch_dz_us(m):
+    """Мёртвая зона тангажа RC2_DZ в микросекундах (0.0 если не прочиталась)."""
+    dz = get_param(m, "RC2_DZ")
+    if dz is None or dz <= 0:
+        return 0.0
+    print("мёртвая зона тангажа RC2_DZ: %.0f мкс" % dz)
+    return float(dz)
+
+
 def num(v, fmt="%.1f"):
     return "" if v is None else fmt % v
 
@@ -1243,13 +1401,33 @@ def main(a):
         (SCALED_PRESSURE, 100000),
         (SYS_STATUS, 200000),
         (SERVO_OUTPUT_RAW, 100000),
+        (DISTANCE_SENSOR, 100000),
     ):
         request_stream(m, msg_id, us)
 
     preflight(m, a)
     a.max_angle = angle_limit(m, a)
     dz_thr = throttle_dz_us(m) if a.do == "shelf" else 0.0
-    sup = Supervisor(a, hover_throttle(m, a.hover_thr), dz=(0.0, dz_thr, 0.0))
+    dz_pitch = 0.0
+    pitch_back_sign = 1
+    if a.do == "shelf" and getattr(a, "dist_target", 0.0) > 0.0:
+        dz_pitch = pitch_dz_us(m)
+        sign_arg = int(getattr(a, "dist_pitch_sign", 0) or 0)
+        if sign_arg in (-1, 1):
+            pitch_back_sign = sign_arg
+        else:
+            rc2_rev = get_param(m, "RC2_REVERSED")
+            pitch_back_sign = -1 if (rc2_rev is not None and int(round(rc2_rev)) == 1) else 1
+        print(
+            "дальномер TF-Luna: цель %.2f м, защита <%.2f м, знак pitch назад=%+d"
+            % (a.dist_target, getattr(a, "dist_min", 1.0), pitch_back_sign)
+        )
+    sup = Supervisor(
+        a,
+        hover_throttle(m, a.hover_thr),
+        dz=(dz_pitch, dz_thr, 0.0),
+        pitch_back_sign=pitch_back_sign,
+    )
     deadline(a, sup)
     echo = EchoWatch(a.echo_window)
     operator = OperatorCommands()
@@ -1262,7 +1440,7 @@ def main(a):
         "ovr_roll,ovr_pitch,ovr_thr,ovr_yaw,"
         "roll_deg,pitch_deg,tilt_deg,rate_dps,alt,volts,"
         "out1,out2,out3,out4,faza,"
-        "yaw_deg,armed,ch1,ch2,ch3,ch4,ch5,ch6,ch7,ch8\n"
+        "yaw_deg,armed,ch1,ch2,ch3,ch4,ch5,ch6,ch7,ch8,dist_front_m\n"
     )
     durable_flush(log)
     sync_parent(a.log)
@@ -1287,14 +1465,16 @@ def main(a):
         "pitch_deg": None,
         "yaw_deg": None,
         "alt": None,
+        "dist_front": None,
         "outs": (0, 0, 0, 0),
     }
     roll_deg = pitch_deg = 0.0
     yaw_deg = None
     alt = None
+    dist_front = None
     p0 = None
     outs = (0, 0, 0, 0)
-    t_rc = t_att = t_baro = None
+    t_rc = t_att = t_baro = t_dist_front = None
     t0 = time.time()
     t_send = 0.0
     t_rel = 0.0
@@ -1325,6 +1505,7 @@ def main(a):
                     "SYS_STATUS",
                     "SERVO_OUTPUT_RAW",
                     "HEARTBEAT",
+                    "DISTANCE_SENSOR",
                 ],
                 blocking=True,
                 timeout=0.2,
@@ -1384,14 +1565,34 @@ def main(a):
                 elif kind == "HEARTBEAT":
                     st["mode"] = msg.custom_mode
                     st["armed"] = bool(msg.base_mode & 128)
+                elif kind == "DISTANCE_SENSOR":
+                    if getattr(msg, "orientation", None) == DIST_ORIENT_FORWARD:
+                        cur_cm = getattr(msg, "current_distance", 0)
+                        dmin_cm = getattr(msg, "min_distance", 0)
+                        dmax_cm = getattr(msg, "max_distance", 0)
+                        qual = getattr(msg, "signal_quality", 0)
+                        # В MAVLink signal_quality == 1 означает невалидное/вне диапазона измерение.
+                        if (
+                            cur_cm > 0
+                            and qual != 1
+                            and (dmin_cm == 0 or cur_cm >= dmin_cm)
+                            and (dmax_cm == 0 or cur_cm <= dmax_cm)
+                        ):
+                            dist_front = cur_cm / 100.0
+                            t_dist_front = now
 
             st["rc_age"] = None if t_rc is None else now - t_rc
             st["att_age"] = None if t_att is None else now - t_att
             baro_age = None if t_baro is None else now - t_baro
             alt_fresh = alt if (baro_age is not None and baro_age <= a.tel_timeout) else None
+            dist_age = None if t_dist_front is None else now - t_dist_front
+            dist_front_fresh = (
+                dist_front if (dist_age is not None and dist_age <= a.tel_timeout) else None
+            )
             st["pitch_deg"] = pitch_deg
             st["yaw_deg"] = yaw_deg
             st["alt"] = alt_fresh
+            st["dist_front"] = dist_front_fresh
             st["outs"] = outs
 
             request = operator.take()
@@ -1488,7 +1689,7 @@ def main(a):
             log.write(
                 "%.2f,%.3f,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,"
                 "%.1f,%.1f,%s,%s,%s,%s,%d,%d,%d,%d,%s,%s,%s,"
-                "%s,%s,%s,%s,%s,%s,%s,%s\n"
+                "%s,%s,%s,%s,%s,%s,%s,%s,%s\n"
                 % (
                     now - t0,
                     now,
@@ -1519,6 +1720,7 @@ def main(a):
                     num(yaw_deg),
                     int(st["armed"]),
                     *st["rc"],
+                    "" if dist_front_fresh is None else "%.2f" % dist_front_fresh,
                 )
             )
             if now - t_flush >= 0.2:
@@ -1560,8 +1762,9 @@ def build_parser():
     p.add_argument(
         "--take-mode",
         default="alt_hold",
-        choices=["alt_hold", "any"],
-        help="в каких режимах Pi имеет право взять управление (alt_hold — полёт, any — стенд)",
+        choices=["alt_hold", "loiter", "alt_or_loiter", "any"],
+        help="в каких режимах Pi имеет право взять управление "
+        "(alt_hold — полёт, loiter / alt_or_loiter — GPS-denied с MTF-01, any — стенд)",
     )
     p.add_argument(
         "--go-ch",
@@ -1716,6 +1919,74 @@ def build_parser():
         type=float,
         default=5.0,
         help="максимальная длительность одной паузы по штрихкоду, с",
+    )
+    # --- опциональное удержание дистанции по TF-Luna и переход к соседней колонке (S2) ---
+    p.add_argument(
+        "--dist-target",
+        type=float,
+        default=0.0,
+        help="целевая дистанция до стеллажа по TF-Luna, м (0 = выключено; обычно 1.5)",
+    )
+    p.add_argument(
+        "--dist-min",
+        type=float,
+        default=1.0,
+        help="минимально безопасная дистанция до стеллажа, м (< dist-min -> стоп набора и отход)",
+    )
+    p.add_argument(
+        "--dist-deadband",
+        type=float,
+        default=0.10,
+        help="мёртвая зона контроллера дистанции, м",
+    )
+    p.add_argument(
+        "--dist-kp",
+        type=float,
+        default=120.0,
+        help="пропорциональный коэффициент подстройки pitch по дистанции, мкс/м",
+    )
+    p.add_argument(
+        "--dist-max-us",
+        type=int,
+        default=100,
+        help="максимальное отклонение ch2 (pitch) при удержании дистанции, мкс",
+    )
+    p.add_argument(
+        "--dist-retreat-us",
+        type=int,
+        default=120,
+        help="отклонение ch2 (pitch) при срабатывании защиты < --dist-min (отход назад), мкс",
+    )
+    p.add_argument(
+        "--dist-slew-us",
+        type=int,
+        default=30,
+        help="ограничение скорости изменения ch2 (pitch), мкс/шаг (0 = без ограничения)",
+    )
+    p.add_argument(
+        "--dist-gap-m",
+        type=float,
+        default=0.0,
+        help="игнорировать просветы между полками дальше dist-target + dist-gap-m, м (0 = выключено)",
+    )
+    p.add_argument(
+        "--dist-pitch-sign",
+        type=int,
+        choices=(-1, 0, 1),
+        default=0,
+        help="знак ch2 для отхода назад (+1 при RC2_REVERSED=0, -1 при RC2_REVERSED=1, 0 = авто)",
+    )
+    p.add_argument(
+        "--shelf-shift-sec",
+        type=float,
+        default=0.0,
+        help="опциональный боковой переход к соседней колонке после спуска, с (0 = выключено)",
+    )
+    p.add_argument(
+        "--shelf-shift-us",
+        type=int,
+        default=0,
+        help="отклонение ch1 (roll) при переходе к соседней колонке, мкс (+ вправо, - влево)",
     )
     p.add_argument("--log", default=next_log("fpv"))
     return p

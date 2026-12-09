@@ -1,0 +1,40 @@
+# Профиль real/onboard/barcode_reader.py для 3D-симуляции Gazebo (камера DV20 1920x1080, HFOV 52°).
+# Схема строго совпадает с real/onboard/barcode_reader.yaml.
+
+camera:
+  device: /dev/video0
+  width: 1920
+  height: 1080
+  fourcc: MJPG
+  fps: 20
+  reopen_pause_s: 0.5
+  stall_fail_s: 60.0
+  require_format: false
+  v4l2_ctl_timeout_s: 2.0
+  close_timeout_s: 3.0
+  v4l2_controls: {}
+
+rotate:
+  deg: 0
+
+decode:
+  formats: [QR, Code128]
+  value_pattern: '^\d{6}$'
+
+log:
+  dir: /mnt/c/CORTEXIS/inventory_drone/sim/out/scan_logs
+  repeat_row_interval_s: 0.5
+  evidence_jpeg_quality: 90
+  evidence_queue: 64
+  close_timeout_s: 5.0
+
+perf:
+  interval_s: 2.0
+
+timing:
+  cam_lag_s: 0.0
+
+pause_marker:
+  enabled: true
+  path: /dev/shm/inventory-barcode-pause
+  confirm_reads: 3

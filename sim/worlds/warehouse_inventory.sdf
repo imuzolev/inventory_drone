@@ -1,0 +1,210 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="warehouse_inventory">
+    <physics name="1ms" type="ignore">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <gravity>0 0 -9.80665</gravity>
+    <magnetic_field>6e-06 2.3e-05 -4.2e-05</magnetic_field>
+    <atmosphere type="adiabatic"/>
+
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>55.7558</latitude_deg>
+      <longitude_deg>37.6173</longitude_deg>
+      <elevation>150.0</elevation>
+    </spherical_coordinates>
+
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-sensors-system" name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-apply-link-wrench-system" name="gz::sim::systems::ApplyLinkWrench"/>
+
+    <scene>
+      <ambient>0.65 0.65 0.65 1</ambient>
+      <background>0.75 0.78 0.82 1</background>
+      <shadows>false</shadows>
+      <grid>false</grid>
+    </scene>
+
+    <gui fullscreen="0">
+      <plugin filename="MinimalScene" name="3D View">
+        <gz-gui>
+          <title>3D View</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="string" key="state">docked</property>
+        </gz-gui>
+        <engine>ogre2</engine>
+        <scene>scene</scene>
+        <ambient_light>0.65 0.65 0.65</ambient_light>
+        <background_color>0.75 0.78 0.82</background_color>
+        <camera_pose>-2.4 -2.2 2.2 0 0.35 0.65</camera_pose>
+      </plugin>
+      <plugin filename="WorldControl" name="World control">
+        <gz-gui>
+          <title>World control</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">72</property>
+          <property type="double" key="width">145</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="left" target="left"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <play_pause>true</play_pause>
+        <step>true</step>
+        <start_paused>false</start_paused>
+      </plugin>
+      <plugin filename="GzSceneManager" name="Scene Manager">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="InteractiveViewControl" name="Interactive view control">
+        <gz-gui>
+          <property key="resizable" type="bool">false</property>
+          <property key="width" type="double">5</property>
+          <property key="height" type="double">5</property>
+          <property key="state" type="string">floating</property>
+          <property key="showTitleBar" type="bool">false</property>
+        </gz-gui>
+      </plugin>
+      <plugin filename="WorldStats" name="World stats">
+        <gz-gui>
+          <title>World stats</title>
+          <property type="bool" key="showTitleBar">false</property>
+          <property type="bool" key="resizable">false</property>
+          <property type="double" key="height">110</property>
+          <property type="double" key="width">290</property>
+          <property type="double" key="z">1</property>
+          <property type="string" key="state">floating</property>
+          <anchors target="3D View">
+            <line own="right" target="right"/>
+            <line own="bottom" target="bottom"/>
+          </anchors>
+        </gz-gui>
+        <sim_time>true</sim_time>
+        <real_time>true</real_time>
+        <real_time_factor>true</real_time_factor>
+        <iterations>true</iterations>
+      </plugin>
+    </gui>
+
+    <!-- Равномерное складское освещение (без жёстких теней и бликов на этикетках) -->
+    <light name="ceiling_dir" type="directional">
+      <pose>0 0 5 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>0.85</intensity>
+      <direction>0.25 0.05 -1.0</direction>
+      <diffuse>0.92 0.92 0.90 1</diffuse>
+      <specular>0.05 0.05 0.05 1</specular>
+    </light>
+    <light name="aisle_rack_fill" type="directional">
+      <pose>-2 0 2 0 0 0</pose>
+      <cast_shadows>false</cast_shadows>
+      <intensity>0.75</intensity>
+      <direction>1.0 0.0 -0.25</direction>
+      <diffuse>0.98 0.98 0.98 1</diffuse>
+      <specular>0.02 0.02 0.02 1</specular>
+    </light>
+
+    <!-- Контрастный плиточный пол склада (12x12 м, тайлы 2x2 м для MTF-01 optical flow) -->
+    <model name="warehouse_floor">
+      <static>true</static>
+      <link name="floor_link">
+        <collision name="floor_col">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>16 16</size>
+            </plane>
+          </geometry>
+          <surface>
+            <friction>
+              <ode><mu>1.0</mu><mu2>1.0</mu2></ode>
+            </friction>
+          </surface>
+        </collision>
+        <visual name="floor_tile_0">
+          <pose>0 0 0 0 0 0</pose>
+          <geometry><plane><normal>0 0 1</normal><size>12 12</size></plane></geometry>
+          <material>
+            <ambient>0.9 0.9 0.9 1</ambient>
+            <diffuse>0.9 0.9 0.9 1</diffuse>
+            <specular>0.05 0.05 0.05 1</specular>
+            <pbr>
+              <metal>
+                <albedo_map>textures/floor_tiles.png</albedo_map>
+                <roughness>0.88</roughness>
+                <metalness>0.0</metalness>
+              </metal>
+            </pbr>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Стены и потолок склада (высота 5 м — реалистичный ориентир жёсткого потолка) -->
+    <model name="warehouse_shell">
+      <static>true</static>
+      <link name="shell_link">
+        <visual name="wall_east">
+          <pose>6.0 0 2.5 0 0 0</pose>
+          <geometry><box><size>0.15 12.0 5.0</size></box></geometry>
+          <material><ambient>0.72 0.74 0.76 1</ambient><diffuse>0.72 0.74 0.76 1</diffuse></material>
+        </visual>
+        <visual name="wall_west">
+          <pose>-6.0 0 2.5 0 0 0</pose>
+          <geometry><box><size>0.15 12.0 5.0</size></box></geometry>
+          <material><ambient>0.72 0.74 0.76 1</ambient><diffuse>0.72 0.74 0.76 1</diffuse></material>
+        </visual>
+        <visual name="wall_north">
+          <pose>0 6.0 2.5 0 0 0</pose>
+          <geometry><box><size>12.0 0.15 5.0</size></box></geometry>
+          <material><ambient>0.70 0.72 0.75 1</ambient><diffuse>0.70 0.72 0.75 1</diffuse></material>
+        </visual>
+        <visual name="wall_south">
+          <pose>0 -6.0 2.5 0 0 0</pose>
+          <geometry><box><size>12.0 0.15 5.0</size></box></geometry>
+          <material><ambient>0.70 0.72 0.75 1</ambient><diffuse>0.70 0.72 0.75 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Основной тестовый стеллаж: передняя плоскость этикеток на x = 1.64 м
+         (при дроне в x = 0.0 и камере/TF-Luna в x = +0.14 м -> ровно 1.50 м до этикеток) -->
+    <include>
+      <name>rack_main</name>
+      <pose>1.64 0.0 0.0 0 0 0</pose>
+      <uri>model://warehouse_rack</uri>
+    </include>
+
+    <!-- Калибровочный стенд с ladder.pdf (Э0.4) в проходе сбоку (y = +3.6 м) -->
+    <include>
+      <name>calibration_stand</name>
+      <pose>1.64 3.6 0.0 0 0 0</pose>
+      <uri>model://calibration_stand</uri>
+    </include>
+
+    <!-- Квадрокоптер inventory_drone в стартовой точке прохода (нос смотрит на +X -> стеллаж) -->
+    <include>
+      <name>iris_inventory</name>
+      <pose>0.0 0.0 0.20 0 0 0</pose>
+      <uri>model://iris_inventory</uri>
+    </include>
+  </world>
+</sdf>

@@ -1,0 +1,179 @@
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <model name="calibration_stand">
+    <static>true</static>
+    <link name="stand_link">
+      <collision name="stand_board_col">
+        <pose>0.0200 0.0000 1.1500 0 0 0</pose>
+        <geometry><box><size>0.0400 1.2000 1.6000</size></box></geometry>
+      </collision>
+      <visual name="stand_board_vis">
+        <pose>0.0200 0.0000 1.1500 0 0 0</pose>
+        <geometry><box><size>0.0400 1.2000 1.6000</size></box></geometry>
+        <material>
+          <ambient>0.860 0.860 0.840 1.000</ambient>
+          <diffuse>0.860 0.860 0.840 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="stand_leg_l_col">
+        <pose>0.0600 0.5000 0.1800 0 0 0</pose>
+        <geometry><box><size>0.3500 0.0600 0.3600</size></box></geometry>
+      </collision>
+      <visual name="stand_leg_l_vis">
+        <pose>0.0600 0.5000 0.1800 0 0 0</pose>
+        <geometry><box><size>0.3500 0.0600 0.3600</size></box></geometry>
+        <material>
+          <ambient>0.280 0.280 0.300 1.000</ambient>
+          <diffuse>0.280 0.280 0.300 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <collision name="stand_leg_r_col">
+        <pose>0.0600 -0.5000 0.1800 0 0 0</pose>
+        <geometry><box><size>0.3500 0.0600 0.3600</size></box></geometry>
+      </collision>
+      <visual name="stand_leg_r_vis">
+        <pose>0.0600 -0.5000 0.1800 0 0 0</pose>
+        <geometry><box><size>0.3500 0.0600 0.3600</size></box></geometry>
+        <material>
+          <ambient>0.280 0.280 0.300 1.000</ambient>
+          <diffuse>0.280 0.280 0.300 1.000</diffuse>
+          <specular>0.08 0.08 0.08 1</specular>
+        </material>
+      </visual>
+      <visual name="ladder_qr_1">
+        <pose>-0.00200 0.34000 1.42000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.11048 0.13048</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990101_qr_80mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="ladder_qr_2">
+        <pose>-0.00200 0.00000 1.42000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.16571 0.18571</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990201_qr_120mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="ladder_qr_3">
+        <pose>-0.00200 -0.36000 1.42000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.20714 0.22714</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990301_qr_150mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="ladder_c128_1">
+        <pose>-0.00200 0.34000 0.92000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.08800 0.07000</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990401_c128_1mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="ladder_c128_2">
+        <pose>-0.00200 0.00000 0.92000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.13200 0.09500</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990501_c128_1.5mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+      <visual name="ladder_c128_3">
+        <pose>-0.00200 -0.34000 0.92000 1.5707963 0.0000000 -1.5707963</pose>
+        <cast_shadows>false</cast_shadows>
+        <geometry>
+          <plane>
+            <normal>0 0 1</normal>
+            <size>0.22000 0.14500</size>
+          </plane>
+        </geometry>
+        <material>
+          <ambient>1.0 1.0 1.0 1</ambient>
+          <diffuse>1.0 1.0 1.0 1</diffuse>
+          <specular>0.01 0.01 0.01 1</specular>
+          <pbr>
+            <metal>
+              <albedo_map>textures/ladder_990601_c128_2.5mm.png</albedo_map>
+              <roughness>0.96</roughness>
+              <metalness>0.0</metalness>
+            </metal>
+          </pbr>
+        </material>
+      </visual>
+    </link>
+  </model>
+</sdf>
