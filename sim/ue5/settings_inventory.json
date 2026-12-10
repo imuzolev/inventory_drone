@@ -1,0 +1,139 @@
+{
+  "SeeDocsAt": "https://cosys-lab.github.io/Cosys-AirSim/settings/",
+  "SettingsVersion": 2.0,
+  "SimMode": "Multirotor",
+  "OriginGeopoint": {
+    "Latitude": 47.641468,
+    "Longitude": -122.140165,
+    "Altitude": 122
+  },
+  "CameraDirector": {
+    "FollowDistance": -3.0
+  },
+  "SubWindows": [
+    {"WindowID": 0, "CameraName": "cam_left", "ImageType": 0, "VehicleName": "Copter", "Visible": false},
+    {"WindowID": 1, "CameraName": "cam_right", "ImageType": 0, "VehicleName": "Copter", "Visible": false},
+    {"WindowID": 2, "CameraName": "cam_down", "ImageType": 0, "VehicleName": "Copter", "Visible": false}
+  ],
+  "Vehicles": {
+    "Copter": {
+      "VehicleType": "ArduCopter",
+      "UseSerial": false,
+      "LocalHostIp": "0.0.0.0",
+      "UdpIp": "127.0.0.1",
+      "UdpPort": 9013,
+      "ControlPort": 9012,
+      "X": 2.0,
+      "Y": -26.0,
+      "Z": 0.20,
+      "Yaw": -90,
+      "EnableCollisionPassthrogh": false,
+      "EnableCollisions": true,
+      "AllowAPIAlways": true,
+      "Sensors": {
+        "Imu": { "SensorType": 2, "Enabled": true },
+        "Gps": { "SensorType": 3, "Enabled": true },
+        "Magnetometer": { "SensorType": 4, "Enabled": true },
+        "Barometer": { "SensorType": 1, "Enabled": true },
+        "dist_down": {
+          "SensorType": 5,
+          "Enabled": true,
+          "ExternalController": false,
+          "MinDistance": 0.02,
+          "MaxDistance": 8.0,
+          "X": 0.0, "Y": 0.0, "Z": 0.08,
+          "Roll": 0, "Pitch": -90, "Yaw": 0,
+          "DrawDebugPoints": false
+        },
+        "dist_front": {
+          "SensorType": 5,
+          "Enabled": true,
+          "ExternalController": false,
+          "MinDistance": 0.2,
+          "MaxDistance": 8.0,
+          "X": 0.45, "Y": 0.0, "Z": 0.0,
+          "Roll": 0, "Pitch": 0, "Yaw": 0,
+          "DrawDebugPoints": false
+        },
+        "dist_left": {
+          "SensorType": 5,
+          "Enabled": true,
+          "ExternalController": false,
+          "MinDistance": 0.2,
+          "MaxDistance": 8.0,
+          "X": 0.0, "Y": -0.45, "Z": 0.0,
+          "Roll": 0, "Pitch": 0, "Yaw": -90,
+          "DrawDebugPoints": false
+        },
+        "dist_right": {
+          "SensorType": 5,
+          "Enabled": true,
+          "ExternalController": false,
+          "MinDistance": 0.2,
+          "MaxDistance": 8.0,
+          "X": 0.0, "Y": 0.45, "Z": 0.0,
+          "Roll": 0, "Pitch": 0, "Yaw": 90,
+          "DrawDebugPoints": false
+        }
+      },
+      "Cameras": {
+        "cam_left": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 960,
+              "Height": 540,
+              "FOV_Degrees": 68,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            }
+          ],
+          "X": 0.0, "Y": -0.45, "Z": 0.0,
+          "Roll": 0, "Pitch": 0, "Yaw": -90
+        },
+        "cam_right": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 960,
+              "Height": 540,
+              "FOV_Degrees": 68,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            }
+          ],
+          "X": 0.0, "Y": 0.45, "Z": 0.0,
+          "Roll": 0, "Pitch": 0, "Yaw": 90
+        },
+        "cam_down": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 800,
+              "Height": 450,
+              "FOV_Degrees": 86,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            }
+          ],
+          "X": 0.0, "Y": 0.0, "Z": 0.08,
+          "Roll": 0, "Pitch": -90, "Yaw": 0
+        },
+        "cam_3rd": {
+          "CaptureSettings": [
+            {
+              "ImageType": 0,
+              "Width": 800,
+              "Height": 450,
+              "FOV_Degrees": 82,
+              "AutoExposureSpeed": 100,
+              "MotionBlurAmount": 0
+            }
+          ],
+          "X": -2.2, "Y": 0.0, "Z": -0.70,
+          "Roll": 0, "Pitch": -14, "Yaw": 0
+        }
+      }
+    }
+  }
+}

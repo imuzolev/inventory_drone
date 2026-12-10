@@ -1,6 +1,6 @@
 # CURRENT_STATE.md — Текущее состояние проекта (`inventory_drone`)
 
-**Обновлено:** `09.12.2026`  
+**Обновлено:** `10.12.2026`  
 Обзор системы — [`PROJECT_SUMMARY.md`](PROJECT_SUMMARY.md) · Железо — [`HARDWARE_SPEC.md`](HARDWARE_SPEC.md) · План работ — [`TASKS.md`](TASKS.md) · Журнал ошибок — [`ERROR_LOG.md`](ERROR_LOG.md).
 
 ---
@@ -36,6 +36,7 @@
   - **S1 (`sim/out/s1_20261209_192706`, `ALT_HOLD`, DV20 1080p):** распознано **14/16 (88%)** (QR 7/8, Code128 7/8; полки 1–3 по 100%, полка 4 — 50%), `0` срывов `echo`/`rc_ok`, `2907/2907` строк полного 4-канального перехвата (вкл. шевеление стиков пилота), `5` пауз по штрихкоду (`0.4 с`).
   - **S2 (`sim/out/s2_20261209_195454`, честный GPS-denied `GPS_TYPE=0`, `gps_fix=0`, MTF-01 + TF-Luna, `LOITER`, 7/7 PASS):** распознано **16/16 (100%)** (QR 8/8, Code128 8/8; все 4 полки по 100%), удержание точки под порывом (`dx=0.20 м`, `dy=0.18 м`, `tilt=5.4°`), `1` срабатывание защиты `< 1.0 м` (`min=0.91 м`, медиана `1.43 м`, `max=2.34 м`), `8` пауз (`0.9 с`), `0` срывов `echo`/`rc_ok`, `5863/5863` строк 4-осевого перехвата (`0` нарушений).
   - **S3 (`sim/out/s3_20261209_215714`, двухсторонний коридор L + R, 4 яруса с разворотами 180° + одновременное сканирование обеих сторон + посадка на ArUco + Excel `.xlsx`, 12/12 PASS):** распознано **96/96 QR (100%)** (**48/48 ячеек `LA1..LF4` и `RA1..RF4`**, **48/48 коробок `LA..LX` и `RA..RX`**, **48/48 пар `OK`** — Левый `24/24 = 100%`, Правый `24/24 = 100%`), проход вдоль обоих стеллажей на 4 высотах (`0.5 / 1.0 / 1.5 / 2.0 м`) с 3 разворотами на 180° (`CorridorShelfController`), одновременный запуск двух `barcode_reader.py` (`cam_left` + `cam_right`), посадка по нижней камере на ArUco ID=0 в точке взлёта `(-2.60, 0.00)` с ошибкой **`0.036 м` (3.6 см)**, `42` паузы (`12.4 с`), `0` срывов `echo`/`rc_ok`, `37043/37043` строк 4-осевого перехвата (`0` нарушений), 6 валидных MP4 (сетка 2×2: `LEFT CAM (QR)` | `RIGHT CAM (QR)` / `DOWNWARD (ARUCO)` | `3RD PERSON (AISLE)` + `cam_top.mp4`).
+  - **UE 5.2 (`sim/ue5/`, `sim/out/ue5_20261210_093621`, `10.12.2026` — фотореалистичный склад `factory.umap` + Cosys-AirSim + ArduCopter SITL на реальных модулях `real/`):** подтверждён полный 4-ярусный сквозной проход по двухстороннему коридору 3.5 м (`0.65 / 1.70 / 3.12 / 4.57 м`, длина `10.6 м`, честный GPS-denied `GPS_TYPE=0`/`gps_fix=0`): распознано **96/96 QR (100%)**, подтверждено **48/48 пар `OK` (100%)** в `inventory_report.xlsx` (Левый `24/24`, Правый `24/24`, все 4 яруса по `12/12`), точная посадка на ArUco ID=0 с ошибкой **`0.042 м` (4.2 см)** (с предварительным снижением `transit_to_pad` с `4.57 м` до `~1.8 м` и компенсацией наклона камеры в `ue5_bridge.py`), `33` паузы (`13.4 с`), `0` срывов `echo`/`rc_ok`, `61322/61322` строк полного 4-осевого перехвата (`0` нарушений, включая тест стиков пилота), 5 валидных H.264 MP4 (`ffprobe` OK). Подробности — в [`sim/ue5/README.md`](sim/ue5/README.md).
 - **Точечные добавления S1–S3 в `real/` (100% обратная совместимость с реальным бортом):**
   - `real/onboard/` (`frame_source.py`, `barcode_reader.py`): источник `--source stream --input tcp://host:port` (stdlib + numpy, политика *latest-frame*, без импортов Gazebo; тесты `test_stream_source.py`).
   - `real/flight/ardupilot/`: приём `DISTANCE_SENSOR` (`orient=0/25`) и `LOCAL_POSITION_NED`, колонка `dist_front_m`, опциональный допуск `LOITER`, контур дистанции TF-Luna, многосекционный контроллер `warehouse_mission.py` (`SnakeShelfController`, `--shelf-sections 3`) и визуальная посадка на ArUco `aruco_landing.py` (`ArucoDetector`, `ArucoLandingController`, `--aruco-file`; тесты `test_shelf_distance_and_loiter.py`, `test_aruco_and_snake.py`).
@@ -57,13 +58,15 @@
 | **Э3** | `--do shelf` + `PauseMarker` (Э3.3) + `install_flight.sh` + 1D-физика/E2E | ✅ Программная часть готова на 100%; ⏳ стенд без винтов на OP5B (Э3.1–Э3.2) |
 | **Э4** | Автономный проход вдоль стеллажа в воздухе (`--do shelf`, 4 канала + читалка) | ⏳ После Э2 и Э3.2 |
 | **S1–S3** | Изолированная 3D-симуляция [`sim/`](sim/) (Gazebo Harmonic + ArduCopter SITL на реальных модулях `real/`) | ✅ **Выполнено** (S1 `14/16 = 88%`, S2 GPS-denied `16/16 = 100%`, S3 двухсторонний коридор L+R: 4 яруса с разворотами 180°, `96/96 QR = 100%`, `48/48` пар `OK` в `.xlsx`, посадка на ArUco `0.036 м`, 12/12 PASS) |
+| **UE 5.2** | Фотореалистичная 3D-симуляция [`sim/ue5/`](sim/ue5/) (`factory.umap` + Cosys-AirSim + ArduCopter SITL на реальных модулях `real/`) | ✅ **Выполнено (`10.12.2026`)** (`sim/out/ue5_20261210_093621`: 4 яруса `0.65..4.57 м`, GPS-denied, `96/96 QR = 100%`, `48/48` пар `OK` в `.xlsx`, посадка ArUco **`0.042 м`**, `61322/61322` RPY OK, 5 MP4 OK) |
 
 ---
 
 ## 3. Текущие проверки (локально на ПК, без железа)
 
 - `py -3 -m py_compile` по всем `.py` в `real/flight/`, `real/onboard/`, `real/report/`, `real/print/` (51 файл) и `sim/` (7 файлов) — **58 файлов, 100% PASS**.
-- `py -3 -m pytest real/flight/tests real/onboard/tests real/report real/print/tests -q` — **210 passed, 2 skipped**:
+- `py -3 -m pytest sim/ue5/tests real/flight/tests real/onboard/tests real/report real/print/tests -q` — **217 passed, 2 skipped**:
+  - `sim/ue5/tests`: **7 passed** (`test_ue5_bridge.py`: конфиг `LocalHostIp`, `FRM1`, `RGB→BGR`, 3D-дальномеры, компенсация наклона ArUco, 178 объектов `factory.umap`, `expected_codes_ue5.csv`);
   - `real/flight/tests`: **51 passed** (вкл. `test_aruco_and_snake` + `CorridorShelfController`);
   - `real/onboard/tests`: **130 passed, 2 skipped** (вкл. `test_pause_marker`, `test_stream_source`, `test_optics_audit`);
   - `real/report`: **20 passed** (вкл. `test_excel_export` и одновременные L+R камеры);

@@ -898,7 +898,10 @@ class CorridorShelfController:
             dist_to_zone = math.hypot(
                 self.aruco_rel_fwd - aisle_pos[0], self.aruco_rel_right - aisle_pos[1]
             )
-            if (det is not None and det.found and dist_to_zone <= 1.35) or (dist_to_zone <= 0.22):
+            alt_ok = float(alt) <= transit_alt + 0.40
+            if alt_ok and (
+                (det is not None and det.found and dist_to_zone <= 1.35) or (dist_to_zone <= 0.22)
+            ):
                 self.state = "aruco_land"
                 self.aruco_ctrl.reset()
                 self.event = (
