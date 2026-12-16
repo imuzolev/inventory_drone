@@ -1,0 +1,14 @@
+[
+  {
+    "id": "acceptance_run",
+    "label": "Приёмочный облёт (96 мест, все статусы)",
+    "path": "/flights/acceptance_run/inventory_result.json",
+    "baseDir": "/flights/acceptance_run"
+  },
+  {
+    "id": "baseline_run",
+    "label": "Штатный облёт (84 коробки, 12 пустых)",
+    "path": "/flights/baseline_run/inventory_result.json",
+    "baseDir": "/flights/baseline_run"
+  }
+]
