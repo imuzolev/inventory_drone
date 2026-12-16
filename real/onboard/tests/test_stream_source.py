@@ -30,7 +30,7 @@ def _qr_frame(value: str, size: int = 320) -> np.ndarray:
 
 
 def _serve_frames(
-    frames: list[np.ndarray], interval_s: float = 0.03
+    frames: list[np.ndarray], interval_s: float = 0.03, *, send_rest: threading.Event | None = None
 ) -> tuple[int, threading.Event, threading.Thread]:
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -48,7 +48,7 @@ def _serve_frames(
                 except TimeoutError:
                     continue
                 with conn:
-                    for img in frames:
+                    for i, img in enumerate(frames):
                         if stop.is_set():
                             break
                         h, w = img.shape[:2]
@@ -58,7 +58,15 @@ def _serve_frames(
                             conn.sendall(hdr + raw)
                         except OSError:
                             break
-                        time.sleep(interval_s)
+                        if send_rest is not None and i == 0:
+                            if not send_rest.wait(2.0):
+                                return
+                        else:
+                            time.sleep(interval_s)
+                    if send_rest is not None:
+                        # Keep this stream open so reconnect cannot replay the first frame.
+                        stop.wait(2.0)
+                        return
         finally:
             srv.close()
 
@@ -77,18 +85,25 @@ def test_parse_tcp_url() -> None:
 def test_tcp_stream_source_latest_frame() -> None:
     f1 = np.full((64, 96, 3), 10, dtype=np.uint8)
     f2 = np.full((64, 96, 3), 200, dtype=np.uint8)
-    port, stop, thr = _serve_frames([f1, f2, f2, f2], interval_s=0.02)
+    send_rest = threading.Event()
+    port, stop, thr = _serve_frames([f1, f1, f1, f2], interval_s=0, send_rest=send_rest)
     src = TcpStreamSource(f"tcp://127.0.0.1:{port}", reopen_pause_s=0.05)
     try:
         src.start()
         got = src.next_frame(2.0)
         assert got is not None
         assert got.bgr.shape == (64, 96, 3)
-        time.sleep(0.15)
+        assert got.idx == 1
+        send_rest.set()
+        deadline = time.monotonic() + 2.0
+        while src.captured < 4 and time.monotonic() < deadline:
+            time.sleep(0.005)
         got2 = src.next_frame(2.0)
         assert got2 is not None
+        assert got2.idx == 4
         assert int(got2.bgr[0, 0, 0]) == 200
     finally:
+        send_rest.set()
         src.close()
         stop.set()
         thr.join(2.0)
