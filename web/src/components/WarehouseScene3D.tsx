@@ -12,6 +12,7 @@ import {
   Engine,
   HemisphericLight,
   HighlightLayer,
+  Matrix,
   Mesh,
   MeshBuilder,
   PBRMaterial,
@@ -23,9 +24,15 @@ import {
   Vector3,
 } from '@babylonjs/core';
 import '@babylonjs/loaders/glTF';
-import { Eye, Layers, RotateCcw } from 'lucide-react';
-import type { InventoryFlightResult, LocationResult } from '../types';
-import { STATUS_META } from '../utils/inventory';
+import { Eye, Layers, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
+import type {
+  DayComparison,
+  HistoryDayEntry,
+  InventoryFlightResult,
+  LocationResult,
+  RackFilterId,
+} from '../types';
+import { STATUS_META, formatSignedInt } from '../utils/inventory';
 
 export interface FocusRequest {
   index: string;
@@ -34,25 +41,40 @@ export interface FocusRequest {
 
 interface WarehouseScene3DProps {
   data: InventoryFlightResult;
+  comparison: DayComparison;
+  activeDay: HistoryDayEntry;
+  compareDay: HistoryDayEntry | null;
   selectedSku: string | null;
   selectedLocationIndex: string | null;
+  rackFilter: RackFilterId;
+  tierFilter: number | null;
+  onChangeRackFilter: (rack: RackFilterId) => void;
+  onChangeTierFilter: (tier: number | null) => void;
+  drawerOpen: boolean;
   focusRequest: FocusRequest | null;
   onSelectLocation: (index: string) => void;
+  onOpenHistory?: () => void;
 }
 
-type RackFilterId = 'ALL' | 'S1' | 'S2' | 'S3';
+type ViewMode = '3D' | '2D';
 type S2Side = 'aisle1' | 'aisle2';
 
 interface SlotVisual {
-  location: LocationResult;
+  index: string;
+  rackId: 'S1' | 'S2' | 'S3';
+  tier: number;
   root: TransformNode;
   pickMesh: Mesh;
+  palletNode: TransformNode | null;
+  boxNode: TransformNode | null;
   boxMainMesh: Mesh | null;
   boxChildMeshes: AbstractMesh[];
   palletMeshes: AbstractMesh[];
-  outlineMesh: Mesh | null;
+  ghostMesh: Mesh;
+  outlineMesh: Mesh;
   centerWorld: Vector3;
-  facingDirZ: number; // +1 means front faces +Z in Babylon, -1 means front faces -Z
+  calloutAnchorWorld: Vector3;
+  facingDirZ: number;
 }
 
 interface HoverTooltip {
@@ -61,35 +83,33 @@ interface HoverTooltip {
   y: number;
 }
 
-const OVERVIEW_ALPHA = -Math.PI * 0.74;
-const OVERVIEW_BETA = 1.15;
-const OVERVIEW_RADIUS = 18.8;
-const OVERVIEW_TARGET = new Vector3(0.0, 2.55, -0.15);
+// Centered 3/4 isometric framing: all 3 racks and floor badges (С1/С2/С3) cleanly inside the compact hall
+const OVERVIEW_ALPHA = -Math.PI * 0.72;
+const OVERVIEW_BETA = 1.04;
+const OVERVIEW_RADIUS = 18.2;
+const OVERVIEW_TARGET = new Vector3(-0.60, 1.95, -0.35);
 
-function createConcreteTexture(scene: Scene): DynamicTexture {
-  const tex = new DynamicTexture('concreteTex', { width: 512, height: 512 }, scene, true);
+function createDarkFloorTexture(scene: Scene): DynamicTexture {
+  const tex = new DynamicTexture('darkFloorTex', { width: 512, height: 512 }, scene, true);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = '#a7afb9';
+  ctx.fillStyle = '#151e30';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle troweled warehouse floor variation
-  for (let i = 0; i < 6500; i += 1) {
+  for (let i = 0; i < 4800; i += 1) {
     const x = (i * 97 + (i % 13) * 7) % 512;
     const y = (i * 193 + Math.floor(i / 4)) % 512;
-    const shade = 152 + ((i * 29) % 28);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 4}, ${shade + 9})`;
+    const shade = 20 + ((i * 23) % 12);
+    ctx.fillStyle = `rgb(${shade}, ${shade + 7}, ${shade + 18})`;
     ctx.fillRect(x, y, 3, 2);
   }
 
-  // Subtle polished concrete sheen bands
   for (let b = 0; b < 6; b += 1) {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.022)';
     ctx.fillRect(0, b * 86, 512, 34);
   }
 
-  // Crisp saw-cut concrete expansion joints
-  ctx.strokeStyle = 'rgba(55, 65, 81, 0.34)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(5, 9, 17, 0.45)';
+  ctx.lineWidth = 2;
   for (const pos of [0, 256]) {
     ctx.beginPath();
     ctx.moveTo(pos, 0);
@@ -100,204 +120,96 @@ function createConcreteTexture(scene: Scene): DynamicTexture {
     ctx.lineTo(512, pos);
     ctx.stroke();
   }
-  tex.uScale = 14;
-  tex.vScale = 12;
+  tex.uScale = 12;
+  tex.vScale = 10;
   tex.update();
   return tex;
 }
 
-function createWallCladdingTexture(scene: Scene): DynamicTexture {
-  const tex = new DynamicTexture('wallCladdingTex', { width: 512, height: 512 }, scene, true);
+function createDarkWallTexture(scene: Scene): DynamicTexture {
+  const tex = new DynamicTexture('darkWallTex', { width: 512, height: 512 }, scene, true);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
-
-  // Upper insulated industrial sandwich panels (light cool steel grey)
-  ctx.fillStyle = '#c8d0da';
+  ctx.fillStyle = '#0d1422';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Horizontal panel seams & subtle trapezoidal ribs
-  for (let y = 0; y < 385; y += 14) {
-    ctx.fillStyle = y % 56 === 0 ? 'rgba(51, 65, 85, 0.24)' : 'rgba(71, 85, 105, 0.07)';
-    ctx.fillRect(0, y, 512, y % 56 === 0 ? 2 : 4);
+  for (let y = 0; y < 410; y += 16) {
+    ctx.fillStyle = y % 64 === 0 ? 'rgba(4, 8, 16, 0.55)' : 'rgba(148, 163, 184, 0.03)';
+    ctx.fillRect(0, y, 512, y % 64 === 0 ? 2 : 3);
   }
 
-  // Clerestory daylight ribbon windows near roofline (y: 42..98)
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(0, 38, 512, 64);
-  ctx.fillStyle = '#eef4fb';
-  for (let wx = 12; wx < 512; wx += 84) {
-    ctx.fillRect(wx, 44, 72, 52);
-    ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
-    ctx.fillRect(wx, 44, 72, 10);
-    ctx.fillStyle = '#eef4fb';
-  }
-
-  // Lower reinforced concrete dado wall (bottom ~2.5m -> y: 385..512)
-  ctx.fillStyle = '#8b94a0';
-  ctx.fillRect(0, 385, 512, 127);
-  ctx.fillStyle = 'rgba(30, 41, 59, 0.28)';
-  ctx.fillRect(0, 385, 512, 4);
-
-  // Industrial safety bumper stripe along dado wall
-  ctx.fillStyle = '#d49a1a';
-  ctx.fillRect(0, 424, 512, 10);
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 434, 512, 4);
+  ctx.fillStyle = '#0a101c';
+  ctx.fillRect(0, 410, 512, 102);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.08)';
+  ctx.fillRect(0, 410, 512, 2);
 
   tex.uScale = 5;
-  tex.vScale = 1;
-  tex.update();
-  return tex;
-}
-
-function createDockDoorTexture(scene: Scene, dockLabel: string): DynamicTexture {
-  const tex = new DynamicTexture(`dock_${dockLabel}`, { width: 256, height: 320 }, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-
-  // Dark steel dock frame
-  ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 0, 256, 320);
-
-  // Header sign bar
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(12, 10, 232, 46);
-  ctx.fillStyle = '#e5a91f';
-  ctx.fillRect(12, 52, 232, 4);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 24px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(dockLabel, 128, 33);
-
-  // Sectional metallic roller shutter slats
-  ctx.fillStyle = '#9aa4b2';
-  ctx.fillRect(18, 64, 220, 248);
-  for (let y = 64; y < 312; y += 26) {
-    ctx.fillStyle = 'rgba(30, 41, 59, 0.36)';
-    ctx.fillRect(18, y, 220, 3);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.fillRect(18, y + 3, 220, 4);
-  }
-  // Small industrial vision windows on door
-  ctx.fillStyle = '#253244';
-  for (const wx of [44, 104, 164]) {
-    ctx.fillRect(wx, 120, 48, 20);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillRect(wx + 3, 123, 42, 14);
-    ctx.fillStyle = '#253244';
-  }
-  // Safety chevron bottom strip
-  ctx.fillStyle = '#d99b18';
-  ctx.fillRect(18, 294, 220, 18);
-  ctx.fillStyle = '#1e293b';
-  for (let sx = 18; sx < 238; sx += 28) {
-    ctx.beginPath();
-    ctx.moveTo(sx, 312);
-    ctx.lineTo(sx + 12, 294);
-    ctx.lineTo(sx + 22, 294);
-    ctx.lineTo(sx + 10, 312);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  tex.update();
-  return tex;
-}
-
-function createFloorStencilTexture(scene: Scene, text: string): DynamicTexture {
-  const tex = new DynamicTexture(`stencil_${text}`, { width: 512, height: 128 }, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.clearRect(0, 0, 512, 128);
-  ctx.fillStyle = 'rgba(229, 173, 36, 0.84)';
-  ctx.font = '800 58px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, 66);
-  tex.hasAlpha = true;
-  tex.update();
-  return tex;
-}
-
-function createSectorBannerTexture(scene: Scene): DynamicTexture {
-  const tex = new DynamicTexture('sectorBannerTex', { width: 1024, height: 192 }, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, 1024, 192);
-  ctx.fillStyle = '#e5a91f';
-  ctx.fillRect(0, 0, 18, 192);
-  ctx.fillRect(0, 178, 1024, 14);
-  ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 62px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('СЕКТОР A  ·  СТЕЛЛАЖИ С1–С3', 52, 82);
-  ctx.fillStyle = '#94a3b8';
-  ctx.font = '600 32px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText('ЗОНА АВТОНОМНОЙ ИНВЕНТАРИЗАЦИИ БПЛА  ·  96 МЕСТ ХРАНЕНИЯ', 52, 140);
+  tex.vScale = 1.1;
   tex.update();
   return tex;
 }
 
 function createKraftTexture(scene: Scene): DynamicTexture {
-  const tex = new DynamicTexture('kraftTex', { width: 256, height: 256 }, scene, true);
+  const tex = new DynamicTexture('kraftCardboardTex', { width: 256, height: 256 }, scene, true);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = '#bc9060';
+  ctx.fillStyle = '#d39f68';
   ctx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 3) {
     const v = ((y * 17) % 14) - 7;
-    ctx.fillStyle = `rgba(${156 + v}, ${116 + v}, ${76 + v}, 0.24)`;
+    ctx.fillStyle = `rgba(${186 + v}, ${136 + v}, ${84 + v}, 0.22)`;
     ctx.fillRect(0, y, 256, 1.5);
   }
-  ctx.strokeStyle = 'rgba(74, 52, 28, 0.28)';
+  ctx.strokeStyle = 'rgba(72, 46, 22, 0.28)';
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, 250, 250);
   tex.update();
   return tex;
 }
 
-function createRackSignTexture(scene: Scene, label: string, sub: string): DynamicTexture {
-  const tex = new DynamicTexture(`sign_${label}`, { width: 256, height: 256 }, scene, true);
+function createFloorZoneBadgeTexture(
+  scene: Scene,
+  label: string,
+  highlighted: boolean,
+): DynamicTexture {
+  const tex = new DynamicTexture(
+    `zoneBadge_${label}_${highlighted ? 'hi' : 'lo'}`,
+    { width: 256, height: 256 },
+    scene,
+    true,
+  );
   const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#e5a91f';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(10, 10, 236, 236);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 112px "Segoe UI", system-ui, sans-serif';
+  ctx.clearRect(0, 0, 256, 256);
+
+  const r = 42;
+  const pad = 26;
+  const size = 256 - pad * 2;
+  ctx.beginPath();
+  ctx.moveTo(pad + r, pad);
+  ctx.lineTo(pad + size - r, pad);
+  ctx.quadraticCurveTo(pad + size, pad, pad + size, pad + r);
+  ctx.lineTo(pad + size, pad + size - r);
+  ctx.quadraticCurveTo(pad + size, pad + size, pad + size - r, pad + size);
+  ctx.lineTo(pad + r, pad + size);
+  ctx.quadraticCurveTo(pad, pad + size, pad, pad + size - r);
+  ctx.lineTo(pad, pad + r);
+  ctx.quadraticCurveTo(pad, pad, pad + r, pad);
+  ctx.closePath();
+
+  ctx.fillStyle = highlighted ? 'rgba(37, 99, 235, 0.44)' : 'rgba(13, 21, 38, 0.80)';
+  ctx.fill();
+  ctx.shadowColor = highlighted ? '#38bdf8' : '#60a5fa';
+  ctx.shadowBlur = highlighted ? 28 : 12;
+  ctx.strokeStyle = highlighted ? '#93c5fd' : 'rgba(148, 197, 255, 0.65)';
+  ctx.lineWidth = highlighted ? 12 : 7;
+  ctx.stroke();
+
+  ctx.shadowBlur = highlighted ? 18 : 6;
+  ctx.fillStyle = highlighted ? '#ffffff' : '#dbeafe';
+  ctx.font = '800 104px "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, 128, 114);
-  ctx.fillStyle = '#e5a91f';
-  ctx.font = '600 34px "Segoe UI", system-ui, sans-serif';
-  ctx.fillText(sub, 128, 196);
-  tex.update();
-  return tex;
-}
+  ctx.fillText(label, 128, 134);
 
-function createArucoPadTexture(scene: Scene): DynamicTexture {
-  const tex = new DynamicTexture('arucoPadTex', { width: 256, height: 256 }, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#e5a91f';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, 242, 242);
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(44, 44, 168, 168);
-  ctx.fillStyle = '#f8fafc';
-  const pattern = [
-    [0, 1, 0, 1],
-    [1, 0, 1, 1],
-    [0, 1, 1, 0],
-    [1, 1, 0, 1],
-  ];
-  for (let r = 0; r < 4; r += 1) {
-    for (let c = 0; c < 4; c += 1) {
-      if (pattern[r][c]) {
-        ctx.fillRect(68 + c * 30, 68 + r * 30, 30, 30);
-      }
-    }
-  }
+  tex.hasAlpha = true;
   tex.update();
   return tex;
 }
@@ -341,7 +253,8 @@ function animateCamera(
   });
 }
 
-function setNodeSubtreeVisible(node: TransformNode, visible: boolean) {
+function setSubtreeVisible(node: TransformNode | null, visible: boolean) {
+  if (!node) return;
   node.setEnabled(visible);
   for (const m of node.getChildMeshes()) {
     m.isVisible = visible;
@@ -350,53 +263,76 @@ function setNodeSubtreeVisible(node: TransformNode, visible: boolean) {
 
 export function WarehouseScene3D({
   data,
+  comparison,
+  activeDay,
+  compareDay,
   selectedSku,
   selectedLocationIndex,
+  rackFilter,
+  tierFilter,
+  onChangeRackFilter,
+  onChangeTierFilter,
+  drawerOpen,
   focusRequest,
   onSelectLocation,
+  onOpenHistory,
 }: WarehouseScene3DProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const calloutElRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<Scene | null>(null);
   const cameraRef = useRef<ArcRotateCamera | null>(null);
   const hlRef = useRef<HighlightLayer | null>(null);
   const slotsMapRef = useRef<Map<string, SlotVisual>>(new Map());
   const rackStructNodesRef = useRef<Map<string, TransformNode>>(new Map());
+  const badgeMatsRef = useRef<
+    Map<string, { mesh: Mesh; mat: PBRMaterial; hiTex: DynamicTexture; loTex: DynamicTexture }>
+  >(new Map());
+
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const selectedLocIndexRef = useRef<string | null>(selectedLocationIndex);
+  selectedLocIndexRef.current = selectedLocationIndex;
+  const drawerOpenRef = useRef(drawerOpen);
+  drawerOpenRef.current = drawerOpen;
+  const onSelectLocationRef = useRef(onSelectLocation);
+  onSelectLocationRef.current = onSelectLocation;
+
   const matsRef = useRef<{
     kraftDefault: PBRMaterial;
-    kraftHighlight: PBRMaterial;
+    kraftFocusGreen: PBRMaterial;
+    kraftSkuTint: PBRMaterial;
     kraftDim: PBRMaterial;
     kraftWarn: PBRMaterial;
     kraftConflict: PBRMaterial;
     tapeDefault: PBRMaterial;
+    tapeGreen: PBRMaterial;
     tapeDim: PBRMaterial;
     labelDefault: PBRMaterial;
-    labelHighlight: PBRMaterial;
+    labelGreen: PBRMaterial;
     labelDim: PBRMaterial;
     palletDefault: PBRMaterial;
     palletDim: PBRMaterial;
-    emptyDefault: PBRMaterial;
-    emptyActive: PBRMaterial;
+    ghostMat: PBRMaterial;
+    emptySubtle: PBRMaterial;
+    emptySelected: PBRMaterial;
     unconfirmedMat: PBRMaterial;
   } | null>(null);
-  const hoveredIndexRef = useRef<string | null>(null);
-  const onSelectLocationRef = useRef(onSelectLocation);
-  onSelectLocationRef.current = onSelectLocation;
 
-  const [rackFilter, setRackFilter] = useState<RackFilterId>('ALL');
+  const [viewMode, setViewMode] = useState<ViewMode>('3D');
   const [s2Side, setS2Side] = useState<S2Side>('aisle1');
-  const [tierFilter, setTierFilter] = useState<number | null>(null);
   const [hoveredTooltip, setHoveredTooltip] = useState<HoverTooltip | null>(null);
   const [sceneReady, setSceneReady] = useState(false);
 
-  // Build Babylon.js 9 scene & load .glb assets whenever flight data changes
+  // Build scene ONCE for the warehouse geometry (instant day switching without flicker!)
+  const warehouseKey = `${data.warehouse.racks.length}_${data.locations.length}`;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
+    const initialData = dataRef.current;
     setSceneReady(false);
-    setRackFilter('ALL');
-    setTierFilter(null);
-    setS2Side('aisle1');
 
     const engine = new Engine(canvas, true, {
       preserveDrawingBuffer: true,
@@ -405,11 +341,11 @@ export function WarehouseScene3D({
       powerPreference: 'high-performance',
     });
     const scene = new Scene(engine);
-    scene.clearColor = new Color4(0.82, 0.85, 0.89, 1.0);
-    scene.ambientColor = new Color3(0.28, 0.31, 0.36);
+    scene.clearColor = new Color4(0.039, 0.060, 0.106, 1.0);
+    scene.ambientColor = new Color3(0.16, 0.21, 0.30);
     scene.fogMode = Scene.FOGMODE_EXP2;
-    scene.fogColor = new Color3(0.83, 0.86, 0.90);
-    scene.fogDensity = 0.0042;
+    scene.fogColor = new Color3(0.039, 0.060, 0.108);
+    scene.fogDensity = 0.0045;
     sceneRef.current = scene;
 
     const camera = new ArcRotateCamera(
@@ -421,218 +357,240 @@ export function WarehouseScene3D({
       scene,
     );
     camera.attachControl(canvas, true);
-    camera.lowerRadiusLimit = 2.0;
-    camera.upperRadiusLimit = 28.0;
-    camera.lowerBetaLimit = 0.16;
-    camera.upperBetaLimit = Math.PI / 2 - 0.03;
+    camera.lowerRadiusLimit = 2.6;
+    camera.upperRadiusLimit = 26.5;
+    camera.lowerBetaLimit = 0.08;
+    camera.upperBetaLimit = Math.PI / 2 - 0.05;
     camera.wheelDeltaPercentage = 0.03;
-    camera.panningSensibility = 620;
+    camera.panningSensibility = 420;
     camera.panningInertia = 0.72;
     camera.inertia = 0.78;
-    camera.minZ = 0.1;
+    camera.minZ = 0.15;
+    camera.maxZ = 140.0;
     cameraRef.current = camera;
 
-    // Industrial warehouse high-bay + daylight clerestory lighting
+    // Studio dark warehouse lighting
     const hemi = new HemisphericLight('hemi', new Vector3(0.08, 1, -0.15), scene);
-    hemi.intensity = 0.82;
-    hemi.diffuse = new Color3(0.95, 0.97, 1.0);
-    hemi.groundColor = new Color3(0.42, 0.46, 0.52);
+    hemi.intensity = 0.92;
+    hemi.diffuse = new Color3(0.86, 0.92, 1.0);
+    hemi.groundColor = new Color3(0.14, 0.18, 0.26);
 
     const sun = new DirectionalLight('sun', new Vector3(0.42, -1.0, 0.34), scene);
     sun.position = new Vector3(-14, 24, -12);
-    sun.intensity = 1.62;
-    sun.diffuse = new Color3(1.0, 0.98, 0.94);
+    sun.intensity = 2.05;
+    sun.diffuse = new Color3(1.0, 0.95, 0.88);
 
-    const rim = new DirectionalLight('rim', new Vector3(-0.55, -0.5, -0.5), scene);
-    rim.intensity = 0.48;
-    rim.diffuse = new Color3(0.84, 0.91, 1.0);
+    const rim = new DirectionalLight('rim', new Vector3(-0.55, -0.45, -0.55), scene);
+    rim.intensity = 0.78;
+    rim.diffuse = new Color3(0.54, 0.76, 1.0);
 
     const shadows = new ShadowGenerator(2048, sun);
     shadows.useBlurExponentialShadowMap = true;
     shadows.blurKernel = 18;
-    shadows.darkness = 0.38;
+    shadows.darkness = 0.48;
 
     const hl = new HighlightLayer('hl', scene, {
-      blurHorizontalSize: 0.75,
-      blurVerticalSize: 0.75,
+      blurHorizontalSize: 1.0,
+      blurVerticalSize: 1.0,
     });
     hl.innerGlow = false;
     hl.outerGlow = true;
     hlRef.current = hl;
 
-    // Shared PBR materials
+    // Materials
     const kraftTex = createKraftTexture(scene);
 
     const kraftDefault = new PBRMaterial('kraftDefault', scene);
     kraftDefault.albedoTexture = kraftTex;
-    kraftDefault.albedoColor = new Color3(0.92, 0.84, 0.74);
+    kraftDefault.albedoColor = new Color3(0.98, 0.87, 0.72);
     kraftDefault.metallic = 0.0;
-    kraftDefault.roughness = 0.86;
+    kraftDefault.roughness = 0.78;
 
-    const kraftHighlight = new PBRMaterial('kraftHighlight', scene);
-    kraftHighlight.albedoColor = new Color3(0.16, 0.48, 0.98);
-    kraftHighlight.emissiveColor = new Color3(0.10, 0.26, 0.62);
-    kraftHighlight.metallic = 0.06;
-    kraftHighlight.roughness = 0.34;
+    // Bright neon emerald green cube (matching reference photo!)
+    const kraftFocusGreen = new PBRMaterial('kraftFocusGreen', scene);
+    kraftFocusGreen.albedoColor = new Color3(0.18, 0.92, 0.42);
+    kraftFocusGreen.emissiveColor = new Color3(0.14, 0.68, 0.26);
+    kraftFocusGreen.metallic = 0.04;
+    kraftFocusGreen.roughness = 0.28;
+
+    // Clear emerald-teal highlight for sibling boxes of the currently selected SKU
+    const kraftSkuTint = new PBRMaterial('kraftSkuTint', scene);
+    kraftSkuTint.albedoTexture = kraftTex;
+    kraftSkuTint.albedoColor = new Color3(0.56, 0.96, 0.76);
+    kraftSkuTint.emissiveColor = new Color3(0.08, 0.34, 0.22);
+    kraftSkuTint.metallic = 0.04;
+    kraftSkuTint.roughness = 0.46;
 
     const kraftDim = new PBRMaterial('kraftDim', scene);
-    kraftDim.albedoColor = new Color3(0.48, 0.50, 0.53);
+    kraftDim.albedoColor = new Color3(0.24, 0.28, 0.34);
     kraftDim.metallic = 0.0;
-    kraftDim.roughness = 0.95;
+    kraftDim.roughness = 0.94;
 
     const kraftWarn = new PBRMaterial('kraftWarn', scene);
     kraftWarn.albedoTexture = kraftTex;
-    kraftWarn.albedoColor = new Color3(0.96, 0.70, 0.28);
-    kraftWarn.emissiveColor = new Color3(0.20, 0.11, 0.0);
+    kraftWarn.albedoColor = new Color3(1.0, 0.68, 0.22);
+    kraftWarn.emissiveColor = new Color3(0.28, 0.14, 0.0);
     kraftWarn.metallic = 0.04;
-    kraftWarn.roughness = 0.68;
+    kraftWarn.roughness = 0.52;
 
     const kraftConflict = new PBRMaterial('kraftConflict', scene);
-    kraftConflict.albedoColor = new Color3(0.86, 0.22, 0.22);
-    kraftConflict.emissiveColor = new Color3(0.18, 0.02, 0.02);
+    kraftConflict.albedoColor = new Color3(0.92, 0.24, 0.26);
+    kraftConflict.emissiveColor = new Color3(0.26, 0.03, 0.04);
     kraftConflict.metallic = 0.04;
-    kraftConflict.roughness = 0.62;
+    kraftConflict.roughness = 0.52;
 
     const tapeDefault = new PBRMaterial('tapeDefault', scene);
-    tapeDefault.albedoColor = new Color3(0.54, 0.40, 0.25);
+    tapeDefault.albedoColor = new Color3(0.58, 0.42, 0.24);
     tapeDefault.metallic = 0.0;
-    tapeDefault.roughness = 0.46;
+    tapeDefault.roughness = 0.44;
+
+    const tapeGreen = new PBRMaterial('tapeGreen', scene);
+    tapeGreen.albedoColor = new Color3(0.32, 0.98, 0.54);
+    tapeGreen.emissiveColor = new Color3(0.16, 0.66, 0.28);
+    tapeGreen.metallic = 0.0;
+    tapeGreen.roughness = 0.30;
 
     const tapeDim = new PBRMaterial('tapeDim', scene);
-    tapeDim.albedoColor = new Color3(0.40, 0.42, 0.44);
+    tapeDim.albedoColor = new Color3(0.18, 0.21, 0.26);
     tapeDim.metallic = 0.0;
     tapeDim.roughness = 0.95;
 
     const labelDefault = new PBRMaterial('labelDefault', scene);
     labelDefault.albedoColor = new Color3(0.95, 0.95, 0.94);
     labelDefault.metallic = 0.0;
-    labelDefault.roughness = 0.62;
+    labelDefault.roughness = 0.58;
 
-    const labelHighlight = new PBRMaterial('labelHighlight', scene);
-    labelHighlight.albedoColor = new Color3(0.97, 0.99, 1.0);
-    labelHighlight.emissiveColor = new Color3(0.24, 0.36, 0.58);
-    labelHighlight.metallic = 0.0;
-    labelHighlight.roughness = 0.38;
+    const labelGreen = new PBRMaterial('labelGreen', scene);
+    labelGreen.albedoColor = new Color3(0.65, 1.0, 0.78);
+    labelGreen.emissiveColor = new Color3(0.20, 0.75, 0.38);
+    labelGreen.metallic = 0.0;
+    labelGreen.roughness = 0.30;
 
     const labelDim = new PBRMaterial('labelDim', scene);
-    labelDim.albedoColor = new Color3(0.60, 0.62, 0.65);
+    labelDim.albedoColor = new Color3(0.28, 0.31, 0.37);
     labelDim.metallic = 0.0;
     labelDim.roughness = 0.95;
 
     const palletDefault = new PBRMaterial('palletDefault', scene);
-    palletDefault.albedoColor = new Color3(0.64, 0.49, 0.32);
+    palletDefault.albedoColor = new Color3(0.60, 0.44, 0.28);
     palletDefault.metallic = 0.0;
-    palletDefault.roughness = 0.88;
+    palletDefault.roughness = 0.86;
 
     const palletDim = new PBRMaterial('palletDim', scene);
-    palletDim.albedoColor = new Color3(0.46, 0.48, 0.50);
+    palletDim.albedoColor = new Color3(0.20, 0.23, 0.28);
     palletDim.metallic = 0.0;
     palletDim.roughness = 0.96;
 
-    const emptyDefault = new PBRMaterial('emptyDefault', scene);
-    emptyDefault.albedoColor = new Color3(0.06, 0.64, 0.45);
-    emptyDefault.metallic = 0.0;
-    emptyDefault.roughness = 0.9;
-    emptyDefault.alpha = 0.08;
-    emptyDefault.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    // Translucent icy-blue ghost box ("Положение на <дату сравнения>", matching reference!)
+    const ghostMat = new PBRMaterial('ghostMat', scene);
+    ghostMat.albedoColor = new Color3(0.46, 0.76, 1.0);
+    ghostMat.emissiveColor = new Color3(0.18, 0.46, 0.86);
+    ghostMat.metallic = 0.04;
+    ghostMat.roughness = 0.24;
+    ghostMat.alpha = 0.38;
+    ghostMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    ghostMat.backFaceCulling = false;
 
-    const emptyActive = new PBRMaterial('emptyActive', scene);
-    emptyActive.albedoColor = new Color3(0.08, 0.70, 0.50);
-    emptyActive.emissiveColor = new Color3(0.02, 0.18, 0.12);
-    emptyActive.metallic = 0.0;
-    emptyActive.roughness = 0.8;
-    emptyActive.alpha = 0.26;
-    emptyActive.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+    const emptySubtle = new PBRMaterial('emptySubtle', scene);
+    emptySubtle.albedoColor = new Color3(0.18, 0.26, 0.40);
+    emptySubtle.metallic = 0.0;
+    emptySubtle.roughness = 0.9;
+    emptySubtle.alpha = 0.05;
+    emptySubtle.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+
+    const emptySelected = new PBRMaterial('emptySelected', scene);
+    emptySelected.albedoColor = new Color3(0.18, 0.88, 0.52);
+    emptySelected.emissiveColor = new Color3(0.08, 0.38, 0.20);
+    emptySelected.metallic = 0.0;
+    emptySelected.roughness = 0.5;
+    emptySelected.alpha = 0.32;
+    emptySelected.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
 
     const unconfirmedMat = new PBRMaterial('unconfirmedMat', scene);
-    unconfirmedMat.albedoColor = new Color3(0.54, 0.24, 0.86);
-    unconfirmedMat.emissiveColor = new Color3(0.12, 0.04, 0.22);
+    unconfirmedMat.albedoColor = new Color3(0.64, 0.34, 0.96);
+    unconfirmedMat.emissiveColor = new Color3(0.20, 0.07, 0.38);
     unconfirmedMat.metallic = 0.0;
-    unconfirmedMat.roughness = 0.85;
-    unconfirmedMat.alpha = 0.24;
+    unconfirmedMat.roughness = 0.75;
+    unconfirmedMat.alpha = 0.30;
     unconfirmedMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
 
     matsRef.current = {
       kraftDefault,
-      kraftHighlight,
+      kraftFocusGreen,
+      kraftSkuTint,
       kraftDim,
       kraftWarn,
       kraftConflict,
       tapeDefault,
+      tapeGreen,
       tapeDim,
       labelDefault,
-      labelHighlight,
+      labelGreen,
       labelDim,
       palletDefault,
       palletDim,
-      emptyDefault,
-      emptyActive,
+      ghostMat,
+      emptySubtle,
+      emptySelected,
       unconfirmedMat,
     };
 
-    const steelMat = new PBRMaterial('steelMat', scene);
-    steelMat.albedoColor = new Color3(0.15, 0.19, 0.25);
-    steelMat.metallic = 0.68;
-    steelMat.roughness = 0.42;
+    // Industrial cobalt-blue rack uprights + amber-gold beams (matching reference!)
+    const rackBlueMat = new PBRMaterial('rackBlueMat', scene);
+    rackBlueMat.albedoColor = new Color3(0.12, 0.34, 0.78);
+    rackBlueMat.emissiveColor = new Color3(0.02, 0.06, 0.16);
+    rackBlueMat.metallic = 0.58;
+    rackBlueMat.roughness = 0.36;
 
     const hallSteelMat = new PBRMaterial('hallSteelMat', scene);
-    hallSteelMat.albedoColor = new Color3(0.24, 0.29, 0.36);
-    hallSteelMat.metallic = 0.55;
+    hallSteelMat.albedoColor = new Color3(0.09, 0.13, 0.20);
+    hallSteelMat.metallic = 0.52;
     hallSteelMat.roughness = 0.48;
 
     const beamYellowMat = new PBRMaterial('beamYellowMat', scene);
-    beamYellowMat.albedoColor = new Color3(0.88, 0.62, 0.10);
-    beamYellowMat.metallic = 0.28;
-    beamYellowMat.roughness = 0.40;
+    beamYellowMat.albedoColor = new Color3(0.95, 0.66, 0.14);
+    beamYellowMat.emissiveColor = new Color3(0.09, 0.04, 0.0);
+    beamYellowMat.metallic = 0.24;
+    beamYellowMat.roughness = 0.36;
 
     const deckBarMat = new PBRMaterial('deckBarMat', scene);
-    deckBarMat.albedoColor = new Color3(0.30, 0.34, 0.40);
-    deckBarMat.metallic = 0.58;
-    deckBarMat.roughness = 0.50;
-
-    const lineYellowMat = new PBRMaterial('lineYellowMat', scene);
-    lineYellowMat.albedoColor = new Color3(0.88, 0.66, 0.14);
-    lineYellowMat.metallic = 0.0;
-    lineYellowMat.roughness = 0.78;
+    deckBarMat.albedoColor = new Color3(0.18, 0.24, 0.33);
+    deckBarMat.metallic = 0.55;
+    deckBarMat.roughness = 0.48;
 
     const ledMat = new PBRMaterial('ledMat', scene);
-    ledMat.albedoColor = new Color3(0.98, 0.99, 1.0);
-    ledMat.emissiveColor = new Color3(0.92, 0.95, 1.0);
+    ledMat.albedoColor = new Color3(1.0, 1.0, 1.0);
+    ledMat.emissiveColor = new Color3(0.96, 0.98, 1.0);
     ledMat.metallic = 0.0;
-    ledMat.roughness = 0.2;
+    ledMat.roughness = 0.1;
 
-    // Warehouse coordinate transform (UE metres -> centered Babylon Y-up metres)
-    const wh = data.warehouse;
+    const wh = initialData.warehouse;
     const cxUe = wh.center_x_m;
     const cyUe = (wh.aisles_y_m[0] + wh.aisles_y_m[1]) / 2.0;
     const toBx = (xUe: number) => xUe - cxUe;
     const toBz = (yUe: number) => yUe - cyUe;
 
-    // =========================================================================
-    // LARGE COMMERCIAL WAREHOUSE HALL (44m x 38m x 14.5m Class-A clear height)
-    // Perimeter walls face INWARD with backFaceCulling=true so orbit camera is
-    // NEVER blocked even when zoomed far out!
-    // =========================================================================
-    const HALL_W = 44;
-    const HALL_D = 38;
-    const HALL_H = 14.5;
+    // Compact warehouse bay sized proportionally for the 3 real racks С1–С3 (34m x 28m, height 11.2m)
+    const HALL_W = 34;
+    const HALL_D = 28;
+    const HALL_H = 11.2;
 
-    // Polished industrial concrete floor
+    // Polished dark epoxy concrete floor
     const floor = MeshBuilder.CreateGround('floor', { width: HALL_W, height: HALL_D }, scene);
     const floorMat = new PBRMaterial('floorMat', scene);
-    floorMat.albedoTexture = createConcreteTexture(scene);
-    floorMat.albedoColor = new Color3(0.96, 0.97, 0.98);
-    floorMat.metallic = 0.06;
-    floorMat.roughness = 0.68;
+    floorMat.albedoTexture = createDarkFloorTexture(scene);
+    floorMat.albedoColor = new Color3(1.0, 1.0, 1.0);
+    floorMat.metallic = 0.22;
+    floorMat.roughness = 0.42;
     floor.material = floorMat;
     floor.receiveShadows = true;
     floor.isPickable = false;
 
-    // Inward-facing industrial walls
+    // Minimal dark architectural warehouse walls
     const wallMat = new PBRMaterial('wallMat', scene);
-    wallMat.albedoTexture = createWallCladdingTexture(scene);
-    wallMat.metallic = 0.14;
-    wallMat.roughness = 0.72;
+    wallMat.albedoTexture = createDarkWallTexture(scene);
+    wallMat.metallic = 0.18;
+    wallMat.roughness = 0.68;
     wallMat.backFaceCulling = true;
 
     const wallSpecs: Array<{ name: string; w: number; pos: Vector3; rotY: number }> = [
@@ -650,127 +608,138 @@ export function WarehouseScene3D({
       plane.isPickable = false;
     }
 
-    // Perimeter structural steel columns aligned cleanly BETWEEN dock doors & sector banner
-    for (const cz of [-14.5, -4.6, 4.6, 14.5]) {
-      const colE = MeshBuilder.CreateBox(
-        `hallColE_${cz}`,
-        { width: 0.36, height: HALL_H, depth: 0.36 },
-        scene,
-      );
-      colE.position = new Vector3(HALL_W / 2 - 0.18, HALL_H / 2, cz);
-      colE.material = hallSteelMat;
-      colE.isPickable = false;
-    }
-    for (const cx of [-16, -7.5, 7.5, 16]) {
-      const colN = MeshBuilder.CreateBox(
-        `hallColN_${cx}`,
-        { width: 0.36, height: HALL_H, depth: 0.36 },
-        scene,
-      );
-      colN.position = new Vector3(cx, HALL_H / 2, HALL_D / 2 - 0.18);
-      colN.material = hallSteelMat;
-      colN.isPickable = false;
-    }
-
-    // 3 Loading dock doors (ДОК 01 / 02 / 03) on far +X wall with safety bollards
-    const dockZs = [-9.2, 0, 9.2];
-    dockZs.forEach((dz, idx) => {
-      const dockMat = new PBRMaterial(`dockMat_${idx}`, scene);
-      dockMat.albedoTexture = createDockDoorTexture(scene, `ДОК 0${idx + 1}`);
-      dockMat.metallic = 0.25;
-      dockMat.roughness = 0.56;
-      dockMat.backFaceCulling = true;
-
-      const door = MeshBuilder.CreatePlane(
-        `dockDoor_${idx}`,
-        { width: 3.6, height: 4.4 },
-        scene,
-      );
-      door.position = new Vector3(HALL_W / 2 - 0.06, 2.2, dz);
-      door.rotation.y = Math.PI / 2;
-      door.material = dockMat;
-      door.isPickable = false;
-
-      // Yellow steel safety bollards flanking each dock door
-      for (const bOff of [-2.05, 2.05]) {
-        const bollard = MeshBuilder.CreateCylinder(
-          `bollard_${idx}_${bOff}`,
-          { height: 1.05, diameter: 0.16, tessellation: 12 },
-          scene,
-        );
-        bollard.position = new Vector3(HALL_W / 2 - 0.45, 0.525, dz + bOff);
-        bollard.material = beamYellowMat;
-        bollard.isPickable = false;
-      }
-    });
-
-    // Sector signage banner on far +Z wall above racks
-    const bannerMat = new PBRMaterial('sectorBannerMat', scene);
-    bannerMat.albedoTexture = createSectorBannerTexture(scene);
-    bannerMat.metallic = 0.05;
-    bannerMat.roughness = 0.48;
-    bannerMat.backFaceCulling = true;
-    const banner = MeshBuilder.CreatePlane(
-      'sectorBanner',
-      { width: 9.2, height: 1.7 },
+    // Perimeter structural steel columns along the 34x28m walls
+    const colProto = MeshBuilder.CreateBox(
+      'hallColProto',
+      { width: 0.42, height: HALL_H, depth: 0.42 },
       scene,
     );
-    banner.position = new Vector3(0, 7.2, HALL_D / 2 - 0.08);
-    banner.material = bannerMat;
-    banner.isPickable = false;
+    colProto.material = hallSteelMat;
+    colProto.isPickable = false;
+    colProto.setEnabled(false);
 
-    // Overhead steel roof trusses & linear high-bay LED fixtures (high at y=10.2m)
-    for (const tx of [-14, -7, 0, 7, 14]) {
-      const truss = MeshBuilder.CreateBox(
-        `truss_${tx}`,
-        { width: 0.22, height: 0.34, depth: HALL_D - 0.8 },
-        scene,
-      );
-      truss.position = new Vector3(tx, HALL_H - 0.35, 0);
-      truss.material = hallSteelMat;
-      truss.isPickable = false;
-
-      // Linear LED high-bay luminaires aligned above the aisles
-      for (const lz of [-9.5, -2.85, 2.85, 9.5]) {
-        const lamp = MeshBuilder.CreateBox(
-          `led_${tx}_${lz}`,
-          { width: 1.5, height: 0.08, depth: 0.26 },
-          scene,
-        );
-        lamp.position = new Vector3(tx, HALL_H - 0.62, lz);
-        lamp.material = ledMat;
-        lamp.isPickable = false;
-      }
+    const colCoords: Array<[number, number]> = [];
+    for (const cx of [-14, -7, 0, 7, 14]) {
+      colCoords.push([cx, HALL_D / 2 - 0.25], [cx, -HALL_D / 2 + 0.25]);
     }
-
-    // ArUco home pad & painted drone staging perimeter box
-    const padX = toBx(wh.home_pad_xy_m[0]);
-    const padZ = toBz(wh.home_pad_xy_m[1]);
-    const pad = MeshBuilder.CreateBox('arucoPad', { width: 0.84, height: 0.018, depth: 0.84 }, scene);
-    pad.position = new Vector3(padX, 0.009, padZ);
-    const padMat = new PBRMaterial('padMat', scene);
-    padMat.albedoTexture = createArucoPadTexture(scene);
-    padMat.metallic = 0.0;
-    padMat.roughness = 0.62;
-    pad.material = padMat;
-    pad.receiveShadows = true;
-    pad.isPickable = false;
-
-    // Safety perimeter frame around ArUco drone zone
-    const padFrameDims: Array<[number, number, number, number]> = [
-      [1.8, 0.07, padX, padZ - 0.9],
-      [1.8, 0.07, padX, padZ + 0.9],
-      [0.07, 1.8, padX - 0.9, padZ],
-      [0.07, 1.8, padX + 0.9, padZ],
-    ];
-    padFrameDims.forEach(([w, d, fx, fz], i) => {
-      const bar = MeshBuilder.CreateBox(`padFrame_${i}`, { width: w, height: 0.006, depth: d }, scene);
-      bar.position = new Vector3(fx, 0.003, fz);
-      bar.material = lineYellowMat;
-      bar.isPickable = false;
+    for (const cz of [-10, 0, 10]) {
+      colCoords.push([HALL_W / 2 - 0.25, cz], [-HALL_W / 2 + 0.25, cz]);
+    }
+    colCoords.forEach(([cx, cz], idx) => {
+      const inst = colProto.createInstance(`hallCol_${idx}`);
+      inst.position = new Vector3(cx, HALL_H / 2, cz);
+      inst.isPickable = false;
     });
 
-    // Safety aisle floor lines + aisle entrance floor stencils
+    // Overhead roof trusses spanning the compact 34x28m bay
+    for (const tx of [-12, -4, 4, 12]) {
+      const truss = MeshBuilder.CreateBox(
+        `roofTruss_${tx}`,
+        { width: 0.28, height: 0.46, depth: HALL_D - 0.8 },
+        scene,
+      );
+      truss.position = new Vector3(tx, HALL_H - 0.55, 0);
+      truss.material = hallSteelMat;
+      truss.isPickable = false;
+    }
+
+    // Slim linear LED luminaires along the far walls only (never obstructing camera lens)
+    for (const lx of [-10, 0, 10]) {
+      const stripN = MeshBuilder.CreateBox(
+        `wallLedN_${lx}`,
+        { width: 3.0, height: 0.14, depth: 0.10 },
+        scene,
+      );
+      stripN.position = new Vector3(lx, 9.2, HALL_D / 2 - 0.14);
+      stripN.material = ledMat;
+      stripN.isPickable = false;
+      hl.addMesh(stripN, new Color3(0.76, 0.88, 1.0));
+    }
+    for (const lz of [-7, 0, 7]) {
+      const stripE = MeshBuilder.CreateBox(
+        `wallLedE_${lz}`,
+        { width: 0.10, height: 0.14, depth: 3.0 },
+        scene,
+      );
+      stripE.position = new Vector3(HALL_W / 2 - 0.14, 9.2, lz);
+      stripE.material = ledMat;
+      stripE.isPickable = false;
+      hl.addMesh(stripE, new Color3(0.76, 0.88, 1.0));
+    }
+
+    // Subtle floor active sector boundary frame around С1–С3 & compact hall perimeter lane
+    const laneCyanMat = new PBRMaterial('laneCyanMat', scene);
+    laneCyanMat.albedoColor = new Color3(0.22, 0.56, 0.90);
+    laneCyanMat.emissiveColor = new Color3(0.06, 0.18, 0.36);
+    laneCyanMat.metallic = 0.0;
+    laneCyanMat.roughness = 0.65;
+
+    const laneAmberMat = new PBRMaterial('laneAmberMat', scene);
+    laneAmberMat.albedoColor = new Color3(0.78, 0.56, 0.16);
+    laneAmberMat.emissiveColor = new Color3(0.10, 0.06, 0.01);
+    laneAmberMat.metallic = 0.0;
+    laneAmberMat.roughness = 0.7;
+
+    // Active sector perimeter frame around С1–С3
+    const secLines: Array<[number, number, number, number]> = [
+      [13.4, 0.09, -0.6, 8.0],
+      [13.4, 0.09, -0.6, -8.0],
+      [0.09, 16.1, -7.3, 0],
+      [0.09, 16.1, 6.1, 0],
+    ];
+    secLines.forEach(([w, d, fx, fz], i) => {
+      const line = MeshBuilder.CreateBox(`secLine_${i}`, { width: w, height: 0.008, depth: d }, scene);
+      line.position = new Vector3(fx, 0.004, fz);
+      line.material = laneCyanMat;
+      line.isPickable = false;
+    });
+
+    // Subtle outer safety perimeter lines inside the compact 34x28m hall
+    const avenueLines: Array<[number, number, number, number]> = [
+      [25.0, 0.10, 0, 11.2],
+      [25.0, 0.10, 0, -11.2],
+      [0.10, 22.5, -12.5, 0],
+      [0.10, 22.5, 12.5, 0],
+    ];
+    avenueLines.forEach(([w, d, fx, fz], i) => {
+      const line = MeshBuilder.CreateBox(`aveLine_${i}`, { width: w, height: 0.007, depth: d }, scene);
+      line.position = new Vector3(fx, 0.0035, fz);
+      line.material = laneAmberMat;
+      line.isPickable = false;
+    });
+
+    // Subtle floor guide markers & glowing rounded rack zone badges (A/С1, B/С2, C/С3)
+    const badgeMats = new Map<
+      string,
+      { mesh: Mesh; mat: PBRMaterial; hiTex: DynamicTexture; loTex: DynamicTexture }
+    >();
+    badgeMatsRef.current = badgeMats;
+
+    for (const rack of wh.racks) {
+      const badge = MeshBuilder.CreateGround(
+        `zoneBadge_${rack.rack_id}`,
+        { width: 1.26, height: 1.26 },
+        scene,
+      );
+      badge.position = new Vector3(-3 * wh.bay_width_m - 1.25, 0.012, toBz(rack.center_y_m));
+      badge.rotation.y = Math.PI / 2;
+
+      const hiTex = createFloorZoneBadgeTexture(scene, rack.rack_label, true);
+      const loTex = createFloorZoneBadgeTexture(scene, rack.rack_label, false);
+      const bMat = new PBRMaterial(`zoneBadgeMat_${rack.rack_id}`, scene);
+      bMat.albedoTexture = loTex;
+      bMat.emissiveTexture = loTex;
+      bMat.emissiveColor = new Color3(0.65, 0.84, 1.0);
+      bMat.useAlphaFromAlbedoTexture = true;
+      bMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
+      bMat.metallic = 0.0;
+      bMat.roughness = 0.45;
+      badge.material = bMat;
+      badge.isPickable = false;
+      badgeMats.set(rack.rack_id, { mesh: badge, mat: bMat, hiTex, loTex });
+    }
+
+    // Rack structure & slots
     const faceDefs: Array<{ rackId: 'S1' | 'S2' | 'S3'; row: number; sign: 1 | -1; frontY: number }> = [
       { rackId: 'S1', row: 1, sign: 1, frontY: wh.aisles_y_m[0] + wh.half_aisle_m },
       { rackId: 'S2', row: 1, sign: -1, frontY: wh.aisles_y_m[0] - wh.half_aisle_m },
@@ -778,39 +747,6 @@ export function WarehouseScene3D({
       { rackId: 'S3', row: 2, sign: -1, frontY: wh.aisles_y_m[1] - wh.half_aisle_m },
     ];
 
-    for (const [fi, f] of faceDefs.entries()) {
-      const stripe = MeshBuilder.CreateBox(
-        `floorStripe_${fi}`,
-        { width: 6 * wh.bay_width_m + 0.4, height: 0.005, depth: 0.08 },
-        scene,
-      );
-      stripe.position = new Vector3(0, 0.003, toBz(f.frontY - f.sign * 0.24));
-      stripe.material = lineYellowMat;
-      stripe.receiveShadows = true;
-      stripe.isPickable = false;
-    }
-
-    // Stenciled aisle numbers on floor (ПРОХОД 1 / ПРОХОД 2)
-    wh.aisles_y_m.forEach((ay, idx) => {
-      const stencil = MeshBuilder.CreateGround(
-        `aisleStencil_${idx}`,
-        { width: 2.2, height: 0.55 },
-        scene,
-      );
-      stencil.position = new Vector3(-3 * wh.bay_width_m - 1.35, 0.006, toBz(ay));
-      stencil.rotation.y = Math.PI / 2;
-      const stMat = new PBRMaterial(`stencilMat_${idx}`, scene);
-      const stTex = createFloorStencilTexture(scene, `ПРОХОД ${idx + 1}`);
-      stMat.albedoTexture = stTex;
-      stMat.useAlphaFromAlbedoTexture = true;
-      stMat.transparencyMode = PBRMaterial.PBRMATERIAL_ALPHABLEND;
-      stMat.metallic = 0.0;
-      stMat.roughness = 0.85;
-      stencil.material = stMat;
-      stencil.isPickable = false;
-    });
-
-    // Load glTF 2.0 (.glb) assets and construct all 3 racks (grouped by rackId) + 96 slots
     let disposed = false;
     const slotsMap = new Map<string, SlotVisual>();
     slotsMapRef.current = slotsMap;
@@ -836,7 +772,6 @@ export function WarehouseScene3D({
       palletProto.setEnabled(false);
       boxProto.setEnabled(false);
 
-      // Build steel racks grouped under rackStructNodes so isolating С1/С2/С3 hides other racks cleanly
       for (const [fi, face] of faceDefs.entries()) {
         const rackParent = rackStructNodes.get(face.rackId) ?? null;
         const s = face.sign;
@@ -851,11 +786,14 @@ export function WarehouseScene3D({
             for (const m of uClone.getChildMeshes()) {
               m.setEnabled(true);
               m.isPickable = false;
+              const mName = m.material?.name ?? '';
+              if (!mName.toLowerCase().includes('yellow') && !mName.toLowerCase().includes('guard')) {
+                m.material = rackBlueMat;
+              }
               shadows.addShadowCaster(m);
               m.receiveShadows = true;
             }
           }
-          // Back-to-back tie struts across central gap on Rack С2
           if (face.row === 1 && s === -1) {
             for (const tieZ of [0.35, 2.82, 5.45]) {
               const tie = MeshBuilder.CreateBox(
@@ -865,13 +803,12 @@ export function WarehouseScene3D({
               );
               tie.parent = rackParent;
               tie.position = new Vector3(x, tieZ, 0);
-              tie.material = steelMat;
+              tie.material = rackBlueMat;
               tie.isPickable = false;
             }
           }
         }
 
-        // Yellow load beams & crossbars for all 4 tiers
         for (let t = 0; t < wh.beam_heights_m.length; t += 1) {
           const beamY = wh.beam_heights_m[t];
           const topY = wh.shelf_top_heights_m[t];
@@ -905,103 +842,91 @@ export function WarehouseScene3D({
         }
       }
 
-      // Rack identification signboards (С1 / С2 / С3) parented to their rack
-      for (const rack of wh.racks) {
-        const rackParent = rackStructNodes.get(rack.rack_id) ?? null;
-        const signX = -3 * wh.bay_width_m - 0.10;
-        const signZ = toBz(rack.center_y_m);
-        const board = MeshBuilder.CreateBox(
-          `signBoard_${rack.rack_id}`,
-          { width: 0.04, height: 0.56, depth: 0.56 },
-          scene,
-        );
-        board.parent = rackParent;
-        board.position = new Vector3(signX, 5.45, signZ);
-        const sMat = new PBRMaterial(`signMat_${rack.rack_id}`, scene);
-        sMat.albedoTexture = createRackSignTexture(
-          scene,
-          rack.rack_label,
-          rack.double_sided ? '24+24' : '24 мест',
-        );
-        sMat.metallic = 0.08;
-        sMat.roughness = 0.45;
-        board.material = sMat;
-        board.isPickable = false;
-      }
-
-      // Instantiate all 96 interactive slots
+      // Instantiate reusable visual nodes for all 96 slots (box + pallet + ghost + outline + pick)
       const [bw, bd, bh] = wh.box_dims_m;
-      for (const loc of data.locations) {
+      for (const loc of initialData.locations) {
         const root = new TransformNode(`slot_${loc.cell_qr}`, scene);
         const bx = toBx(loc.coords_m.x);
         const boxCenterZ = toBz(loc.coords_m.box_center_y);
         const palletCenterZ = toBz(loc.coords_m.front_y + loc.coords_m.sign * 0.52);
         const facingDirZ = -loc.coords_m.sign;
-        const hasPhysicalBox =
-          loc.status === 'sku_confirmed' ||
-          loc.status === 'box_unidentified' ||
-          loc.status === 'sku_conflict';
 
         let boxMainMesh: Mesh | null = null;
         let boxChildMeshes: AbstractMesh[] = [];
         let palletMeshes: AbstractMesh[] = [];
-        let outlineMesh: Mesh | null = null;
 
-        if (hasPhysicalBox) {
-          const pClone = palletProto.clone(`pallet_${loc.cell_qr}`, root);
-          if (pClone) {
-            pClone.setEnabled(true);
-            pClone.position = new Vector3(bx, loc.coords_m.shelf_top_z, palletCenterZ);
-            palletMeshes = pClone.getChildMeshes();
-            for (const pm of palletMeshes) {
-              pm.setEnabled(true);
-              pm.material = palletDefault;
-              pm.isPickable = false;
-              pm.receiveShadows = true;
-              shadows.addShadowCaster(pm);
-            }
+        const pClone = palletProto.clone(`pallet_${loc.cell_qr}`, root);
+        if (pClone) {
+          pClone.position = new Vector3(bx, loc.coords_m.shelf_top_z, palletCenterZ);
+          palletMeshes = pClone.getChildMeshes();
+          for (const pm of palletMeshes) {
+            pm.material = palletDefault;
+            pm.isPickable = false;
+            pm.receiveShadows = true;
+            shadows.addShadowCaster(pm);
           }
-
-          const bClone = boxProto.clone(`box_${loc.cell_qr}`, root);
-          if (bClone) {
-            bClone.setEnabled(true);
-            bClone.position = new Vector3(bx, loc.coords_m.box_bottom_z, boxCenterZ);
-            bClone.rotation = new Vector3(0, facingDirZ > 0 ? 0 : Math.PI, 0);
-            boxChildMeshes = bClone.getChildMeshes();
-            for (const bm of boxChildMeshes) {
-              bm.setEnabled(true);
-              bm.isPickable = false;
-              bm.receiveShadows = true;
-              shadows.addShadowCaster(bm);
-              if (bm.material?.name === 'KraftCardboard' || !boxMainMesh) {
-                if (bm instanceof Mesh && bm.material?.name === 'KraftCardboard') {
-                  boxMainMesh = bm;
-                }
-              }
-            }
-          }
-        } else {
-          outlineMesh = MeshBuilder.CreateBox(
-            `outline_${loc.cell_qr}`,
-            { width: bw, height: bh, depth: bd },
-            scene,
-          );
-          outlineMesh.parent = root;
-          outlineMesh.position = new Vector3(bx, loc.coords_m.box_center_z, boxCenterZ);
-          outlineMesh.enableEdgesRendering();
-          outlineMesh.edgesWidth = loc.status === 'unconfirmed' ? 2.6 : 1.7;
-          outlineMesh.edgesColor =
-            loc.status === 'unconfirmed'
-              ? new Color4(0.56, 0.25, 0.88, 0.88)
-              : new Color4(0.06, 0.64, 0.45, 0.62);
-          outlineMesh.material =
-            loc.status === 'unconfirmed' ? unconfirmedMat : emptyDefault;
-          outlineMesh.isPickable = false;
         }
+
+        const bClone = boxProto.clone(`box_${loc.cell_qr}`, root);
+        if (bClone) {
+          bClone.position = new Vector3(bx, loc.coords_m.box_bottom_z, boxCenterZ);
+          bClone.rotation = new Vector3(0, facingDirZ > 0 ? 0 : Math.PI, 0);
+          boxChildMeshes = bClone.getChildMeshes();
+          for (const bm of boxChildMeshes) {
+            bm.isPickable = false;
+            bm.receiveShadows = true;
+            shadows.addShadowCaster(bm);
+            // Store original submesh kind once so reactive updates can switch materials cleanly
+            const origName = (bm.material?.name ?? '').toLowerCase();
+            bm.metadata = {
+              partKind: origName.includes('tape')
+                ? 'tape'
+                : origName.includes('label')
+                  ? 'label'
+                  : 'kraft',
+            };
+            if (bm instanceof Mesh && origName.includes('kraft')) {
+              boxMainMesh = bm;
+            }
+          }
+          if (!boxMainMesh && boxChildMeshes[0] instanceof Mesh) {
+            boxMainMesh = boxChildMeshes[0];
+          }
+        }
+
+        // Translucent icy-blue ghost box for "Положение на <дату сравнения>"
+        const ghostMesh = MeshBuilder.CreateBox(
+          `ghost_${loc.cell_qr}`,
+          { width: bw + 0.04, height: bh + 0.04, depth: bd + 0.04 },
+          scene,
+        );
+        ghostMesh.parent = root;
+        ghostMesh.position = new Vector3(bx, loc.coords_m.box_center_z, boxCenterZ);
+        ghostMesh.material = ghostMat;
+        ghostMesh.enableEdgesRendering();
+        ghostMesh.edgesWidth = 3.0;
+        ghostMesh.edgesColor = new Color4(0.68, 0.88, 1.0, 0.96);
+        ghostMesh.isPickable = false;
+        ghostMesh.isVisible = false;
+
+        // Outline mesh for empty / unconfirmed slots
+        const outlineMesh = MeshBuilder.CreateBox(
+          `outline_${loc.cell_qr}`,
+          { width: bw, height: bh, depth: bd },
+          scene,
+        );
+        outlineMesh.parent = root;
+        outlineMesh.position = new Vector3(bx, loc.coords_m.box_center_z, boxCenterZ);
+        outlineMesh.enableEdgesRendering();
+        outlineMesh.edgesWidth = 2.0;
+        outlineMesh.edgesColor = new Color4(0.35, 0.45, 0.62, 0.25);
+        outlineMesh.material = emptySubtle;
+        outlineMesh.isPickable = false;
+        outlineMesh.isVisible = false;
 
         const pickMesh = MeshBuilder.CreateBox(
           `pick_${loc.cell_qr}`,
-          { width: bw + 0.08, height: bh + 0.14, depth: bd + 0.08 },
+          { width: bw + 0.1, height: bh + 0.16, depth: bd + 0.1 },
           scene,
         );
         pickMesh.parent = root;
@@ -1011,14 +936,20 @@ export function WarehouseScene3D({
         pickMesh.metadata = { slotIndex: loc.index };
 
         slotsMap.set(loc.index, {
-          location: loc,
+          index: loc.index,
+          rackId: loc.rack_id,
+          tier: loc.tier,
           root,
           pickMesh,
+          palletNode: pClone ?? null,
+          boxNode: bClone ?? null,
           boxMainMesh,
           boxChildMeshes,
           palletMeshes,
+          ghostMesh,
           outlineMesh,
           centerWorld: new Vector3(bx, loc.coords_m.box_center_z, boxCenterZ),
+          calloutAnchorWorld: new Vector3(bx, loc.coords_m.box_center_z + bh * 0.56, boxCenterZ),
           facingDirZ,
         });
       }
@@ -1028,7 +959,43 @@ export function WarehouseScene3D({
 
     void loadAll();
 
-    // Pointer hover & click handling (distinguish click from orbit drag)
+    // Update 3D-projected floating callout smoothly every render frame
+    scene.onBeforeRenderObservable.add(() => {
+      const el = calloutElRef.current;
+      if (!el) return;
+      const selIdx = selectedLocIndexRef.current;
+      if (!selIdx) {
+        el.style.opacity = '0';
+        return;
+      }
+      const vis = slotsMap.get(selIdx);
+      if (!vis || !vis.root.isEnabled()) {
+        el.style.opacity = '0';
+        return;
+      }
+      const rw = engine.getRenderWidth();
+      const rh = engine.getRenderHeight();
+      const proj = Vector3.Project(
+        vis.calloutAnchorWorld,
+        Matrix.Identity(),
+        scene.getTransformMatrix(),
+        camera.viewport.toGlobal(rw, rh),
+      );
+      if (proj.z < 0 || proj.z > 1) {
+        el.style.opacity = '0';
+        return;
+      }
+      const dpr = engine.getHardwareScalingLevel();
+      const px = proj.x * dpr;
+      const py = proj.y * dpr;
+      const rightPad = drawerOpenRef.current ? 372 : 120;
+      const clampedX = Math.max(120, Math.min(Math.max(120, canvas.clientWidth - rightPad), px));
+      const clampedY = Math.max(125, Math.min(Math.max(125, canvas.clientHeight - 48), py));
+      el.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0)`;
+      el.style.opacity = '1';
+    });
+
+    // Pointer hover & click
     let pointerDownPos: { x: number; y: number } | null = null;
     scene.onPointerObservable.add((info) => {
       if (info.type === PointerEventTypes.POINTERDOWN) {
@@ -1038,13 +1005,12 @@ export function WarehouseScene3D({
       if (info.type === PointerEventTypes.POINTERMOVE) {
         const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => Boolean(m.metadata?.slotIndex));
         const idx = (pick?.pickedMesh?.metadata?.slotIndex as string | undefined) ?? null;
-        hoveredIndexRef.current = idx;
         canvas.style.cursor = idx ? 'pointer' : 'grab';
         if (idx) {
-          const vis = slotsMap.get(idx);
-          if (vis) {
+          const loc = dataRef.current.locations.find((l) => l.index === idx);
+          if (loc) {
             setHoveredTooltip({
-              location: vis.location,
+              location: loc,
               x: scene.pointerX,
               y: scene.pointerY,
             });
@@ -1073,9 +1039,18 @@ export function WarehouseScene3D({
     const onResize = () => engine.resize();
     window.addEventListener('resize', onResize);
 
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && viewportRef.current
+        ? new ResizeObserver(() => engine.resize())
+        : null;
+    if (resizeObserver && viewportRef.current) {
+      resizeObserver.observe(viewportRef.current);
+    }
+
     return () => {
       disposed = true;
       window.removeEventListener('resize', onResize);
+      resizeObserver?.disconnect();
       hl.dispose();
       scene.dispose();
       engine.dispose();
@@ -1084,80 +1059,107 @@ export function WarehouseScene3D({
       hlRef.current = null;
       matsRef.current = null;
     };
-  }, [data]);
+  }, [warehouseKey]);
 
-  // Apply rack isolation, reactive materials, SKU highlight, solid-dimming, hover, and tier filter
+  // Reactive update of all 96 slots on day switch, comparison toggle, selection, or filter
   useEffect(() => {
     const mats = matsRef.current;
     const hl = hlRef.current;
     if (!sceneReady || !mats || !hl) return;
 
-    // 1. Isolate selected rack structure (hide other racks so view is 100% unobstructed)
-    for (const [rid, node] of rackStructNodesRef.current.entries()) {
-      const rackVisible = rackFilter === 'ALL' || rackFilter === rid;
-      setNodeSubtreeVisible(node, rackVisible);
+    // Preserve LED strip glows while clearing slot glows
+    const scene = sceneRef.current;
+    hl.removeAllMeshes();
+    if (scene) {
+      for (const m of scene.meshes) {
+        if (m instanceof Mesh && m.name.startsWith('wallLed')) {
+          hl.addMesh(m, new Color3(0.76, 0.88, 1.0));
+        }
+      }
     }
 
-    // 2. Update all 96 slots
-    hl.removeAllMeshes();
+    for (const [rid, node] of rackStructNodesRef.current.entries()) {
+      setSubtreeVisible(node, rackFilter === 'ALL' || rackFilter === rid);
+    }
+
+    const locByIdx = new Map(data.locations.map((l) => [l.index, l]));
+    const selectedLocObj = selectedLocationIndex ? locByIdx.get(selectedLocationIndex) ?? null : null;
+    const activeRackId = selectedLocObj?.rack_id ?? 'S2';
+
+    // Update glowing floor zone badges (respect rack isolation + highlight active rack)
+    for (const [rid, info] of badgeMatsRef.current.entries()) {
+      info.mesh.isVisible = rackFilter === 'ALL' || rackFilter === rid;
+      const isHi = rackFilter === rid || (rackFilter === 'ALL' && rid === activeRackId);
+      info.mat.albedoTexture = isHi ? info.hiTex : info.loTex;
+      info.mat.emissiveTexture = isHi ? info.hiTex : info.loTex;
+      info.mat.emissiveColor = isHi ? new Color3(0.78, 0.92, 1.0) : new Color3(0.42, 0.60, 0.82);
+    }
+
     const hoveredIdx = hoveredTooltip?.location.index ?? null;
     const selectedItem = selectedSku
       ? data.catalog.find((c) => c.sku === selectedSku) ?? null
       : null;
     const hasPositiveSkuSelection = Boolean(selectedItem && selectedItem.confirmed_boxes > 0);
-    const selectedLocObj = selectedLocationIndex
-      ? data.locations.find((l) => l.index === selectedLocationIndex) ?? null
-      : null;
-    const hasBoxLocSelection = Boolean(
-      selectedLocObj &&
-        (selectedLocObj.status === 'sku_confirmed' ||
-          selectedLocObj.status === 'box_unidentified' ||
-          selectedLocObj.status === 'sku_conflict'),
-    );
-    const hasAnyBoxSelection = hasPositiveSkuSelection || hasBoxLocSelection;
 
     for (const vis of slotsMapRef.current.values()) {
-      const loc = vis.location;
+      const loc = locByIdx.get(vis.index);
+      if (!loc) continue;
+
       const matchesRack = rackFilter === 'ALL' || loc.rack_id === rackFilter;
       const matchesTier = tierFilter === null || loc.tier === tierFilter;
+      vis.root.setEnabled(matchesRack);
+      vis.pickMesh.isPickable = matchesRack && matchesTier;
+      if (!matchesRack) continue;
+
+      const hasPhysicalBox =
+        loc.status === 'sku_confirmed' ||
+        loc.status === 'box_unidentified' ||
+        loc.status === 'sku_conflict';
+      const isGhost = comparison.enabled && comparison.ghostSlotIndices.has(loc.index);
+      const isSelectedLoc = selectedLocationIndex === loc.index;
+      const isHovered = hoveredIdx === loc.index;
       const isSkuMatch =
         hasPositiveSkuSelection &&
         loc.status === 'sku_confirmed' &&
         loc.sku === selectedSku;
-      const isSelectedLoc = selectedLocationIndex === loc.index;
-      const isHighlightedBox = isSkuMatch || (isSelectedLoc && hasBoxLocSelection);
-      const isHovered = hoveredIdx === loc.index;
+      const isSiblingSku = !isSelectedLoc && isSkuMatch;
+      const isDimmed =
+        !matchesTier || (hasPositiveSkuSelection && !isSkuMatch && !isSelectedLoc);
 
-      // Hide slots on non-selected racks cleanly when a specific rack С1/С2/С3 is isolated
-      setNodeSubtreeVisible(vis.root, matchesRack);
-      vis.pickMesh.isPickable = matchesRack && matchesTier;
-      if (!matchesRack) continue;
+      setSubtreeVisible(vis.palletNode, hasPhysicalBox);
+      setSubtreeVisible(vis.boxNode, hasPhysicalBox);
 
-      // On visible rack(s): non-selected / non-matching-tier boxes stay solid and muted (never disappearing)
-      const isDimmed = !matchesTier || (hasAnyBoxSelection && !isHighlightedBox);
-
-      if (vis.boxChildMeshes.length > 0) {
+      // Physical boxes
+      if (hasPhysicalBox) {
         for (const bm of vis.boxChildMeshes) {
-          const origName = bm.material?.name ?? '';
-          const isTape = origName.includes('Tape') || origName.includes('tape');
-          const isLabel = origName.includes('Label') || origName.includes('label');
-
-          if (isTape) {
-            bm.material = isDimmed ? mats.tapeDim : mats.tapeDefault;
-          } else if (isLabel) {
-            bm.material = isDimmed
-              ? mats.labelDim
-              : isHighlightedBox
-                ? mats.labelHighlight
+          const part = (bm.metadata?.partKind as string | undefined) ?? 'kraft';
+          if (part === 'tape') {
+            bm.material = isSelectedLoc
+              ? mats.tapeGreen
+              : isDimmed
+                ? mats.tapeDim
+                : mats.tapeDefault;
+          } else if (part === 'label') {
+            bm.material = isSelectedLoc
+              ? mats.labelGreen
+              : isDimmed
+                ? mats.labelDim
                 : mats.labelDefault;
-          } else if (isHighlightedBox) {
-            bm.material = mats.kraftHighlight;
+          } else if (isSelectedLoc) {
+            bm.material =
+              loc.status === 'box_unidentified'
+                ? mats.kraftWarn
+                : loc.status === 'sku_conflict'
+                  ? mats.kraftConflict
+                  : mats.kraftFocusGreen;
           } else if (isDimmed) {
             bm.material = mats.kraftDim;
           } else if (loc.status === 'box_unidentified') {
             bm.material = mats.kraftWarn;
           } else if (loc.status === 'sku_conflict') {
             bm.material = mats.kraftConflict;
+          } else if (isSiblingSku) {
+            bm.material = mats.kraftSkuTint;
           } else {
             bm.material = mats.kraftDefault;
           }
@@ -1167,42 +1169,57 @@ export function WarehouseScene3D({
         }
         if (vis.boxMainMesh) {
           if (isSelectedLoc) {
-            hl.addMesh(vis.boxMainMesh, new Color3(0.18, 0.56, 1.0));
+            const col =
+              loc.status === 'box_unidentified'
+                ? new Color3(1.0, 0.64, 0.14)
+                : new Color3(0.24, 1.0, 0.48);
+            hl.addMesh(vis.boxMainMesh, col);
+          } else if (isSiblingSku) {
+            hl.addMesh(vis.boxMainMesh, new Color3(0.18, 0.78, 0.56));
           } else if (isHovered) {
-            hl.addMesh(vis.boxMainMesh, new Color3(0.28, 0.64, 1.0));
-          } else if (isSkuMatch) {
-            hl.addMesh(vis.boxMainMesh, new Color3(0.22, 0.54, 1.0));
+            hl.addMesh(vis.boxMainMesh, new Color3(0.38, 0.78, 1.0));
           } else if (!isDimmed && loc.status === 'box_unidentified') {
-            hl.addMesh(vis.boxMainMesh, new Color3(0.94, 0.58, 0.08));
-          } else if (!isDimmed && loc.status === 'sku_conflict') {
-            hl.addMesh(vis.boxMainMesh, new Color3(0.92, 0.18, 0.18));
+            hl.addMesh(vis.boxMainMesh, new Color3(0.98, 0.60, 0.10));
           }
         }
-      } else if (vis.outlineMesh) {
-        const isUnconfirmed = loc.status === 'unconfirmed';
-        vis.outlineMesh.isVisible = matchesTier;
-        if (isSelectedLoc || isHovered) {
-          vis.outlineMesh.material = isUnconfirmed ? mats.unconfirmedMat : mats.emptyActive;
-          vis.outlineMesh.edgesWidth = 3.6;
-          vis.outlineMesh.edgesColor = isSelectedLoc
-            ? new Color4(0.14, 0.44, 0.96, 1.0)
-            : isUnconfirmed
-              ? new Color4(0.62, 0.25, 0.95, 1.0)
-              : new Color4(0.05, 0.70, 0.50, 0.95);
-        } else {
-          vis.outlineMesh.material = isUnconfirmed ? mats.unconfirmedMat : mats.emptyDefault;
-          vis.outlineMesh.edgesWidth = isUnconfirmed ? 2.4 : 1.5;
-          vis.outlineMesh.edgesColor = isDimmed
-            ? new Color4(0.45, 0.50, 0.56, 0.22)
-            : isUnconfirmed
-              ? new Color4(0.56, 0.25, 0.88, 0.84)
-              : new Color4(0.06, 0.64, 0.45, 0.58);
-        }
+      }
+
+      // Translucent blue ghost box ("Положение на <дату сравнения>")
+      const ghostMatchesSku =
+        !hasPositiveSkuSelection || comparison.ghostSlotInfo[loc.index]?.sku === selectedSku;
+      vis.ghostMesh.isVisible = isGhost && !hasPhysicalBox && matchesTier && ghostMatchesSku;
+      if (vis.ghostMesh.isVisible) {
+        vis.ghostMesh.edgesColor = isSelectedLoc
+          ? new Color4(0.30, 0.96, 0.56, 1.0)
+          : new Color4(0.68, 0.88, 1.0, 0.96);
+        vis.ghostMesh.edgesWidth = isSelectedLoc || isHovered ? 3.8 : 2.9;
+        hl.addMesh(vis.ghostMesh, new Color3(0.32, 0.66, 1.0));
+      }
+
+      // Subtle outline only for unconfirmed (occluded) or hovered/selected empty non-ghost slots
+      const showOutline =
+        !hasPhysicalBox &&
+        !vis.ghostMesh.isVisible &&
+        matchesTier &&
+        (loc.status === 'unconfirmed' || isSelectedLoc || isHovered);
+      vis.outlineMesh.isVisible = showOutline;
+      if (showOutline) {
+        const isUnconf = loc.status === 'unconfirmed';
+        vis.outlineMesh.material = isUnconf
+          ? mats.unconfirmedMat
+          : isSelectedLoc
+            ? mats.emptySelected
+            : mats.emptySubtle;
+        vis.outlineMesh.edgesWidth = isSelectedLoc ? 3.4 : 2.4;
+        vis.outlineMesh.edgesColor = isUnconf
+          ? new Color4(0.72, 0.40, 1.0, 0.95)
+          : new Color4(0.24, 0.92, 0.54, 0.95);
       }
     }
   }, [
     sceneReady,
     data,
+    comparison,
     selectedSku,
     selectedLocationIndex,
     rackFilter,
@@ -1210,29 +1227,33 @@ export function WarehouseScene3D({
     hoveredTooltip?.location.index,
   ]);
 
-  // Smooth camera focus when a location is explicitly requested
+  // Smooth camera focus inside the 3.5m aisle (never clipping into the opposite rack)
   useEffect(() => {
     if (!focusRequest || !sceneReady || !sceneRef.current || !cameraRef.current) return;
     const vis = slotsMapRef.current.get(focusRequest.index);
     if (!vis) return;
-
-    // Ensure the target slot's rack is visible if another rack was isolated
-    if (rackFilter !== 'ALL' && rackFilter !== vis.location.rack_id) {
-      setRackFilter('ALL');
+    if (rackFilter !== 'ALL' && rackFilter !== vis.rackId) {
+      onChangeRackFilter('ALL');
     }
-    if (tierFilter !== null && tierFilter !== vis.location.tier) {
-      setTierFilter(null);
+    if (tierFilter !== null && tierFilter !== vis.tier) {
+      onChangeTierFilter(null);
     }
-
-    const alpha = vis.facingDirZ > 0 ? Math.PI / 2 - 0.22 : -Math.PI / 2 + 0.22;
-    animateCamera(sceneRef.current, cameraRef.current, vis.centerWorld.clone(), alpha, 1.38, 3.35);
+    setViewMode('3D');
+    const alpha = vis.facingDirZ > 0 ? Math.PI / 2 - 0.34 : -Math.PI / 2 + 0.34;
+    animateCamera(sceneRef.current, cameraRef.current, vis.centerWorld.clone(), alpha, 1.42, 3.05);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest, sceneReady]);
 
-  const focusRackCamera = (rack: RackFilterId, side: S2Side = s2Side, tier: number | null = tierFilter) => {
+  const focusRackCamera = (
+    rack: RackFilterId,
+    side: S2Side = s2Side,
+    tier: number | null = tierFilter,
+  ) => {
     if (!sceneRef.current || !cameraRef.current) return;
+    setViewMode('3D');
     if (rack === 'ALL') {
-      const targetY = tier !== null ? data.warehouse.tier_heights_m[tier - 1] ?? 2.55 : OVERVIEW_TARGET.y;
+      const targetY =
+        tier !== null ? data.warehouse.tier_heights_m[tier - 1] ?? OVERVIEW_TARGET.y : OVERVIEW_TARGET.y;
       animateCamera(
         sceneRef.current,
         cameraRef.current,
@@ -1252,17 +1273,13 @@ export function WarehouseScene3D({
     const radius = tier !== null ? 9.4 : 10.6;
     const beta = tier !== null ? 1.44 : 1.38;
 
-    // Frame straight onto the open face of the isolated rack (slight 8 deg 3/4 perspective)
     let alpha = -Math.PI / 2 - 0.14;
     let zTarget = zRack;
     if (rack === 'S1') {
-      // S1 front faces -Z -> camera on -Z side
       alpha = -Math.PI / 2 - 0.14;
     } else if (rack === 'S3') {
-      // S3 front faces +Z -> camera on +Z side
       alpha = Math.PI / 2 + 0.14;
     } else if (rack === 'S2') {
-      // S2 double-sided: aisle1 (01..06) faces +Z, aisle2 (07..12) faces -Z
       if (side === 'aisle1') {
         alpha = Math.PI / 2 + 0.14;
         zTarget = zRack + 0.35;
@@ -1282,23 +1299,8 @@ export function WarehouseScene3D({
     );
   };
 
-  const handleResetView = () => {
-    setRackFilter('ALL');
-    setTierFilter(null);
-    if (sceneRef.current && cameraRef.current) {
-      animateCamera(
-        sceneRef.current,
-        cameraRef.current,
-        OVERVIEW_TARGET.clone(),
-        OVERVIEW_ALPHA,
-        OVERVIEW_BETA,
-        OVERVIEW_RADIUS,
-      );
-    }
-  };
-
   const handleRackPreset = (rack: RackFilterId) => {
-    setRackFilter(rack);
+    onChangeRackFilter(rack);
     focusRackCamera(rack, s2Side, tierFilter);
   };
 
@@ -1308,12 +1310,13 @@ export function WarehouseScene3D({
   };
 
   const handleTierPreset = (tier: number | null) => {
-    setTierFilter(tier);
+    onChangeTierFilter(tier);
     if (rackFilter !== 'ALL') {
       focusRackCamera(rackFilter, s2Side, tier);
       return;
     }
     if (!sceneRef.current || !cameraRef.current) return;
+    setViewMode('3D');
     if (tier === null) {
       animateCamera(
         sceneRef.current,
@@ -1337,15 +1340,81 @@ export function WarehouseScene3D({
     );
   };
 
-  return (
-    <div className="viewport-wrap">
-      <canvas ref={canvasRef} className="babylon-canvas" aria-label="Интерактивная 3D-сцена склада" />
+  const handleResetView = () => {
+    onChangeRackFilter('ALL');
+    onChangeTierFilter(null);
+    setViewMode('3D');
+    if (sceneRef.current && cameraRef.current) {
+      animateCamera(
+        sceneRef.current,
+        cameraRef.current,
+        OVERVIEW_TARGET.clone(),
+        OVERVIEW_ALPHA,
+        OVERVIEW_BETA,
+        OVERVIEW_RADIUS,
+      );
+    }
+  };
 
-      {/* Floating 3D Camera & Filter Toolbar */}
-      <div className="scene-toolbar" role="toolbar" aria-label="Управление видом 3D-сцены">
+  const handleViewMode = (mode: ViewMode) => {
+    setViewMode(mode);
+    if (!sceneRef.current || !cameraRef.current) return;
+    if (mode === '2D') {
+      animateCamera(
+        sceneRef.current,
+        cameraRef.current,
+        new Vector3(-0.35, 1.2, 0.0),
+        -Math.PI / 2,
+        0.09,
+        17.5,
+      );
+    } else {
+      handleResetView();
+    }
+  };
+
+  const handleZoomStep = (delta: number) => {
+    if (!sceneRef.current || !cameraRef.current) return;
+    const cam = cameraRef.current;
+    const nextR = Math.max(3.0, Math.min(26.0, cam.radius + delta));
+    animateCamera(sceneRef.current, cam, cam.target.clone(), cam.alpha, cam.beta, nextR);
+  };
+
+  const selectedLocation = selectedLocationIndex
+    ? data.locations.find((l) => l.index === selectedLocationIndex) ?? null
+    : null;
+  const selectedCatalogItem =
+    selectedLocation?.sku
+      ? data.catalog.find((c) => c.sku === selectedLocation.sku) ?? null
+      : null;
+  const selectedSkuDelta =
+    comparison.enabled && selectedCatalogItem
+      ? comparison.skuDeltas[selectedCatalogItem.sku] ?? 0
+      : 0;
+  const selectedGhost =
+    selectedLocation && comparison.enabled
+      ? comparison.ghostSlotInfo[selectedLocation.index] ?? null
+      : null;
+
+  const hoverGhost =
+    hoveredTooltip && comparison.enabled
+      ? comparison.ghostSlotInfo[hoveredTooltip.location.index] ?? null
+      : null;
+
+  return (
+    <div ref={viewportRef} className="viewport-wrap">
+      <canvas
+        ref={canvasRef}
+        className="babylon-canvas"
+        aria-label="Интерактивная 3D-сцена склада"
+        onPointerLeave={() => setHoveredTooltip(null)}
+      />
+
+      {/* Compact Floating 3D Rack & Tier Filter Toolbar (as in previous version) */}
+      <div className="scene-toolbar" role="toolbar" aria-label="Выбор стеллажа и яруса">
         <div className="toolbar-group">
           <span className="toolbar-label">
-            <Eye size={13} /> Стеллаж
+            <Eye size={12} /> Стеллаж
           </span>
           {(['ALL', 'S1', 'S2', 'S3'] as const).map((id) => (
             <button
@@ -1387,7 +1456,7 @@ export function WarehouseScene3D({
 
         <div className="toolbar-group">
           <span className="toolbar-label">
-            <Layers size={13} /> Ярус
+            <Layers size={12} /> Ярус
           </span>
           <button
             type="button"
@@ -1410,29 +1479,159 @@ export function WarehouseScene3D({
 
         <div className="toolbar-divider" />
 
-        <button type="button" className="reset-view-btn" onClick={handleResetView}>
-          <RotateCcw size={13} />
+        <button
+          type="button"
+          className="reset-view-btn"
+          onClick={handleResetView}
+          title="Вернуться к общему виду всех трёх стеллажей"
+        >
+          <RotateCcw size={12} />
           Общий вид
         </button>
       </div>
 
-      {/* Compact Legend */}
-      <div className="scene-legend" aria-label="Условные обозначения">
-        <span className="legend-item">
-          <i className="swatch sw-box" /> Коробка (SKU)
-        </span>
-        <span className="legend-item">
-          <i className="swatch sw-active" /> Выбранный SKU
-        </span>
-        <span className="legend-item">
-          <i className="swatch sw-empty" /> Пусто
-        </span>
-        <span className="legend-item">
-          <i className="swatch sw-warn" /> Нет SKU
-        </span>
-        <span className="legend-item">
-          <i className="swatch sw-unconf" /> Не осмотрено
-        </span>
+      {/* Compact 3D-Projected Floating Callout with Green Stem */}
+      <div
+        ref={calloutElRef}
+        className="scene-callout"
+        style={{ opacity: 0 }}
+        aria-hidden={!selectedLocation}
+      >
+        {selectedLocation && (
+          <>
+            <div
+              className={`callout-card ${onOpenHistory ? 'clickable' : ''}`}
+              onClick={onOpenHistory}
+              title={onOpenHistory ? 'Открыть кадр дрона и историю перемещений' : undefined}
+            >
+              <div className="callout-top">
+                <div className="callout-box-icon" aria-hidden="true">
+                  <svg width="24" height="24" viewBox="0 0 42 42" fill="none">
+                    <path d="M21 5L36 13.2V28.8L21 37L6 28.8V13.2L21 5Z" fill="#c79563" />
+                    <path d="M21 5L36 13.2L21 21.4L6 13.2L21 5Z" fill="#e2b483" />
+                    <path d="M21 21.4L36 13.2V28.8L21 37V21.4Z" fill="#a67547" />
+                    <path d="M13.5 9.1L28.5 17.3" stroke="#7c522d" strokeWidth="2.4" />
+                  </svg>
+                </div>
+                <div className="callout-meta">
+                  <div className="callout-title mono">
+                    {selectedLocation.sku ?? selectedLocation.index}
+                  </div>
+                  <div className="callout-line">
+                    Зона {selectedLocation.rack_ue_name} · Стеллаж {selectedLocation.rack_label}
+                  </div>
+                  <div className="callout-line">
+                    Ярус {selectedLocation.tier} · Ячейка{' '}
+                    <span className="mono">{selectedLocation.index}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="callout-bottom">
+                {selectedCatalogItem ? (
+                  <>
+                    <strong className="callout-qty mono">
+                      {selectedCatalogItem.confirmed_boxes} шт.
+                    </strong>
+                    {comparison.enabled && compareDay && (
+                      <span
+                        className={`callout-delta ${
+                          selectedSkuDelta > 0
+                            ? 'pos'
+                            : selectedSkuDelta < 0
+                              ? 'neg'
+                              : 'neutral'
+                        }`}
+                      >
+                        {selectedSkuDelta !== 0
+                          ? `${formatSignedInt(selectedSkuDelta)} шт. (к ${compareDay.shortLabel})`
+                          : `без изм. (к ${compareDay.shortLabel})`}
+                      </span>
+                    )}
+                  </>
+                ) : selectedGhost && compareDay ? (
+                  <>
+                    <strong className="callout-qty">Пусто</strong>
+                    <span className="callout-delta neg">
+                      Было: {selectedGhost.sku} ({compareDay.shortLabel})
+                    </span>
+                  </>
+                ) : (
+                  <span className="callout-delta warn">{selectedLocation.status_label}</span>
+                )}
+              </div>
+            </div>
+            <div className="callout-stem" />
+            <div className="callout-anchor-dot" />
+          </>
+        )}
+      </div>
+
+      {/* Right-Edge Vertical Camera Rail: 3D | 2D | + | - | [ ] */}
+      <div
+        className={`viewport-rail ${drawerOpen ? 'shifted' : ''}`}
+        aria-label="Управление 3D-камерой"
+      >
+        <button
+          type="button"
+          className={`rail-btn ${viewMode === '3D' ? 'active-green' : ''}`}
+          onClick={() => handleViewMode('3D')}
+          title="Изометрический 3D-вид"
+        >
+          3D
+        </button>
+        <button
+          type="button"
+          className={`rail-btn ${viewMode === '2D' ? 'active-green' : ''}`}
+          onClick={() => handleViewMode('2D')}
+          title="План сверху (2D)"
+        >
+          2D
+        </button>
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={() => handleZoomStep(-2.4)}
+          aria-label="Приблизить"
+          title="Приблизить"
+        >
+          <Plus size={14} />
+        </button>
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={() => handleZoomStep(2.4)}
+          aria-label="Отдалить"
+          title="Отдалить"
+        >
+          <Minus size={14} />
+        </button>
+        <button
+          type="button"
+          className="rail-btn"
+          onClick={handleResetView}
+          aria-label="Сбросить вид"
+          title="Сбросить вид"
+        >
+          <Maximize2 size={13} />
+        </button>
+      </div>
+
+      {/* Compact Bottom-Right Legend (1-to-1 with reference photo!) */}
+      <div
+        className={`scene-legend ${drawerOpen ? 'shifted' : ''}`}
+        aria-label="Условные обозначения"
+      >
+        <div className="legend-row">
+          <span className="legend-swatch sw-current" />
+          <span>Текущее положение ({activeDay.shortLabel})</span>
+        </div>
+        {comparison.enabled && compareDay && (
+          <div className="legend-row">
+            <span className="legend-swatch sw-ghost" />
+            <span>Положение на {compareDay.shortLabel}</span>
+          </div>
+        )}
       </div>
 
       {/* Hover Tooltip */}
@@ -1440,14 +1639,16 @@ export function WarehouseScene3D({
         <div
           className="scene-tooltip"
           style={{
-            left: Math.min(hoveredTooltip.x + 16, window.innerWidth - 280),
-            top: Math.max(12, hoveredTooltip.y - 16),
+            left: Math.min(hoveredTooltip.x + 18, window.innerWidth - 300),
+            top: Math.max(14, hoveredTooltip.y - 16),
           }}
         >
           <div className="tooltip-top">
             <strong className="mono">{hoveredTooltip.location.index}</strong>
             <span
-              className={`mini-badge tone-${STATUS_META[hoveredTooltip.location.status].tone}`}
+              className={`mini-status-pill tone-${
+                STATUS_META[hoveredTooltip.location.status].tone
+              }`}
             >
               {STATUS_META[hoveredTooltip.location.status].shortLabel}
             </span>
@@ -1456,6 +1657,12 @@ export function WarehouseScene3D({
             <div className="tooltip-product">
               <span className="mono">{hoveredTooltip.location.sku}</span> ·{' '}
               {hoveredTooltip.location.product_name}
+            </div>
+          ) : hoverGhost && compareDay ? (
+            <div className="tooltip-ghost">
+              На {compareDay.shortLabel}: <span className="mono">{hoverGhost.sku}</span> (
+              {hoverGhost.productName})
+              {hoverGhost.movedTo ? ` → ${hoverGhost.movedTo}` : ' (выбыл)'}
             </div>
           ) : (
             <div className="tooltip-status">{hoveredTooltip.location.status_label}</div>

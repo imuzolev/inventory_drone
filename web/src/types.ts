@@ -150,3 +150,81 @@ export interface FlightManifestEntry {
   path: string;
   baseDir: string;
 }
+
+export interface HistoryDayEntry {
+  id: string;
+  dateIso: string;
+  dateRu: string;
+  shortLabel: string;
+  fullLabel: string;
+  genitiveLabel: string;
+  label: string;
+  path: string;
+  baseDir: string;
+  isRealFlight: boolean;
+  sourceRun: string | null;
+  confirmedBoxes: number;
+  totalPlaces: number;
+  emptyConfirmed: number;
+  needsReview: number;
+  fillPct: number;
+}
+
+export interface LoadedDay {
+  entry: HistoryDayEntry;
+  data: InventoryFlightResult;
+}
+
+export type MovementType = 'move' | 'arrival' | 'shipment' | 'review';
+
+export interface MovementRecord {
+  id: string;
+  sku: string | null;
+  productName: string;
+  type: MovementType;
+  fromIndex: string | null;
+  toIndex: string | null;
+  dateIso: string;
+  dateShort: string;
+  compareDateShort: string;
+  note: string;
+}
+
+export interface GhostSlotInfo {
+  index: string;
+  sku: string;
+  productName: string;
+  movedTo: string | null;
+  reason: 'moved' | 'shipped' | 'review';
+}
+
+export interface DayComparison {
+  enabled: boolean;
+  currentBoxes: number;
+  compareBoxes: number;
+  deltaBoxes: number;
+  currentFillPct: number;
+  compareFillPct: number;
+  deltaFillPp: number;
+  movementsCount: number;
+  addedBoxes: number;
+  removedBoxes: number;
+  skuDeltas: Record<string, number>;
+  ghostSlotIndices: Set<string>;
+  ghostSlotInfo: Record<string, GhostSlotInfo>;
+  arrivedSlotIndices: Set<string>;
+  movedToMap: Record<string, string>;
+  movements: MovementRecord[];
+}
+
+export type NavSection =
+  | 'warehouse'
+  | 'boxes'
+  | 'stock'
+  | 'slices'
+  | 'reports'
+  | 'settings';
+
+export type MainViewMode = 'map' | 'table';
+
+export type RackFilterId = 'ALL' | 'S1' | 'S2' | 'S3';

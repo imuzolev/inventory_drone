@@ -22,6 +22,7 @@ Key capabilities:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 import shutil
@@ -30,6 +31,7 @@ import sys
 import threading
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -945,19 +947,45 @@ def decode_depth_planar(frame: Any) -> np.ndarray | None:
     return arr.reshape((int(frame.height), int(frame.width)))
 
 
-class SurveyCameraThread(threading.Thread):
-    """Dedicated AirSim client thread capturing synchronized RGB + DepthPlanar."""
+def _save_quad_jpg(out_dir: Path, seq: int, cam_name: str, frame: Any) -> np.ndarray:
+    """Decode one AirSim RGB frame and write a Unicode-safe JPEG to ``out_dir/cam_name``."""
+    bgr = run.bridge.decode_airsim_bgr(frame.image_data_uint8, frame.width, frame.height)
+    if bgr is None:
+        raise RuntimeError(f"Failed to decode AirSim frame for {cam_name}")
+    ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 94])
+    if not ok:
+        raise RuntimeError(f"Failed to JPEG-encode frame for {cam_name}")
+    buf.tofile(out_dir / cam_name / f"{seq:06d}.jpg")
+    return bgr
 
-    def __init__(self, a: Any) -> None:
+
+class SurveyCameraThread(threading.Thread):
+    """Dedicated AirSim client thread capturing synchronized RGB + DepthPlanar.
+
+    When ``record_quad_dir`` is provided, continuously captures all 4 cameras
+    (``cam_left``, ``cam_right``, ``cam_down``, ``cam_external``) to disk along
+    with ``frames.csv``, while still attaching ``DepthPlanar`` during active
+    scanning legs.
+    """
+
+    def __init__(self, a: Any, record_quad_dir: Path | None = None) -> None:
         super().__init__(daemon=True)
         self.a = a
+        self.record_quad_dir = record_quad_dir
         self.end = threading.Event()
         self.active = threading.Event()
         self.lock = threading.Lock()
         self.latest: tuple[int, float, dict[str, tuple[np.ndarray, np.ndarray | None]]] | None = None
+        self.latest_quad: tuple[int, float, dict[str, np.ndarray]] | None = None
         self.error: Exception | None = None
+        if record_quad_dir is not None:
+            for cam_name in rec.CAMERAS:
+                (record_quad_dir / cam_name).mkdir(parents=True, exist_ok=True)
 
     def run(self) -> None:
+        if self.record_quad_dir is not None:
+            self._run_quad()
+            return
         try:
             a = self.a
             client = a.MultirotorClient(port=run.PORT, timeout_value=15)
@@ -998,6 +1026,77 @@ class SurveyCameraThread(threading.Thread):
         except Exception as exc:  # noqa: BLE001 - propagate RPC errors to flight loop
             self.error = exc
 
+    def _run_quad(self) -> None:
+        assert self.record_quad_dir is not None
+        out_dir = self.record_quad_dir
+        try:
+            a = self.a
+            client = a.MultirotorClient(port=run.PORT, timeout_value=15)
+            req_rgb = [
+                a.ImageRequest(n, a.ImageType.Scene, False, False) for n in rec.CAMERAS
+            ]
+            req_rgb_depth = [
+                *req_rgb,
+                a.ImageRequest("cam_left", a.ImageType.DepthPlanar, True, False),
+                a.ImageRequest("cam_right", a.ImageType.DepthPlanar, True, False),
+            ]
+            with (
+                ThreadPoolExecutor(4) as pool,
+                (out_dir / "frames.csv").open("w", encoding="utf-8", newline="") as log,
+            ):
+                log.write("seq," + ",".join(rec.CAMERAS) + "\n")
+                seq = 0
+                while not self.end.is_set():
+                    want_depth = self.active.is_set()
+                    frames = client.simGetImages(
+                        req_rgb_depth if want_depth else req_rgb, VEHICLE
+                    )
+                    expected_len = 6 if want_depth else 4
+                    if len(frames) != expected_len:
+                        time.sleep(0.008)
+                        continue
+                    stamps = [f.time_stamp for f in frames[:4]]
+                    if min(stamps) <= 0:
+                        time.sleep(0.008)
+                        continue
+                    jobs = [
+                        pool.submit(_save_quad_jpg, out_dir, seq, n, f)
+                        for n, f in zip(rec.CAMERAS, frames[:4])
+                    ]
+                    images = [j.result() for j in jobs]
+                    quad_map = dict(zip(rec.CAMERAS, images))
+                    stamp_s = stamps[0] * 1e-9
+                    log.write(",".join(map(str, [seq, *stamps])) + "\n")
+                    if seq % 100 == 0:
+                        log.flush()
+                    if want_depth:
+                        bundle = {
+                            "cam_left": (images[0], decode_depth_planar(frames[4])),
+                            "cam_right": (images[1], decode_depth_planar(frames[5])),
+                        }
+                        with self.lock:
+                            self.latest_quad = (seq, stamp_s, quad_map)
+                            self.latest = (seq, stamp_s, bundle)
+                    else:
+                        with self.lock:
+                            self.latest_quad = (seq, stamp_s, quad_map)
+                    seq += 1
+        except Exception as exc:  # noqa: BLE001 - propagate RPC errors to flight loop
+            self.error = exc
+
+    def wait_quad_frame(self, after: int = -1, timeout_s: float = 12.0) -> tuple[int, float, dict[str, np.ndarray]]:
+        """Block until a quad RGB frame newer than ``after`` arrives."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            if self.error is not None:
+                raise self.error
+            with self.lock:
+                if self.latest_quad is not None and self.latest_quad[0] > after:
+                    return self.latest_quad
+            if time.monotonic() > deadline:
+                raise RuntimeError("Quad camera capture stalled")
+            time.sleep(0.003)
+
     def latest_after(
         self, last_seq: int
     ) -> tuple[int, float, dict[str, tuple[np.ndarray, np.ndarray | None]]] | None:
@@ -1020,11 +1119,56 @@ class InventorySurveyFlight(run.Flight):
         out: Path,
         observer: InventoryObserver,
         cams: SurveyCameraThread,
+        record_quad: bool = False,
     ) -> None:
         super().__init__(a, c, args, out)
         self.observer = observer
         self.cams = cams
-        self.last_cam_seq = 0
+        self.record_quad = record_quad
+        self.last_cam_seq = -1
+        self.last_quad_seq = -1
+        self.state_rows: list[list[Any]] = []
+
+    def _observed_slot_count(self) -> int:
+        return sum(
+            1
+            for acc in self.observer.slots.values()
+            if acc.sku_reads or acc.depth_samples
+        )
+
+    def state(self) -> Any:
+        st = super().state()
+        if self.record_quad:
+            q = self.history[-1][2]
+            self.state_rows.append(
+                [
+                    self.now,
+                    self.phase,
+                    self.row,
+                    self.tier,
+                    float(self.pos[0]),
+                    float(self.pos[1]),
+                    float(self.pos[2]),
+                    float(self.vel[0]),
+                    float(self.vel[1]),
+                    float(self.vel[2]),
+                    float(q[0]),
+                    float(q[1]),
+                    float(q[2]),
+                    float(q[3]),
+                    len(self.hits),
+                    self._observed_slot_count(),
+                ]
+            )
+        return st
+
+    def capture(self, names: Any) -> Any:
+        if self.record_quad:
+            seq, _stamp_s, images = self.cams.wait_quad_frame(self.last_quad_seq)
+            self.last_quad_seq = seq
+            self.frames += 1
+            return (images[n] for n in names)
+        return super().capture(names)
 
     def lidar(self) -> bool:
         fresh = super().lidar()
@@ -1040,10 +1184,11 @@ class InventorySurveyFlight(run.Flight):
         return super().leg(target, yaw)
 
     def land(self) -> None:
-        # Stop side RGB+Depth capture cleanly before cam_down ArUco alignment & landing.
+        # Stop DepthPlanar capture cleanly before cam_down ArUco alignment & landing.
         self.cams.active.clear()
-        self.cams.end.set()
-        self.cams.join(timeout=5.0)
+        if not self.record_quad:
+            self.cams.end.set()
+            self.cams.join(timeout=5.0)
         return super().land()
 
     def read(self) -> None:
@@ -1187,6 +1332,15 @@ def run_survey(argv: list[str] | None = None) -> int:
         help="Optional destination directory (e.g. web/public/flights/<id>) to copy JSON + evidence.",
     )
     parser.add_argument(
+        "--record-quad",
+        action="store_true",
+        help=(
+            "Continuously record synchronized 4-camera frames "
+            "(cam_left, cam_right, cam_down, cam_external) plus frames.csv, "
+            "track.csv, and state.csv for 2x2 investor video rendering."
+        ),
+    )
+    parser.add_argument(
         "--editor",
         default=r"C:\Program Files\Epic Games\UE_5.2\Engine\Binaries\Win64\UnrealEditor.exe",
     )
@@ -1254,7 +1408,9 @@ def run_survey(argv: list[str] | None = None) -> int:
             shifted=False,
         )
         observer = InventoryObserver(evidence_dir=out / "evidence")
-        cams_thread = SurveyCameraThread(a)
+        cams_thread = SurveyCameraThread(
+            a, record_quad_dir=out if args.record_quad else None
+        )
         cams_thread.active.set()
         cams_thread.start()
         try:
@@ -1262,7 +1418,15 @@ def run_survey(argv: list[str] | None = None) -> int:
             while cams_thread.latest_after(3) is None and time.monotonic() < cam_deadline:
                 time.sleep(0.05)
             cams_thread.active.clear()
-            flight = InventorySurveyFlight(a, c, flight_args, out, observer, cams_thread)
+            flight = InventorySurveyFlight(
+                a,
+                c,
+                flight_args,
+                out,
+                observer,
+                cams_thread,
+                record_quad=args.record_quad,
+            )
             result = "error"
             try:
                 flight.run()
@@ -1271,9 +1435,59 @@ def run_survey(argv: list[str] | None = None) -> int:
                 result = str(exc)
                 flight.report["stop_phase"] = flight.phase
                 flight.brake()
+            if args.record_quad:
+                # Hold settled touchdown pose briefly for a clean ending before stop.
+                time.sleep(min(4.0, 1.0 / max(args.speed, 0.1)))
         finally:
             cams_thread.end.set()
-            cams_thread.join(timeout=5.0)
+            cams_thread.join(timeout=8.0)
+        if cams_thread.error is not None:
+            raise cams_thread.error
+
+        if args.record_quad:
+            with (out / "track.csv").open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(
+                    [
+                        "time",
+                        "phase",
+                        "row",
+                        "tier",
+                        "x",
+                        "y",
+                        "z",
+                        "vx",
+                        "vy",
+                        "vz",
+                        "yaw",
+                        "gap",
+                        "age",
+                    ]
+                )
+                w.writerows(flight.track)
+            with (out / "state.csv").open("w", encoding="utf-8", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(
+                    [
+                        "time",
+                        "phase",
+                        "row",
+                        "tier",
+                        "x",
+                        "y",
+                        "z",
+                        "vx",
+                        "vy",
+                        "vz",
+                        "qx",
+                        "qy",
+                        "qz",
+                        "qw",
+                        "confirmed_skus",
+                        "observed_slots",
+                    ]
+                )
+                w.writerows(flight.state_rows)
 
         flight_s = (
             float(flight.track[-1][0] - flight.track[0][0]) if flight.track else 0.0

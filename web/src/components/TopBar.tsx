@@ -1,128 +1,142 @@
-import { AlertTriangle, CheckCircle2, FolderOpen, Package, SquareDashed } from 'lucide-react';
-import type { FlightManifestEntry, InventoryFlightResult } from '../types';
-import { formatDuration, formatMm } from '../utils/inventory';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import type { HistoryDayEntry, InventoryFlightResult } from '../types';
+import { formatMm } from '../utils/inventory';
 
 interface TopBarProps {
+  days: HistoryDayEntry[];
+  activeDayIndex: number;
+  compareDayIndex: number;
+  compareEnabled: boolean;
   data: InventoryFlightResult;
-  flights: FlightManifestEntry[];
-  activeFlightId: string;
-  onSelectFlight: (id: string) => void;
-  onUploadJson: (file: File) => void;
-  onShowReviewTab: () => void;
+  onSelectDay: (index: number) => void;
+  onStepDay: (delta: -1 | 1) => void;
+  onToggleCompare: () => void;
+  onSelectCompareDay: (index: number) => void;
 }
 
 export function TopBar({
+  days,
+  activeDayIndex,
+  compareDayIndex,
+  compareEnabled,
   data,
-  flights,
-  activeFlightId,
-  onSelectFlight,
-  onUploadJson,
-  onShowReviewTab,
+  onSelectDay,
+  onStepDay,
+  onToggleCompare,
+  onSelectCompareDay,
 }: TopBarProps) {
-  const { summary, flight } = data;
+  const activeDay = days[activeDayIndex];
+  const compareDay = days[compareDayIndex];
 
   return (
     <header className="topbar">
-      <div className="topbar-brand">
-        <div className="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="3" width="7" height="7" rx="1.5" stroke="#38bdf8" strokeWidth="1.9" />
-            <rect x="14" y="3" width="7" height="7" rx="1.5" stroke="#94a3b8" strokeWidth="1.6" />
-            <rect x="3" y="14" width="7" height="7" rx="1.5" stroke="#94a3b8" strokeWidth="1.6" />
-            <rect x="14" y="14" width="7" height="7" rx="1.5" fill="#2563eb" stroke="#60a5fa" strokeWidth="1.5" />
+      <div className="topbar-left">
+        <div className="brand-cube" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 28 28" fill="none">
+            <path
+              d="M14 2.5L24.2 8.4V19.6L14 25.5L3.8 19.6V8.4L14 2.5Z"
+              stroke="#e2e8f0"
+              strokeWidth="1.65"
+              strokeLinejoin="round"
+            />
+            <path d="M14 25.5V14" stroke="#93c5fd" strokeWidth="1.5" />
+            <path d="M24.2 8.4L14 14L3.8 8.4" stroke="#e2e8f0" strokeWidth="1.5" />
           </svg>
         </div>
-        <div className="brand-text">
-          <div className="brand-title-row">
-            <h1>Инвентаризация склада</h1>
-            <span className={`flight-pill ${flight.passed ? 'ok' : 'warn'}`}>
-              <CheckCircle2 size={12} />
-              {flight.status_label}
-            </span>
-          </div>
-          <div className="brand-meta">
-            <span>{data.date}</span>
-            <span className="meta-sep">·</span>
+        <h1 className="brand-heading">Инвентаризация</h1>
+        {activeDay && (
+          <div className="brand-subpill" title={data.scenario_label}>
+            <span className={`live-dot ${activeDay.isRealFlight ? 'real' : 'sim'}`} />
             <span>
-              {flight.aisles_completed} прохода / {flight.tiers_completed} ярусов
+              {activeDay.isRealFlight ? 'Облёт БПЛА' : 'Срез склада'} · {data.summary.total_places} мест · ArUco{' '}
+              {formatMm(data.flight.return_error_m)}
             </span>
-            <span className="meta-sep">·</span>
-            <span>{formatDuration(flight.flight_s)}</span>
-            <span className="meta-sep">·</span>
-            <span>ArUco {formatMm(flight.return_error_m)}</span>
+          </div>
+        )}
+      </div>
+
+      <div className="topbar-right">
+        {/* Group 1: Срез по дню */}
+        <div className="date-control-group">
+          <span className="date-control-label">Срез по дню</span>
+          <div className="date-control-row">
+            <div className="date-select-box">
+              <Calendar size={13} className="date-select-icon" />
+              <select
+                className="date-native-select"
+                value={activeDayIndex}
+                onChange={(e) => onSelectDay(Number(e.target.value))}
+                aria-label="Срез по дню"
+              >
+                {days.map((d, idx) => (
+                  <option key={d.id} value={idx}>
+                    {d.fullLabel}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={13} className="date-select-chevron" />
+            </div>
+
+            <button
+              type="button"
+              className="date-step-btn"
+              onClick={() => onStepDay(-1)}
+              disabled={activeDayIndex <= 0}
+              aria-label="Предыдущий день"
+              title="Предыдущий день"
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <button
+              type="button"
+              className="date-step-btn"
+              onClick={() => onStepDay(1)}
+              disabled={activeDayIndex >= days.length - 1}
+              aria-label="Следующий день"
+              title="Следующий день"
+            >
+              <ChevronRight size={14} />
+            </button>
           </div>
         </div>
-      </div>
 
-      <div className="topbar-kpis" role="region" aria-label="Сводка облёта">
-        <div className="kpi-card">
-          <span className="kpi-label">Мест</span>
-          <strong className="kpi-value">{summary.total_places}</strong>
+        <div className="topbar-vsep" aria-hidden="true" />
+
+        {/* Group 2: Сравнить с + blue toggle */}
+        <div className="date-control-group compare-group">
+          <div className="compare-label-row">
+            <span className="date-control-label">Сравнить с</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={compareEnabled}
+              aria-label="Включить сравнение с другим днём"
+              className={`compare-toggle ${compareEnabled ? 'on' : ''}`}
+              onClick={onToggleCompare}
+            >
+              <span className="compare-toggle-thumb" />
+            </button>
+          </div>
+
+          <div className={`date-select-box compare-select-box ${!compareEnabled ? 'disabled' : ''}`}>
+            <Calendar size={13} className="date-select-icon" />
+            <select
+              className="date-native-select"
+              value={compareDayIndex}
+              disabled={!compareEnabled}
+              onChange={(e) => onSelectCompareDay(Number(e.target.value))}
+              aria-label="Дата сравнения"
+            >
+              {days.map((d, idx) => (
+                <option key={d.id} value={idx} disabled={idx === activeDayIndex}>
+                  {d.fullLabel}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={13} className="date-select-chevron" />
+          </div>
+          {!compareDay && null}
         </div>
-
-        <div className="kpi-card kpi-confirmed">
-          <span className="kpi-label">
-            <Package size={12} />
-            Подтверждено
-          </span>
-          <strong className="kpi-value">
-            {summary.confirmed_boxes}
-            <span className="kpi-sub">
-              / {summary.distinct_skus_found} из {summary.catalog_skus_total} SKU
-            </span>
-          </strong>
-        </div>
-
-        <div className="kpi-card kpi-empty">
-          <span className="kpi-label">
-            <SquareDashed size={12} />
-            Пусто
-          </span>
-          <strong className="kpi-value">{summary.empty_confirmed}</strong>
-        </div>
-
-        <button
-          type="button"
-          className={`kpi-card kpi-review ${summary.needs_review > 0 ? 'has-issues' : ''}`}
-          onClick={onShowReviewTab}
-          title="Показать места, требующие проверки"
-        >
-          <span className="kpi-label">
-            <AlertTriangle size={12} />
-            Проверки
-          </span>
-          <strong className="kpi-value">{summary.needs_review}</strong>
-        </button>
-      </div>
-
-      <div className="topbar-actions">
-        {flights.length > 1 && (
-          <select
-            className="flight-select"
-            value={activeFlightId}
-            onChange={(e) => onSelectFlight(e.target.value)}
-            aria-label="Выбор облёта"
-          >
-            {flights.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
-            ))}
-          </select>
-        )}
-        <label className="upload-btn" title="Открыть сохранённый JSON-файл облёта">
-          <FolderOpen size={14} />
-          <span>JSON</span>
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) onUploadJson(file);
-              e.target.value = '';
-            }}
-          />
-        </label>
       </div>
     </header>
   );

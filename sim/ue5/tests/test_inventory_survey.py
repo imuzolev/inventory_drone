@@ -204,3 +204,26 @@ def test_overrides_do_not_mutate_baseline() -> None:
     assert eff["C2R22"]["expected_status"] == cat.STATUS_BOX_UNIDENTIFIED
     assert eff["C2L53"]["expected_status"] == cat.STATUS_UNCONFIRMED
     assert cat.layout_summary(eff)["boxes_physical"] == 83
+
+
+def test_smooth_time_map_is_monotonic_and_realtime_at_ends() -> None:
+    import render_investor_demo as rid
+
+    sim_times = rid.build_smooth_time_map(
+        t_start=10.0,
+        t_end=142.0,
+        target_duration_s=50.0,
+        fps=30,
+        takeoff_real_s=5.5,
+        landing_real_s=7.5,
+    )
+    assert len(sim_times) == 1500
+    assert sim_times[0] == 10.0
+    assert 141.5 < sim_times[-1] <= 142.0
+    diffs = np.diff(sim_times)
+    assert np.all(diffs > 0)
+    # Near takeoff and landing, speed should be ~1.0x (dt_sim / dt_out ~= 1.0)
+    assert 0.95 <= float(diffs[10] * 30.0) <= 1.05
+    assert 0.95 <= float(diffs[-10] * 30.0) <= 1.05
+    # In the middle cruise, speed should be smoothly accelerated (> 2.0x)
+    assert float(diffs[len(diffs) // 2] * 30.0) > 2.2

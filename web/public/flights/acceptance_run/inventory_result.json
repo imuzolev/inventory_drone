@@ -1,20 +1,20 @@
 {
   "schema_version": "1.0",
-  "flight_id": "ue5_survey_16-12-2026_194608",
+  "flight_id": "ue5_survey_17-12-2026_043523",
   "scenario_label": "Приёмочный облёт (96 мест, проверка всех статусов)",
-  "date": "16.12.2026",
-  "timestamp_iso": "2026-12-16T19:52:40",
+  "date": "17.12.2026",
+  "timestamp_iso": "2026-12-17T04:44:31",
   "stack": "UE 5.2 / Cosys-AirSim SimpleFlight",
-  "source_commit": "ac5a1ede647cd0910eb7d1b8e1296a7361e655f4",
+  "source_commit": "ce6affa26f3737110c2ad5ad4ce6452bfe53e0e0",
   "flight": {
     "status": "completed",
     "status_label": "Облёт завершён",
     "result": "landed",
     "passed": true,
-    "flight_s": 131.6,
-    "path_m": 94.41,
-    "return_error_m": 0.0053,
-    "minimum_gap_m": 0.768,
+    "flight_s": 131.47,
+    "path_m": 94.36,
+    "return_error_m": 0.004,
+    "minimum_gap_m": 0.767,
     "contacts": 0,
     "aisles_completed": 2,
     "tiers_completed": 8,
@@ -136,10 +136,10 @@
     "sensor_eval": {
       "depth_observed_slots": 96,
       "lidar_box_hit_slots": 84,
-      "same_frame_duplicate_sku_events": 7,
+      "same_frame_duplicate_sku_events": 8,
       "same_frame_duplicate_sku_samples": [
         {
-          "seq": 127,
+          "seq": 381,
           "camera": "cam_left",
           "sku": "SKU-001",
           "cells": [
@@ -148,16 +148,7 @@
           ]
         },
         {
-          "seq": 130,
-          "camera": "cam_left",
-          "sku": "SKU-001",
-          "cells": [
-            "C1L21",
-            "C1L31"
-          ]
-        },
-        {
-          "seq": 130,
+          "seq": 381,
           "camera": "cam_right",
           "sku": "SKU-005",
           "cells": [
@@ -166,7 +157,16 @@
           ]
         },
         {
-          "seq": 1182,
+          "seq": 385,
+          "camera": "cam_right",
+          "sku": "SKU-005",
+          "cells": [
+            "C1R21",
+            "C1R31"
+          ]
+        },
+        {
+          "seq": 2180,
           "camera": "cam_left",
           "sku": "SKU-002",
           "cells": [
@@ -175,7 +175,16 @@
           ]
         },
         {
-          "seq": 1364,
+          "seq": 2183,
+          "camera": "cam_left",
+          "sku": "SKU-002",
+          "cells": [
+            "C2R32",
+            "C2R42"
+          ]
+        },
+        {
+          "seq": 2421,
           "camera": "cam_left",
           "sku": "SKU-007",
           "cells": [
@@ -184,7 +193,7 @@
           ]
         },
         {
-          "seq": 1368,
+          "seq": 2424,
           "camera": "cam_left",
           "sku": "SKU-007",
           "cells": [
@@ -193,7 +202,7 @@
           ]
         },
         {
-          "seq": 1399,
+          "seq": 2451,
           "camera": "cam_left",
           "sku": "SKU-007",
           "cells": [
@@ -474,19 +483,19 @@
       "product_name": "Рабочие перчатки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-002 однозначно связан с индексом C1R11 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-002 однозначно связан с индексом C1R11 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-002": 11
+          "SKU-002": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1576,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1592,
+        "lidar_deep_hits": 1,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R11.jpg"
       }
@@ -528,12 +537,12 @@
         "sku_reads": {
           "SKU-005": 10
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1895,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 1919,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R21.jpg"
@@ -570,19 +579,19 @@
       "product_name": "Монтажный нож",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C1R31 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C1R31 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-005": 10
+          "SKU-005": 11
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1975,
-        "lidar_deep_hits": 2,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 1992,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R31.jpg"
       }
@@ -618,19 +627,19 @@
       "product_name": "Шлифовальные круги",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-014 однозначно связан с индексом C1R41 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-014 однозначно связан с индексом C1R41 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-014": 10
+          "SKU-014": 11
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1992,
-        "lidar_deep_hits": 0,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 2002,
+        "lidar_deep_hits": 2,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R41.jpg"
       }
@@ -666,11 +675,11 @@
       "product_name": null,
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+14.49 м), индекс полки C1R51 читается.",
+      "basis": "Зона ячейки осмотрена без перекрытий (8 кадр.): свободное пространство до задней границы полки (100%, Δ=+14.49 м), индекс полки C1R51 читается.",
       "evidence": {
         "cell_qr_reads": 10,
         "sku_reads": {},
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
@@ -723,7 +732,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1402,
+        "lidar_box_hits": 1409,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R61.jpg"
@@ -760,19 +769,19 @@
       "product_name": "Рулетка 5 м",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-003 однозначно связан с индексом C1R12 (чтений: 9).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-003 однозначно связан с индексом C1R12 (чтений: 8).",
       "evidence": {
-        "cell_qr_reads": 9,
+        "cell_qr_reads": 8,
         "sku_reads": {
-          "SKU-003": 9
+          "SKU-003": 8
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1726,
-        "lidar_deep_hits": 2,
+        "lidar_box_hits": 1741,
+        "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R12.jpg"
       }
@@ -808,11 +817,11 @@
       "product_name": null,
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+14.49 м), индекс полки C1R22 читается.",
+      "basis": "Зона ячейки осмотрена без перекрытий (8 кадр.): свободное пространство до задней границы полки (100%, Δ=+14.49 м), индекс полки C1R22 читается.",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {},
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
@@ -865,8 +874,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2286,
-        "lidar_deep_hits": 5,
+        "lidar_box_hits": 2290,
+        "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R32.jpg"
       }
@@ -913,8 +922,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2252,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 2250,
+        "lidar_deep_hits": 2,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R42.jpg"
       }
@@ -961,7 +970,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2096,
+        "lidar_box_hits": 2087,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R52.jpg"
@@ -1008,8 +1017,8 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.088,
-        "lidar_box_hits": 1541,
+        "depth_median_delta_m": 0.087,
+        "lidar_box_hits": 1540,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R62.jpg"
@@ -1057,8 +1066,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.086,
-        "lidar_box_hits": 1539,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1564,
+        "lidar_deep_hits": 2,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R13.jpg"
       }
@@ -1094,19 +1103,19 @@
       "product_name": "Анкерные болты",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-016 однозначно связан с индексом C1R23 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-016 однозначно связан с индексом C1R23 (чтений: 12).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 12,
         "sku_reads": {
-          "SKU-016": 11
+          "SKU-016": 12
         },
         "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2014,
-        "lidar_deep_hits": 1,
+        "lidar_box_hits": 2026,
+        "lidar_deep_hits": 5,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R23.jpg"
       }
@@ -1142,19 +1151,19 @@
       "product_name": "Малярная лента",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-008 однозначно связан с индексом C1R33 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-008 однозначно связан с индексом C1R33 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-008": 10
+          "SKU-008": 11
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2164,
-        "lidar_deep_hits": 2,
+        "lidar_box_hits": 2180,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R33.jpg"
       }
@@ -1201,8 +1210,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2158,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 2163,
+        "lidar_deep_hits": 1,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R43.jpg"
       }
@@ -1249,8 +1258,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1994,
-        "lidar_deep_hits": 1,
+        "lidar_box_hits": 1998,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R53.jpg"
       }
@@ -1286,18 +1295,18 @@
       "product_name": "Отрезные диски",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C1R63 (чтений: 9).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C1R63 (чтений: 8).",
       "evidence": {
-        "cell_qr_reads": 9,
+        "cell_qr_reads": 8,
         "sku_reads": {
-          "SKU-013": 9
+          "SKU-013": 8
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1470,
+        "lidar_box_hits": 1484,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C1R63.jpg"
@@ -1345,8 +1354,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1137,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1144,
+        "lidar_deep_hits": 3,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R14.jpg"
       }
@@ -1382,19 +1391,19 @@
       "product_name": "Защитные очки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C1R24 (чтений: 9).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C1R24 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 9,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-001": 9
+          "SKU-001": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1530,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1534,
+        "lidar_deep_hits": 4,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R24.jpg"
       }
@@ -1436,13 +1445,13 @@
         "sku_reads": {
           "SKU-011": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1697,
-        "lidar_deep_hits": 2,
+        "lidar_box_hits": 1689,
+        "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R34.jpg"
       }
@@ -1488,9 +1497,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1671,
-        "lidar_deep_hits": 0,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 1672,
+        "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R44.jpg"
       }
@@ -1537,7 +1546,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1520,
+        "lidar_box_hits": 1527,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C1R54.jpg"
@@ -1620,19 +1629,19 @@
       "product_name": "Кабельные стяжки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-007 однозначно связан с индексом C1L11 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-007 однозначно связан с индексом C1L11 (чтений: 12).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 12,
         "sku_reads": {
-          "SKU-007": 11
+          "SKU-007": 12
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1542,
-        "lidar_deep_hits": 263,
+        "lidar_box_hits": 1554,
+        "lidar_deep_hits": 247,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L11.jpg"
       }
@@ -1674,13 +1683,13 @@
         "sku_reads": {
           "SKU-001": 10
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1858,
-        "lidar_deep_hits": 613,
+        "lidar_box_hits": 1880,
+        "lidar_deep_hits": 594,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L21.jpg"
       }
@@ -1716,19 +1725,19 @@
       "product_name": "Защитные очки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C1L31 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C1L31 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-001": 11
+          "SKU-001": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1965,
-        "lidar_deep_hits": 293,
+        "lidar_box_hits": 1971,
+        "lidar_deep_hits": 286,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L31.jpg"
       }
@@ -1766,13 +1775,13 @@
       "conflict_skus": [],
       "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+1.44 м), индекс полки C1L41 читается.",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {},
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
-        "depth_median_delta_m": 1.439,
+        "depth_median_delta_m": 1.44,
         "lidar_box_hits": 0,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
@@ -1816,13 +1825,13 @@
         "sku_reads": {
           "SKU-008": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
         "lidar_box_hits": 1827,
-        "lidar_deep_hits": 139,
+        "lidar_deep_hits": 163,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L51.jpg"
       }
@@ -1867,7 +1876,7 @@
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
         "depth_median_delta_m": 1.44,
-        "lidar_box_hits": 1,
+        "lidar_box_hits": 0,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L61.jpg"
@@ -1910,13 +1919,13 @@
         "sku_reads": {
           "SKU-004": 8
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1682,
-        "lidar_deep_hits": 121,
+        "lidar_box_hits": 1701,
+        "lidar_deep_hits": 130,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L12.jpg"
       }
@@ -1958,13 +1967,13 @@
         "sku_reads": {
           "SKU-013": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2109,
-        "lidar_deep_hits": 169,
+        "lidar_box_hits": 2137,
+        "lidar_deep_hits": 167,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L22.jpg"
       }
@@ -2011,8 +2020,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2273,
-        "lidar_deep_hits": 217,
+        "lidar_box_hits": 2277,
+        "lidar_deep_hits": 225,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L32.jpg"
       }
@@ -2050,7 +2059,7 @@
       "conflict_skus": [],
       "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+1.44 м), индекс полки C1L42 читается.",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {},
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
@@ -2104,9 +2113,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.078,
-        "lidar_box_hits": 2074,
-        "lidar_deep_hits": 256,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 2064,
+        "lidar_deep_hits": 254,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L52.jpg"
       }
@@ -2148,13 +2157,13 @@
         "sku_reads": {
           "SKU-011": 11
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.057,
-        "lidar_box_hits": 1537,
-        "lidar_deep_hits": 98,
+        "depth_median_delta_m": 0.06,
+        "lidar_box_hits": 1541,
+        "lidar_deep_hits": 110,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L62.jpg"
       }
@@ -2198,9 +2207,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
-        "depth_median_delta_m": 1.422,
-        "lidar_box_hits": 0,
-        "lidar_deep_hits": 0,
+        "depth_median_delta_m": 1.424,
+        "lidar_box_hits": 3,
+        "lidar_deep_hits": 2,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L13.jpg"
       }
@@ -2236,19 +2245,19 @@
       "product_name": "Саморезы по дереву",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-017 однозначно связан с индексом C1L23 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-017 однозначно связан с индексом C1L23 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-017": 10
+          "SKU-017": 11
         },
         "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.078,
-        "lidar_box_hits": 1982,
-        "lidar_deep_hits": 138,
+        "lidar_box_hits": 1995,
+        "lidar_deep_hits": 140,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L23.jpg"
       }
@@ -2290,13 +2299,13 @@
         "sku_reads": {
           "SKU-009": 10
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2151,
-        "lidar_deep_hits": 186,
+        "lidar_box_hits": 2158,
+        "lidar_deep_hits": 187,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L33.jpg"
       }
@@ -2343,8 +2352,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2173,
-        "lidar_deep_hits": 236,
+        "lidar_box_hits": 2155,
+        "lidar_deep_hits": 239,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L43.jpg"
       }
@@ -2391,8 +2400,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1987,
-        "lidar_deep_hits": 581,
+        "lidar_box_hits": 1988,
+        "lidar_deep_hits": 573,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L53.jpg"
       }
@@ -2434,13 +2443,13 @@
         "sku_reads": {
           "SKU-015": 9
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1487,
-        "lidar_deep_hits": 184,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 1494,
+        "lidar_deep_hits": 204,
         "camera": "cam_left",
         "evidence_image": "evidence/C1L63.jpg"
       }
@@ -2487,8 +2496,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1130,
-        "lidar_deep_hits": 26,
+        "lidar_box_hits": 1122,
+        "lidar_deep_hits": 27,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L14.jpg"
       }
@@ -2535,8 +2544,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1511,
-        "lidar_deep_hits": 52,
+        "lidar_box_hits": 1521,
+        "lidar_deep_hits": 62,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L24.jpg"
       }
@@ -2578,13 +2587,13 @@
         "sku_reads": {
           "SKU-012": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1668,
-        "lidar_deep_hits": 309,
+        "lidar_box_hits": 1665,
+        "lidar_deep_hits": 307,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L34.jpg"
       }
@@ -2620,19 +2629,19 @@
       "product_name": "Монтажный нож",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C1L44 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C1L44 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-005": 11
+          "SKU-005": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1673,
-        "lidar_deep_hits": 83,
+        "lidar_box_hits": 1657,
+        "lidar_deep_hits": 76,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L44.jpg"
       }
@@ -2678,9 +2687,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.078,
-        "lidar_box_hits": 1526,
-        "lidar_deep_hits": 24,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 1530,
+        "lidar_deep_hits": 31,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L54.jpg"
       }
@@ -2722,13 +2731,13 @@
         "sku_reads": {
           "SKU-006": 11
         },
-        "depth_valid_frames": 5,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.06,
-        "lidar_box_hits": 1145,
-        "lidar_deep_hits": 15,
+        "depth_median_delta_m": 0.058,
+        "lidar_box_hits": 1159,
+        "lidar_deep_hits": 18,
         "camera": "cam_right",
         "evidence_image": "evidence/C1L64.jpg"
       }
@@ -2764,19 +2773,19 @@
       "product_name": "Защитные очки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C2R11 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C2R11 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-001": 11
+          "SKU-001": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1939,
-        "lidar_deep_hits": 120,
+        "lidar_box_hits": 1935,
+        "lidar_deep_hits": 125,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R11.jpg"
       }
@@ -2820,7 +2829,7 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
-        "depth_median_delta_m": 1.44,
+        "depth_median_delta_m": 1.438,
         "lidar_box_hits": 0,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
@@ -2864,13 +2873,13 @@
         "sku_reads": {
           "SKU-004": 10
         },
-        "depth_valid_frames": 8,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2136,
-        "lidar_deep_hits": 315,
+        "lidar_box_hits": 2154,
+        "lidar_deep_hits": 322,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R31.jpg"
       }
@@ -2912,13 +2921,13 @@
         "sku_reads": {
           "SKU-016": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2045,
-        "lidar_deep_hits": 682,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 2053,
+        "lidar_deep_hits": 672,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R41.jpg"
       }
@@ -2954,19 +2963,19 @@
       "product_name": "Маркер по металлу",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-009 однозначно связан с индексом C2R51 (чтений: 9).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-009 однозначно связан с индексом C2R51 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 9,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-009": 9
+          "SKU-009": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1858,
-        "lidar_deep_hits": 253,
+        "lidar_box_hits": 1878,
+        "lidar_deep_hits": 240,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R51.jpg"
       }
@@ -3008,13 +3017,13 @@
         "sku_reads": {
           "SKU-008": 8
         },
-        "depth_valid_frames": 5,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1397,
-        "lidar_deep_hits": 330,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 1417,
+        "lidar_deep_hits": 340,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R61.jpg"
       }
@@ -3050,19 +3059,19 @@
       "product_name": "Монтажный нож",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C2R12 (чтений: 18).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-005 однозначно связан с индексом C2R12 (чтений: 19).",
       "evidence": {
-        "cell_qr_reads": 18,
+        "cell_qr_reads": 19,
         "sku_reads": {
-          "SKU-005": 18
+          "SKU-005": 19
         },
         "depth_valid_frames": 14,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2152,
-        "lidar_deep_hits": 176,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 2138,
+        "lidar_deep_hits": 178,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R12.jpg"
       }
@@ -3098,17 +3107,17 @@
       "product_name": null,
       "needs_review": true,
       "conflict_skus": [],
-      "basis": "Коробка физически видна по карте глубины (заполнение зоны 100%, Δ=+0.08 м, кадров: 14), но товарный QR не считан или перекрыт. Требуется проверка.",
+      "basis": "Коробка физически видна по карте глубины (заполнение зоны 100%, Δ=+0.08 м, кадров: 13), но товарный QR не считан или перекрыт. Требуется проверка.",
       "evidence": {
-        "cell_qr_reads": 20,
+        "cell_qr_reads": 19,
         "sku_reads": {},
-        "depth_valid_frames": 14,
+        "depth_valid_frames": 13,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2507,
-        "lidar_deep_hits": 160,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 2510,
+        "lidar_deep_hits": 159,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R22.jpg"
       }
@@ -3155,8 +3164,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2465,
-        "lidar_deep_hits": 279,
+        "lidar_box_hits": 2440,
+        "lidar_deep_hits": 284,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R32.jpg"
       }
@@ -3192,19 +3201,19 @@
       "product_name": "Рабочие перчатки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-002 однозначно связан с индексом C2R42 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-002 однозначно связан с индексом C2R42 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-002": 10
+          "SKU-002": 11
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2343,
-        "lidar_deep_hits": 576,
+        "lidar_box_hits": 2335,
+        "lidar_deep_hits": 586,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R42.jpg"
       }
@@ -3240,19 +3249,19 @@
       "product_name": "Отрезные диски",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C2R52 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C2R52 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-013": 11
+          "SKU-013": 10
         },
-        "depth_valid_frames": 8,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2082,
-        "lidar_deep_hits": 212,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 2107,
+        "lidar_deep_hits": 202,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R52.jpg"
       }
@@ -3288,19 +3297,19 @@
       "product_name": "Набор бит",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.09 м), товарный QR SKU-012 однозначно связан с индексом C2R62 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.06 м), товарный QR SKU-012 однозначно связан с индексом C2R62 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-012": 10
+          "SKU-012": 11
         },
         "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.086,
-        "lidar_box_hits": 1530,
-        "lidar_deep_hits": 89,
+        "depth_median_delta_m": 0.061,
+        "lidar_box_hits": 1555,
+        "lidar_deep_hits": 97,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R62.jpg"
       }
@@ -3336,19 +3345,19 @@
       "product_name": "Защитные очки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 97%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C2R13 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 98%, Δ=+0.08 м), товарный QR SKU-001 однозначно связан с индексом C2R13 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-001": 10
+          "SKU-001": 11
         },
         "depth_valid_frames": 9,
         "depth_occluded_frames": 0,
-        "depth_box_ratio": 0.969,
-        "depth_empty_ratio": 0.031,
-        "depth_median_delta_m": 0.077,
-        "lidar_box_hits": 1777,
-        "lidar_deep_hits": 377,
+        "depth_box_ratio": 0.979,
+        "depth_empty_ratio": 0.018,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 1802,
+        "lidar_deep_hits": 365,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R13.jpg"
       }
@@ -3395,8 +3404,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2293,
-        "lidar_deep_hits": 142,
+        "lidar_box_hits": 2286,
+        "lidar_deep_hits": 139,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R23.jpg"
       }
@@ -3432,19 +3441,19 @@
       "product_name": "Набор шестигранников",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-010 однозначно связан с индексом C2R33 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-010 однозначно связан с индексом C2R33 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-010": 11
+          "SKU-010": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2295,
-        "lidar_deep_hits": 182,
+        "lidar_box_hits": 2288,
+        "lidar_deep_hits": 175,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R33.jpg"
       }
@@ -3486,13 +3495,13 @@
         "sku_reads": {
           "SKU-002": 11
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2218,
-        "lidar_deep_hits": 185,
+        "lidar_box_hits": 2238,
+        "lidar_deep_hits": 181,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R43.jpg"
       }
@@ -3528,11 +3537,11 @@
       "product_name": null,
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+1.44 м), индекс полки C2R53 читается.",
+      "basis": "Зона ячейки осмотрена без перекрытий (8 кадр.): свободное пространство до задней границы полки (100%, Δ=+1.44 м), индекс полки C2R53 читается.",
       "evidence": {
         "cell_qr_reads": 10,
         "sku_reads": {},
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
@@ -3580,13 +3589,13 @@
         "sku_reads": {
           "SKU-003": 8
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1472,
-        "lidar_deep_hits": 99,
+        "lidar_box_hits": 1481,
+        "lidar_deep_hits": 103,
         "camera": "cam_right",
         "evidence_image": "evidence/C2R63.jpg"
       }
@@ -3633,7 +3642,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1273,
+        "lidar_box_hits": 1293,
         "lidar_deep_hits": 24,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R14.jpg"
@@ -3670,19 +3679,19 @@
       "product_name": "Рулетка 5 м",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-003 однозначно связан с индексом C2R24 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-003 однозначно связан с индексом C2R24 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-003": 11
+          "SKU-003": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1655,
-        "lidar_deep_hits": 30,
+        "lidar_box_hits": 1671,
+        "lidar_deep_hits": 22,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R24.jpg"
       }
@@ -3774,9 +3783,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1704,
-        "lidar_deep_hits": 35,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 1688,
+        "lidar_deep_hits": 42,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R44.jpg"
       }
@@ -3812,19 +3821,19 @@
       "product_name": "Пузырьковый уровень",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-004 однозначно связан с индексом C2R54 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-004 однозначно связан с индексом C2R54 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-004": 11
+          "SKU-004": 10
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.078,
-        "lidar_box_hits": 1537,
-        "lidar_deep_hits": 32,
+        "lidar_box_hits": 1555,
+        "lidar_deep_hits": 29,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R54.jpg"
       }
@@ -3871,8 +3880,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.058,
-        "lidar_box_hits": 1142,
-        "lidar_deep_hits": 23,
+        "lidar_box_hits": 1137,
+        "lidar_deep_hits": 20,
         "camera": "cam_left",
         "evidence_image": "evidence/C2R64.jpg"
       }
@@ -3919,7 +3928,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1932,
+        "lidar_box_hits": 1930,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L11.jpg"
@@ -3967,8 +3976,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2197,
-        "lidar_deep_hits": 2,
+        "lidar_box_hits": 2169,
+        "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L21.jpg"
       }
@@ -4004,15 +4013,15 @@
       "product_name": null,
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Зона ячейки осмотрена без перекрытий (8 кадр.): свободное пространство до задней границы полки (100%, Δ=+39.16 м), индекс полки C2L31 читается.",
+      "basis": "Зона ячейки осмотрена без перекрытий (7 кадр.): свободное пространство до задней границы полки (100%, Δ=+39.24 м), индекс полки C2L31 читается.",
       "evidence": {
         "cell_qr_reads": 10,
         "sku_reads": {},
-        "depth_valid_frames": 8,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
-        "depth_median_delta_m": 39.161,
+        "depth_median_delta_m": 39.239,
         "lidar_box_hits": 0,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
@@ -4056,13 +4065,13 @@
         "sku_reads": {
           "SKU-001": 10
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2062,
-        "lidar_deep_hits": 5,
+        "lidar_box_hits": 2050,
+        "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L41.jpg"
       }
@@ -4109,7 +4118,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1893,
+        "lidar_box_hits": 1895,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L51.jpg"
@@ -4146,18 +4155,18 @@
       "product_name": "Маркер по металлу",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-009 однозначно связан с индексом C2L61 (чтений: 8).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-009 однозначно связан с индексом C2L61 (чтений: 9).",
       "evidence": {
-        "cell_qr_reads": 8,
+        "cell_qr_reads": 9,
         "sku_reads": {
-          "SKU-009": 8
+          "SKU-009": 9
         },
-        "depth_valid_frames": 5,
+        "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1426,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 1414,
         "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L61.jpg"
@@ -4196,13 +4205,13 @@
       "conflict_skus": [],
       "basis": "Зона ячейки осмотрена без перекрытий (14 кадр.): свободное пространство до задней границы полки (100%, Δ=+39.24 м), индекс полки C2L12 читается.",
       "evidence": {
-        "cell_qr_reads": 18,
+        "cell_qr_reads": 17,
         "sku_reads": {},
         "depth_valid_frames": 14,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 1.0,
-        "depth_median_delta_m": 39.24,
+        "depth_median_delta_m": 39.241,
         "lidar_box_hits": 0,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
@@ -4240,19 +4249,19 @@
       "product_name": "Крепёжные уголки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-015 однозначно связан с индексом C2L22 (чтений: 21).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-015 однозначно связан с индексом C2L22 (чтений: 19).",
       "evidence": {
-        "cell_qr_reads": 21,
+        "cell_qr_reads": 19,
         "sku_reads": {
-          "SKU-015": 21
+          "SKU-015": 19
         },
-        "depth_valid_frames": 14,
+        "depth_valid_frames": 13,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.079,
+        "depth_median_delta_m": 0.08,
         "lidar_box_hits": 2516,
-        "lidar_deep_hits": 1,
+        "lidar_deep_hits": 2,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L22.jpg"
       }
@@ -4299,8 +4308,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2455,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 2472,
+        "lidar_deep_hits": 2,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L32.jpg"
       }
@@ -4346,9 +4355,9 @@
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 2344,
-        "lidar_deep_hits": 6,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 2333,
+        "lidar_deep_hits": 2,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L42.jpg"
       }
@@ -4390,13 +4399,13 @@
         "sku_reads": {
           "SKU-014": 11
         },
-        "depth_valid_frames": 7,
+        "depth_valid_frames": 8,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.078,
-        "lidar_box_hits": 2139,
-        "lidar_deep_hits": 3,
+        "depth_median_delta_m": 0.08,
+        "lidar_box_hits": 2154,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L52.jpg"
       }
@@ -4432,19 +4441,19 @@
       "product_name": "Рабочие перчатки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.06 м), товарный QR SKU-002 однозначно связан с индексом C2L62 (чтений: 11).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.09 м), товарный QR SKU-002 однозначно связан с индексом C2L62 (чтений: 10).",
       "evidence": {
-        "cell_qr_reads": 11,
+        "cell_qr_reads": 10,
         "sku_reads": {
-          "SKU-002": 11
+          "SKU-002": 10
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.058,
-        "lidar_box_hits": 1565,
-        "lidar_deep_hits": 4,
+        "depth_median_delta_m": 0.085,
+        "lidar_box_hits": 1566,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L62.jpg"
       }
@@ -4488,11 +4497,11 @@
         },
         "depth_valid_frames": 9,
         "depth_occluded_frames": 0,
-        "depth_box_ratio": 0.975,
-        "depth_empty_ratio": 0.021,
-        "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1780,
-        "lidar_deep_hits": 0,
+        "depth_box_ratio": 0.972,
+        "depth_empty_ratio": 0.028,
+        "depth_median_delta_m": 0.077,
+        "lidar_box_hits": 1798,
+        "lidar_deep_hits": 1,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L13.jpg"
       }
@@ -4539,7 +4548,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2296,
+        "lidar_box_hits": 2295,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L23.jpg"
@@ -4587,8 +4596,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2287,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 2269,
+        "lidar_deep_hits": 2,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L33.jpg"
       }
@@ -4630,13 +4639,13 @@
         "sku_reads": {
           "SKU-003": 10
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 2230,
-        "lidar_deep_hits": 5,
+        "lidar_box_hits": 2242,
+        "lidar_deep_hits": 2,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L43.jpg"
       }
@@ -4672,16 +4681,16 @@
       "product_name": null,
       "needs_review": true,
       "conflict_skus": [],
-      "basis": "Ячейка перекрыта перед фронтом стеллажа (перекрытие зоны до 100% в 7 кадр.), достоверно осмотреть место не удалось.",
+      "basis": "Ячейка перекрыта перед фронтом стеллажа (перекрытие зоны до 100% в 8 кадр.), достоверно осмотреть место не удалось.",
       "evidence": {
         "cell_qr_reads": 0,
         "sku_reads": {},
         "depth_valid_frames": 0,
-        "depth_occluded_frames": 7,
+        "depth_occluded_frames": 8,
         "depth_box_ratio": 0.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": null,
-        "lidar_box_hits": 2059,
+        "lidar_box_hits": 2063,
         "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L53.jpg"
@@ -4718,19 +4727,19 @@
       "product_name": "Пузырьковый уровень",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-004 однозначно связан с индексом C2L63 (чтений: 9).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-004 однозначно связан с индексом C2L63 (чтений: 8).",
       "evidence": {
-        "cell_qr_reads": 9,
+        "cell_qr_reads": 8,
         "sku_reads": {
-          "SKU-004": 9
+          "SKU-004": 8
         },
-        "depth_valid_frames": 6,
+        "depth_valid_frames": 5,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
-        "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1489,
-        "lidar_deep_hits": 4,
+        "depth_median_delta_m": 0.079,
+        "lidar_box_hits": 1479,
+        "lidar_deep_hits": 0,
         "camera": "cam_left",
         "evidence_image": "evidence/C2L63.jpg"
       }
@@ -4766,18 +4775,18 @@
       "product_name": "Набор свёрл",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-011 однозначно связан с индексом C2L14 (чтений: 8).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-011 однозначно связан с индексом C2L14 (чтений: 7).",
       "evidence": {
-        "cell_qr_reads": 8,
+        "cell_qr_reads": 7,
         "sku_reads": {
-          "SKU-011": 8
+          "SKU-011": 7
         },
         "depth_valid_frames": 6,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.08,
-        "lidar_box_hits": 1272,
+        "lidar_box_hits": 1283,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L14.jpg"
@@ -4825,7 +4834,7 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1669,
+        "lidar_box_hits": 1694,
         "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L24.jpg"
@@ -4862,19 +4871,19 @@
       "product_name": "Отрезные диски",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C2L34 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-013 однозначно связан с индексом C2L34 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-013": 10
+          "SKU-013": 11
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1743,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1765,
+        "lidar_deep_hits": 1,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L34.jpg"
       }
@@ -4910,19 +4919,19 @@
       "product_name": "Кабельные стяжки",
       "needs_review": false,
       "conflict_skus": [],
-      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-007 однозначно связан с индексом C2L44 (чтений: 10).",
+      "basis": "Коробка подтверждена по карте глубины (заполнение зоны 100%, Δ=+0.08 м), товарный QR SKU-007 однозначно связан с индексом C2L44 (чтений: 11).",
       "evidence": {
-        "cell_qr_reads": 10,
+        "cell_qr_reads": 11,
         "sku_reads": {
-          "SKU-007": 10
+          "SKU-007": 11
         },
         "depth_valid_frames": 7,
         "depth_occluded_frames": 0,
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.079,
-        "lidar_box_hits": 1694,
-        "lidar_deep_hits": 0,
+        "lidar_box_hits": 1714,
+        "lidar_deep_hits": 1,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L44.jpg"
       }
@@ -5015,8 +5024,8 @@
         "depth_box_ratio": 1.0,
         "depth_empty_ratio": 0.0,
         "depth_median_delta_m": 0.086,
-        "lidar_box_hits": 1160,
-        "lidar_deep_hits": 1,
+        "lidar_box_hits": 1161,
+        "lidar_deep_hits": 0,
         "camera": "cam_right",
         "evidence_image": "evidence/C2L64.jpg"
       }
