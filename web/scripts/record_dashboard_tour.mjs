@@ -1,11 +1,21 @@
 /**
- * Continuous 1920x1080 @ 30fps Playwright tour of the 3D Warehouse Dashboard.
+ * Continuous 1920x1080 @ 30fps Playwright tour of the 3D Warehouse Dashboard (v2).
+ *
+ * Showcases all capabilities of the compact warehouse digital twin:
+ *  - Overview of the 3 racks (С1/С2/С3) + smooth 3D orbit
+ *  - SKU selection with automatic dimming of non-matching boxes + aisle fly-in
+ *  - Evidence photo & 7-day movement drawer (real drone side-camera frame + sensors)
+ *  - Zero-stock SKU handling (SKU-019 -> "По итогам полёта не найдено")
+ *  - Rack isolation (С1, С2 Пр. 1 & Пр. 2, С3) + tier filtering (Я3) + Общий вид
+ *  - Collapsing both left panels (nav + compact table) for full-screen 3D & 2D plan view
+ *  - Review workflow ("Проверки": С2–Я2–08 missing SKU, С3–Я3–05 occluded) + search empty slot (С2–Я1–04)
+ *  - 7-day history timeline & day-to-day comparison (15 дек real flight -> 17 дек vs 16 дек ghosts & KPIs)
+ *  - Reports & Settings views -> calm finale overview
  *
  * Usage:
  *   node web/scripts/record_dashboard_tour.mjs \
  *     --url http://127.0.0.1:4173 \
- *     --out sim/out/investor_demo_video/web_tour.mp4 \
- *     --scale 1.0
+ *     --out sim/out/investor_demo_video/web_tour_v2.mp4
  */
 
 import { execFileSync } from 'node:child_process';
@@ -34,7 +44,7 @@ function loadPlaywright() {
 function parseArgs(argv) {
   const args = {
     url: 'http://127.0.0.1:4173',
-    out: 'sim/out/investor_demo_video/web_tour.mp4',
+    out: 'sim/out/investor_demo_video/web_tour_v2.mp4',
     scale: 1.0,
     shotsDir: null,
     timingFile: null,
@@ -50,31 +60,37 @@ function parseArgs(argv) {
   return args;
 }
 
-// Default dwell timings (ms) tuned for ~72s continuous tour (part 2 of voiceover).
 const DEFAULT_TIMINGS = {
   introHold: 1800,
-  orbitDuration: 2400,
-  postOverviewHold: 1200,
-  sku001Hold: 2800,
-  chipFocusHold: 3600,
-  sku019Hold: 2200,
-  afterResetSkuHold: 800,
-  rackS1Hold: 2300,
-  rackS2Aisle1Hold: 2000,
-  rackS2Aisle2Hold: 2800,
-  rackS3Hold: 2300,
+  orbitDuration: 2200,
+  postOverviewHold: 900,
+  sku001Hold: 2200,
+  chipFocusHold: 2000,
+  drawerHold: 3200,
+  sku019Hold: 1800,
+  afterResetSkuHold: 900,
+  rackS1Hold: 2000,
+  rackS2Aisle1Hold: 1800,
+  rackS2Aisle2Hold: 2200,
+  tier3Hold: 1900,
+  rackS3Hold: 2000,
   afterRacksOverviewHold: 800,
-  reviewTabPause: 600,
-  reviewNoSkuHold: 3000,
-  reviewOccludedHold: 3000,
-  searchEmptyHold: 3200,
-  baselineLoadWait: 1200,
-  baselineFoundHold: 3400,
-  finalOverviewHold: 2800,
+  collapsed3dHold: 1800,
+  plan2dHold: 2000,
+  reviewTabPause: 500,
+  reviewNoSkuHold: 2600,
+  reviewOccludedHold: 2600,
+  searchEmptyHold: 2600,
+  timelineDay15Hold: 2400,
+  timelineDay16Hold: 1600,
+  timelineDay17Hold: 2000,
+  reportsHold: 2600,
+  settingsHold: 1800,
+  finalOverviewHold: 2600,
 };
 
-async function smoothMove(page, state, toX, toY, durationMs = 420) {
-  const steps = Math.max(10, Math.min(28, Math.round(durationMs / 20)));
+async function smoothMove(page, state, toX, toY, durationMs = 380) {
+  const steps = Math.max(10, Math.min(26, Math.round(durationMs / 20)));
   const fromX = state.x;
   const fromY = state.y;
   const stepDelay = Math.max(8, Math.round(durationMs / steps));
@@ -90,10 +106,10 @@ async function smoothMove(page, state, toX, toY, durationMs = 420) {
   state.y = toY;
 }
 
-async function smoothClick(page, state, locator, durationMs = 420) {
+async function smoothClick(page, state, locator, durationMs = 380) {
   await locator.waitFor({ state: 'visible', timeout: 15000 });
   await locator.scrollIntoViewIfNeeded();
-  await page.waitForTimeout(80);
+  await page.waitForTimeout(70);
   const box = await locator.boundingBox();
   if (!box) throw new Error('Target element has no bounding box');
   const cx = box.x + box.width * 0.5;
@@ -106,18 +122,18 @@ async function smoothClick(page, state, locator, durationMs = 420) {
     { x: cx, y: cy },
   );
   await page.mouse.click(cx, cy);
-  await page.waitForTimeout(140);
+  await page.waitForTimeout(130);
 }
 
-async function smoothOrbit(page, state, dx, dy, durationMs = 2400) {
+async function smoothOrbit(page, state, dx, dy, durationMs = 2200) {
   const canvas = page.locator('canvas.babylon-canvas');
   const box = await canvas.boundingBox();
   if (!box) return;
-  const sx = box.x + box.width * 0.52;
-  const sy = box.y + box.height * 0.50;
-  await smoothMove(page, state, sx, sy, 380);
+  const sx = box.x + box.width * 0.54;
+  const sy = box.y + box.height * 0.52;
+  await smoothMove(page, state, sx, sy, 340);
   await page.mouse.down();
-  const steps = 42;
+  const steps = 40;
   const stepDelay = Math.max(12, Math.round(durationMs / steps));
   for (let i = 1; i <= steps; i += 1) {
     const u = i / steps;
@@ -142,28 +158,6 @@ async function waitForSceneReady(page) {
   await page.waitForTimeout(600);
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const outMp4 = path.resolve(args.out);
-  const shotsDir = args.shotsDir ? path.resolve(args.shotsDir) : null;
-  const rawVideoDir = path.join(path.dirname(outMp4), '_pw_raw');
-
-  fs.mkdirSync(path.dirname(outMp4), { recursive: true });
-  if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true });
-  fs.rmSync(rawVideoDir, { recursive: true, force: true });
-  fs.mkdirSync(rawVideoDir, { recursive: true });
-  const snap = async (page, filename) => {
-    if (shotsDir) await page.screenshot({ path: path.join(shotsDir, filename) });
-  };
-
-  const customTimings = args.timingFile
-    ? JSON.parse(fs.readFileSync(args.timingFile, 'utf-8'))
-    : {};
-  const T = {};
-  for (const [k, v] of Object.entries(DEFAULT_TIMINGS)) {
-    T[k] = Math.round((customTimings[k] ?? v) * args.scale);
-  }
-
 function findChromiumExecutable() {
   const base = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
   if (!fs.existsSync(base)) return undefined;
@@ -177,6 +171,29 @@ function findChromiumExecutable() {
   }
   return undefined;
 }
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const outMp4 = path.resolve(args.out);
+  const shotsDir = args.shotsDir ? path.resolve(args.shotsDir) : null;
+  const rawVideoDir = path.join(path.dirname(outMp4), '_pw_raw_v2');
+
+  fs.mkdirSync(path.dirname(outMp4), { recursive: true });
+  if (shotsDir) fs.mkdirSync(shotsDir, { recursive: true });
+  fs.rmSync(rawVideoDir, { recursive: true, force: true });
+  fs.mkdirSync(rawVideoDir, { recursive: true });
+
+  const snap = async (page, filename) => {
+    if (shotsDir) await page.screenshot({ path: path.join(shotsDir, filename) });
+  };
+
+  const customTimings = args.timingFile
+    ? JSON.parse(fs.readFileSync(args.timingFile, 'utf-8'))
+    : {};
+  const T = {};
+  for (const [k, v] of Object.entries(DEFAULT_TIMINGS)) {
+    T[k] = Math.round((customTimings[k] ?? v) * args.scale);
+  }
 
   const { chromium } = loadPlaywright();
   const executablePath = findChromiumExecutable();
@@ -202,7 +219,7 @@ function findChromiumExecutable() {
     },
   });
 
-  // Inject tasteful custom presentation cursor & click ripple (recording only)
+  // Tasteful presentation cursor & click ripple (recording only)
   await context.addInitScript(() => {
     window.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
@@ -229,7 +246,7 @@ function findChromiumExecutable() {
           z-index: 999998;
           transform: translate(-50%, -50%) scale(0.6);
           opacity: 0.95;
-          transition: transform 0.42s ease-out, opacity 0.42s ease-out;
+          transition: transform 0.40s ease-out, opacity 0.40s ease-out;
         }
       `;
       document.head.appendChild(style);
@@ -253,139 +270,181 @@ function findChromiumExecutable() {
           r.style.transform = 'translate(-50%, -50%) scale(3.0)';
           r.style.opacity = '0';
         });
-        setTimeout(() => r.remove(), 460);
+        setTimeout(() => r.remove(), 440);
       };
     });
   });
 
   const page = await context.newPage();
-  const cursor = { x: 960, y: 540 };
+  const cursor = { x: 1120, y: 520 };
   const markers = {};
 
-  console.log(`[web-tour] opening ${args.url} ...`);
+  console.log(`[web-tour-v2] opening ${args.url} ...`);
   await page.goto(args.url, { waitUntil: 'networkidle' });
   await waitForSceneReady(page);
   await page.mouse.move(cursor.x, cursor.y);
 
-  // Record clean start timestamp right after 3D models finish loading
+  // Start cleanly with unselected full-color overview first
+  const initClear = page.locator('button[aria-label="Сбросить выделение"]');
+  if (await initClear.isVisible()) {
+    await initClear.click();
+    await page.waitForTimeout(350);
+  }
+
   const trimStartSec = Math.max(0, (Date.now() - contextStartMs) / 1000);
   const mark = (name) => {
     markers[name] = Number(((Date.now() - contextStartMs) / 1000 - trimStartSec).toFixed(2));
-    console.log(`[web-tour] t=${markers[name]}s :: ${name}`);
+    console.log(`[web-tour-v2] t=${markers[name]}s :: ${name}`);
   };
 
+  // 1. Clean 3-rack overview + smooth 3D orbit
   mark('01_overview_start');
   await snap(page, '01_overview.png');
   await page.waitForTimeout(T.introHold);
 
-  // Gentle smooth orbit of the 3D warehouse & smooth return to Общий вид
-  await smoothOrbit(page, cursor, 260, -28, T.orbitDuration);
-  await page.waitForTimeout(420);
-  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 420);
+  await smoothOrbit(page, cursor, 260, -24, T.orbitDuration);
+  await page.waitForTimeout(320);
+  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 380);
   await page.waitForTimeout(T.postOverviewHold);
 
-  // 2. Click SKU-001 («Защитные очки», 8 boxes)
-  mark('02_sku001_select');
-  await smoothClick(page, cursor, page.locator('tr.sku-row', { hasText: 'SKU-001' }), 460);
+  // 2. Select SKU-001 -> all 8 boxes glow green while all other boxes dim cleanly
+  mark('02_sku001_dim_highlight');
+  await smoothClick(page, cursor, page.locator('tr.cs-sku-row', { hasText: 'SKU-001' }), 420);
   await page.waitForTimeout(T.sku001Hold);
-  await snap(page, '02_sku001.png');
+  await snap(page, '02_sku001_dimmed.png');
 
-  // Click chip С1–Я2–04 -> smooth camera fly-in + green focus + 3D callout + LocationCard with drone frame
-  mark('03_chip_S1_Y2_04');
-  await smoothClick(page, cursor, page.locator('button.loc-chip', { hasText: 'С1–Я2–04' }), 420);
+  // Fly into aisle to inspect chip С1–Я2–04 + open evidence photo & 7-day movement drawer
+  mark('03_chip_S1_Y2_04_focus');
+  await smoothClick(page, cursor, page.locator('button.cs-loc-chip', { hasText: 'С1–Я2–04' }), 380);
   await page.waitForTimeout(T.chipFocusHold);
-  await snap(page, '03_location_card.png');
 
-  // Close LocationCard -> scroll to SKU-019 (0) -> "По итогам полёта не найдено"
-  await smoothClick(page, cursor, page.locator('button[aria-label="Закрыть карточку места"]'), 420);
-  mark('04_sku019_zero');
-  await smoothClick(page, cursor, page.locator('tr.sku-row', { hasText: 'SKU-019' }), 480);
+  mark('04_history_photo_drawer');
+  await smoothClick(
+    page,
+    cursor,
+    page.locator('button[aria-label="История перемещений и кадр дрона"]'),
+    360,
+  );
+  await page.waitForTimeout(T.drawerHold);
+  await snap(page, '03_evidence_drawer.png');
+
+  // Close drawer -> select zero-stock SKU-019 ("По итогам полёта не найдено") -> clear
+  await smoothClick(page, cursor, page.locator('button[aria-label="Закрыть панель истории"]'), 360);
+  mark('05_sku019_zero');
+  await smoothClick(page, cursor, page.locator('tr.cs-sku-row', { hasText: 'SKU-019' }), 420);
   await page.waitForTimeout(T.sku019Hold);
 
-  // Clear SKU selection & return to Общий вид
-  await smoothClick(page, cursor, page.locator('button[title="Сбросить выделение"]'), 360);
-  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 400);
+  await smoothClick(page, cursor, page.locator('button[aria-label="Сбросить выделение"]'), 340);
+  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 380);
   await page.waitForTimeout(T.afterResetSkuHold);
 
-  // 3. Rack isolation: С1 -> С2 (Пр. 1) -> Пр. 2 -> С3 -> Общий вид
-  mark('05_rack_isolation_S1');
+  // 3. Individual rack isolation (С1 -> С2 Пр. 1 -> С2 Пр. 2 -> Я3 -> С3 -> Общий вид)
   const toolbar = page.locator('.scene-toolbar');
-  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С1$/ }), 400);
+  mark('06_rack_S1');
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С1$/ }), 360);
   await page.waitForTimeout(T.rackS1Hold);
 
-  mark('06_rack_S2_aisle1');
-  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С2$/ }), 360);
+  mark('07_rack_S2_aisle1');
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С2$/ }), 340);
   await page.waitForTimeout(T.rackS2Aisle1Hold);
 
-  mark('07_rack_S2_aisle2');
-  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: 'Пр. 2 (07–12)' }), 380);
+  mark('08_rack_S2_aisle2');
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: 'Пр. 2 (07–12)' }), 360);
   await page.waitForTimeout(T.rackS2Aisle2Hold);
-  await snap(page, '04_rack_s2_back.png');
+  await snap(page, '04_rack_s2_aisle2.png');
 
-  mark('08_rack_S3');
-  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С3$/ }), 380);
+  mark('09_tier_3_filter');
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^Я3$/ }), 340);
+  await page.waitForTimeout(T.tier3Hold);
+
+  mark('10_rack_S3');
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^Все$/ }).nth(1), 320);
+  await smoothClick(page, cursor, toolbar.locator('button.seg-btn', { hasText: /^С3$/ }), 340);
   await page.waitForTimeout(T.rackS3Hold);
 
-  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 400);
+  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 380);
   await page.waitForTimeout(T.afterRacksOverviewHold);
 
-  // 4. Tab «Проверки (2)»: С2–Я2–08 & С3–Я3–05
-  mark('09_review_tab');
-  await smoothClick(page, cursor, page.locator('button[role="tab"]', { hasText: 'Проверки' }), 420);
+  // 4. Collapsible panels (full-screen 3D) + 2D top-down plan + restore
+  mark('11_collapse_panels_fullscreen');
+  await smoothClick(page, cursor, page.locator('button[aria-label="Свернуть боковую панель"]'), 380);
+  await smoothClick(page, cursor, page.locator('button[aria-label="Свернуть таблицу"]'), 340);
+  await page.waitForTimeout(T.collapsed3dHold);
+  await snap(page, '05_fullscreen_collapsed.png');
+
+  mark('12_view_2d_plan');
+  await smoothClick(page, cursor, page.locator('.viewport-rail button.rail-btn', { hasText: /^2D$/ }), 400);
+  await page.waitForTimeout(T.plan2dHold);
+  await snap(page, '06_plan_2d.png');
+
+  await smoothClick(page, cursor, page.locator('.viewport-rail button.rail-btn', { hasText: /^3D$/ }), 360);
+  await smoothClick(page, cursor, page.locator('button[aria-label="Развернуть боковую панель"]'), 380);
+  await smoothClick(page, cursor, page.locator('button[aria-label="Развернуть таблицу"]'), 340);
+  await page.waitForTimeout(500);
+
+  // 5. Review workflow: Проверки (2) -> С2–Я2–08 (Нет SKU) & С3–Я3–05 (Не осмотрено)
+  mark('13_review_tab');
+  await smoothClick(page, cursor, page.locator('button.cs-tab-btn', { hasText: 'Проверки' }), 360);
   await page.waitForTimeout(T.reviewTabPause);
 
-  mark('10_review_S2_Y2_08');
-  await smoothClick(page, cursor, page.locator('button.loc-list-item', { hasText: 'С2–Я2–08' }), 380);
+  mark('14_review_S2_Y2_08');
+  await smoothClick(page, cursor, page.locator('button.cs-review-item', { hasText: 'С2–Я2–08' }), 360);
   await page.waitForTimeout(T.reviewNoSkuHold);
+  await snap(page, '07_review_no_sku.png');
 
-  mark('11_review_S3_Y3_05');
-  await smoothClick(page, cursor, page.locator('button.loc-list-item', { hasText: 'С3–Я3–05' }), 380);
+  mark('15_review_S3_Y3_05');
+  await smoothClick(page, cursor, page.locator('button.cs-review-item', { hasText: 'С3–Я3–05' }), 360);
   await page.waitForTimeout(T.reviewOccludedHold);
-  await snap(page, '05_review_occluded.png');
+  await snap(page, '08_review_occluded.png');
 
-  // Close card -> switch to Товары tab -> search С2–Я1–04 -> empty confirmed card
-  await smoothClick(page, cursor, page.locator('button[aria-label="Закрыть карточку места"]'), 380);
-  await smoothClick(page, cursor, page.locator('button[role="tab"]', { hasText: 'Товары' }), 380);
-
-  mark('12_search_S2_Y1_04_empty');
-  const searchInput = page.locator('input.sidebar-search');
-  await smoothClick(page, cursor, searchInput, 380);
-  await page.keyboard.type('С2–Я1–04', { delay: 45 });
-  await page.waitForTimeout(280);
-  await smoothClick(page, cursor, page.locator('button.quick-loc-btn', { hasText: 'С2–Я1–04' }), 380);
+  // Switch back to Товары -> search С2–Я1–04 (Пусто, подтверждено) -> jump + evidence photo
+  await smoothClick(page, cursor, page.locator('button.cs-tab-btn', { hasText: 'Товары' }), 340);
+  mark('16_search_empty_slot');
+  const searchInput = page.locator('input.cs-search-input');
+  await smoothClick(page, cursor, searchInput, 340);
+  await page.keyboard.type('С2–Я1–04', { delay: 42 });
+  await page.waitForTimeout(260);
+  await smoothClick(page, cursor, page.locator('button.cs-quick-loc-btn', { hasText: 'С2–Я1–04' }), 340);
   await page.waitForTimeout(T.searchEmptyHold);
-  await snap(page, '06_empty_confirmed.png');
+  await smoothClick(page, cursor, page.locator('button.cs-search-clear'), 300);
+  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 380);
+  await page.waitForTimeout(600);
 
-  // Switch top flight selector to baseline_run («Штатный облёт (84 коробки, 12 пустых)»)
-  mark('13_switch_baseline');
-  const flightSel = page.locator('select.flight-select');
-  const selBox = await flightSel.boundingBox();
-  if (selBox) {
-    await smoothMove(page, cursor, selBox.x + selBox.width * 0.5, selBox.y + selBox.height * 0.5, 440);
-    await page.evaluate(
-      ({ x, y }) => window.__demoRipple?.(x, y),
-      { x: selBox.x + selBox.width * 0.5, y: selBox.y + selBox.height * 0.5 },
-    );
+  // 6. 7-day warehouse history timeline & day comparison (15 дек -> 16 дек -> 17 дек)
+  mark('17_timeline_15_dec');
+  await smoothClick(page, cursor, page.locator('button.timeline-node', { hasText: '15 дек' }), 420);
+  await page.waitForTimeout(T.timelineDay15Hold);
+  await snap(page, '09_history_15dec.png');
+
+  mark('18_timeline_16_dec');
+  await smoothClick(page, cursor, page.locator('button.timeline-node', { hasText: '16 дек' }), 340);
+  await page.waitForTimeout(T.timelineDay16Hold);
+
+  mark('19_timeline_17_dec');
+  await smoothClick(page, cursor, page.locator('button.timeline-node', { hasText: '17 дек' }), 340);
+  await page.waitForTimeout(T.timelineDay17Hold);
+
+  // 7. Reports & Settings sections -> return to Warehouse Overview finale
+  mark('20_reports_view');
+  await smoothClick(page, cursor, page.locator('nav.left-nav button.nav-item', { hasText: 'Отчёты' }), 400);
+  await page.waitForTimeout(T.reportsHold);
+  await snap(page, '10_reports.png');
+
+  mark('21_settings_view');
+  await smoothClick(page, cursor, page.locator('nav.left-nav button.nav-item', { hasText: 'Настройки' }), 360);
+  await page.waitForTimeout(T.settingsHold);
+
+  mark('22_final_overview');
+  await smoothClick(page, cursor, page.locator('nav.left-nav button.nav-item', { hasText: 'Склад' }), 360);
+  await page.waitForTimeout(500);
+  // Clear default highlight for rich full-color warehouse finale
+  if (await initClear.isVisible()) {
+    await smoothClick(page, cursor, initClear, 320);
   }
-  await flightSel.selectOption('baseline_run');
-  await waitForSceneReady(page);
-  await page.waitForTimeout(T.baselineLoadWait);
-
-  // Re-open С2–Я1–04 in baseline_run (SKU-015 Крепёжные уголки, qty 4!)
-  mark('14_baseline_S2_Y1_04_SKU015');
-  await smoothClick(page, cursor, page.locator('button.quick-loc-btn', { hasText: 'С2–Я1–04' }), 400);
-  await page.waitForTimeout(T.baselineFoundHold);
-  await snap(page, '07_baseline_sku015.png');
-
-  // Cleanly close card, clear search, return to Общий вид for calm finale
-  await smoothClick(page, cursor, page.locator('button[aria-label="Закрыть карточку места"]'), 380);
-  await smoothClick(page, cursor, page.locator('button.search-clear'), 340);
-  mark('15_final_overview');
-  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 420);
-  // Move cursor gently off to a calm neutral spot
-  await smoothMove(page, cursor, 1680, 780, 480);
+  await smoothClick(page, cursor, page.locator('button.reset-view-btn'), 380);
+  await smoothMove(page, cursor, 1680, 780, 450);
   await page.waitForTimeout(T.finalOverviewHold);
-  mark('16_end');
+  mark('23_end');
 
   const videoObj = page.video();
   await page.close();
@@ -393,7 +452,7 @@ function findChromiumExecutable() {
   await browser.close();
 
   const rawWebm = await videoObj.path();
-  console.log(`[web-tour] raw webm -> ${rawWebm}, trimming start by ${trimStartSec.toFixed(2)}s`);
+  console.log(`[web-tour-v2] raw webm -> ${rawWebm}, trimming start by ${trimStartSec.toFixed(2)}s`);
 
   execFileSync(
     'ffmpeg',
@@ -416,7 +475,7 @@ function findChromiumExecutable() {
 
   const meta = { outMp4, trimStartSec: Number(trimStartSec.toFixed(3)), markers };
   fs.writeFileSync(
-    path.join(path.dirname(outMp4), 'web_tour_meta.json'),
+    path.join(path.dirname(outMp4), 'web_tour_v2_meta.json'),
     JSON.stringify(meta, null, 2),
     'utf-8',
   );
